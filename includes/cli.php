@@ -79,6 +79,8 @@ class Skyphusion_AI_CLI {
 		foreach ( $settings as $key => $value ) {
 			if ( is_bool( $value ) ) {
 				$value = $value ? '1' : '0';
+			} elseif ( is_array( $value ) ) {
+				$value = (string) wp_json_encode( $value );
 			}
 			WP_CLI::log( $key . '=' . $value );
 		}
