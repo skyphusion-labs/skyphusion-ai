@@ -373,6 +373,10 @@ class Cfai_Stock_Test_Child
     {
         return $type === 'simple';
     }
+    public function is_visible()
+    {
+        return $this->sku !== 'woo-cap';
+    }
 }
 
 class Cfai_Stock_Test_Grouped
@@ -626,6 +630,10 @@ class Cfai_Stock_Test_Variation
     public function is_type($type)
     {
         return $type === 'variation';
+    }
+    public function variation_is_visible()
+    {
+        return $this->sku !== 'HIDDEN';
     }
 }
 
@@ -885,3 +893,35 @@ unset($GLOBALS['cfai_stock_test_is_feed']);
 $GLOBALS['cfai_stock_test_current'] = 59;
 expect('a product with nothing to say leaves the description', skyphusion_ai_search_stock_describe($blurb), $blurb);
 unset($GLOBALS['cfai_stock_test_is_search']);
+
+$stock_settings_before = $GLOBALS['cfais_stored'];
+$GLOBALS['cfais_stored'] = array();
+expect('fresh sites leave inventory publishing off', skyphusion_ai_settings()['stock_mode'], 'off');
+expect('fresh sites leave product rows off', skyphusion_ai_stock_rows(), array());
+expect('fresh sites leave SEO descriptions alone', skyphusion_ai_search_stock_describe($blurb), $blurb);
+ob_start();
+skyphusion_ai_search_stock_meta();
+expect('fresh sites publish no inventory metadata', ob_get_clean(), '');
+expect('fresh sites publish no search-result count', skyphusion_ai_search_stock_once($simple_search, 31), '');
+$GLOBALS['cfais_stored'] = array('endpoint' => 'https://old.search.ai.cloudflare.com');
+expect('existing configured sites retain their inventory mode', skyphusion_ai_settings()['stock_mode'], 'legacy');
+$GLOBALS['cfais_stored']['stock_mode'] = 'off';
+expect('explicit off wins on existing sites', skyphusion_ai_settings()['stock_mode'], 'off');
+expect('visible grouped inventory skips the hidden child', array_column(skyphusion_ai_stock_grouped_rows(new Cfai_Stock_Test_Grouped(array(11, 12, 13)), 'visible'), 'sku'), array('woo-beanie', 'woo-tshirt'));
+$GLOBALS['cfai_stock_test_products'][91] = new Cfai_Stock_Test_Variation(true, 4, 'instock', 'VISIBLE');
+$GLOBALS['cfai_stock_test_products'][92] = new Cfai_Stock_Test_Variation(true, 4, 'instock', 'HIDDEN');
+$GLOBALS['cfai_stock_test_products'][93] = new Cfai_Stock_Test_Variation(true, 0, 'outofstock', 'HIDDEN-OOS');
+$stock_variable = new class {
+    public function get_children()
+    {
+        return array(91, 92, 93);
+    }
+    public function get_visible_children()
+    {
+        return array(91, 92);
+    }
+};
+expect('visible inventory respects variation visibility and catalog stock settings', array_column(skyphusion_ai_stock_variation_rows($stock_variable, 'visible'), 'sku'), array('VISIBLE'));
+expect('legacy inventory retains all variation rows', array_column(skyphusion_ai_stock_variation_rows($stock_variable), 'sku'), array('VISIBLE', 'HIDDEN', 'HIDDEN-OOS'));
+unset($GLOBALS['cfai_stock_test_products'][91], $GLOBALS['cfai_stock_test_products'][92], $GLOBALS['cfai_stock_test_products'][93]);
+$GLOBALS['cfais_stored'] = $stock_settings_before;

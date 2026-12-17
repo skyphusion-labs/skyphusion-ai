@@ -350,20 +350,28 @@ function skyphusion_ai_stock_max_variations() {
 }
 
 /**
- * Read variation rows without get_available_variations().
+ * Whether a product can publish inventory in the selected mode.
  *
- * That method drops hidden and out-of-stock variations when the catalog
- * hides them. The index has to see those rows. get_children() returns
- * every child variation, including out of stock.
+ * @param mixed  $product WooCommerce product.
+ * @param string $mode    Stock publishing mode.
+ * @return bool
+ */
+function skyphusion_ai_stock_can_publish( $product, $mode ) {
+	return is_object( $product ) && ( 'legacy' === $mode || ( 'visible' === $mode && is_callable( array( $product, 'is_visible' ) ) && $product->is_visible() ) );
+}
+
+/**
+ * Read variation rows for the selected mode.
  *
- * @param object $product
+ * @param object $product WooCommerce variable product.
+ * @param string $mode    Stock publishing mode.
  * @return array
  */
-function skyphusion_ai_stock_variation_rows( $product ) {
+function skyphusion_ai_stock_variation_rows( $product, $mode = 'legacy' ) {
 	if ( ! is_object( $product ) || ! method_exists( $product, 'get_children' ) || ! function_exists( 'wc_get_product' ) ) {
 		return array();
 	}
-	$children = $product->get_children();
+	$children = 'visible' === $mode ? $product->get_visible_children() : $product->get_children();
 	if ( ! is_array( $children ) ) {
 		return array();
 	}
@@ -376,6 +384,9 @@ function skyphusion_ai_stock_variation_rows( $product ) {
 		}
 		$child = wc_get_product( $child_id );
 		if ( ! is_object( $child ) || ! method_exists( $child, 'is_type' ) || ! $child->is_type( 'variation' ) ) {
+			continue;
+		}
+		if ( 'visible' === $mode && ! $child->variation_is_visible() ) {
 			continue;
 		}
 		$rows[] = skyphusion_ai_stock_row_from_product( $child, true );
@@ -391,10 +402,11 @@ function skyphusion_ai_stock_variation_rows( $product ) {
  * summary, and their name is what a shopper and an index identify them by,
  * so the name takes the leading field that a variation fills with attributes.
  *
- * @param object $product
+ * @param object $product WooCommerce grouped product.
+ * @param string $mode    Stock publishing mode.
  * @return array
  */
-function skyphusion_ai_stock_grouped_rows( $product ) {
+function skyphusion_ai_stock_grouped_rows( $product, $mode = 'legacy' ) {
 	if ( ! is_object( $product ) || ! method_exists( $product, 'get_children' ) || ! function_exists( 'wc_get_product' ) ) {
 		return array();
 	}
@@ -410,7 +422,7 @@ function skyphusion_ai_stock_grouped_rows( $product ) {
 			break;
 		}
 		$child = wc_get_product( $child_id );
-		if ( ! is_object( $child ) ) {
+		if ( ! skyphusion_ai_stock_can_publish( $child, $mode ) ) {
 			continue;
 		}
 		$row = skyphusion_ai_stock_row_from_product( $child, false );
@@ -451,15 +463,19 @@ function skyphusion_ai_stock_rows() {
 		return array();
 	}
 
+	$settings = skyphusion_ai_settings();
+	if ( 'off' === $settings['stock_mode'] ) {
+		return array();
+	}
 	$product = wc_get_product( get_the_ID() );
-	if ( ! is_object( $product ) || ! method_exists( $product, 'is_type' ) ) {
+	if ( ! skyphusion_ai_stock_can_publish( $product, $settings['stock_mode'] ) || ! method_exists( $product, 'is_type' ) ) {
 		return array();
 	}
 	if ( $product->is_type( 'variable' ) ) {
-		return skyphusion_ai_stock_variation_rows( $product );
+		return skyphusion_ai_stock_variation_rows( $product, $settings['stock_mode'] );
 	}
 	if ( $product->is_type( 'grouped' ) ) {
-		return skyphusion_ai_stock_grouped_rows( $product );
+		return skyphusion_ai_stock_grouped_rows( $product, $settings['stock_mode'] );
 	}
 	return array( skyphusion_ai_stock_row_from_product( $product, false ) );
 }

@@ -141,6 +141,9 @@ class Skyphusion_AI_CLI {
 	 * [--lead-search=<0|1>]
 	 * : Print an AI Search answer above WordPress and WooCommerce search results.
 	 *
+	 * [--stock-mode=<mode>]
+	 * : Publish WooCommerce stock. Set off, visible, or legacy.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp skyphusion-ai set --endpoint=https://abc.search.ai.cloudflare.com/ --accent-color=#1B3A32 --chat=0
@@ -166,6 +169,7 @@ class Skyphusion_AI_CLI {
 			'account_id'    => $current['account_id'],
 			'gateway_id'    => $current['gateway_id'],
 			'lead_search'   => $current['lead_search'] ? '1' : '',
+			'stock_mode'    => $current['stock_mode'],
 		);
 
 		$map   = array(
@@ -183,6 +187,7 @@ class Skyphusion_AI_CLI {
 			'account-id'    => 'account_id',
 			'gateway-id'    => 'gateway_id',
 			'lead-search'   => 'lead_search',
+			'stock-mode'    => 'stock_mode',
 		);
 		$bools = array( 'search_bar', 'modal', 'chat', 'hide_checkout', 'hide_branding', 'lead_search' );
 
@@ -262,6 +267,9 @@ class Skyphusion_AI_CLI {
 			}
 		}
 
+		if ( ! in_array( $input['stock_mode'], array( 'off', 'visible', 'legacy' ), true ) ) {
+			WP_CLI::error( __( 'Stock mode must be off, visible, or legacy.', 'skyphusion-ai' ) );
+		}
 		$clean = skyphusion_ai_sanitize( $input );
 		update_option( 'skyphusion_ai_settings', $clean );
 		WP_CLI::success( __( 'Saved. Settings, then Skyphusion AI, shows the same values.', 'skyphusion-ai' ) );

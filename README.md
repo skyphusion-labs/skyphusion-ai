@@ -102,9 +102,9 @@ $answer = skyphusion_ai_query( 'shipping times' );
 
 WooCommerce code that calls `wp_ai_client_prompt()` can use the same provider. The shop already shows the search box when the public endpoint is set.
 
-A single product page also prints its stock as text. Each variation names its attributes, its SKU, its price, and its stock. A simple product names its stock. The text sits in the page itself. A crawler that does not run JavaScript can index it.
+To publish stock, open Settings, then Skyphusion AI. Set **Publish WooCommerce stock** to **Storefront products and variations**. Product pages then print stock as text. Each variation names its attributes, its SKU, its price, and its stock. A simple product names its stock. The text sits in the page itself. A crawler that does not run JavaScript can index it.
 
-Out-of-stock and hidden variations are included, because the index has to see them. The plugin reads the rows with `get_children()` rather than `get_available_variations()`. That second method drops those rows when the catalog hides them.
+The storefront mode follows WooCommerce visibility, including the setting to hide out-of-stock items. A new installation starts with stock publishing off. An existing installation with a saved AI Search address keeps the previous behavior until you choose a mode. That behavior includes hidden products and variations. Use `wp skyphusion-ai set --stock-mode=visible` to switch to storefront mode.
 
 The plugin prints the section inside `main`, once per request. On a block theme it sits next to the add to cart form. On a classic theme it goes on `woocommerce_single_product_summary`. The section does not turn on browser rendering, image indexing, OCR, or query rewriting.
 

@@ -207,7 +207,7 @@ This plugin does not charge a subscription. Cloudflare bills the account that ow
 
 = Does search show how many are in stock? =
 
-Yes. The dropdown card shows the product image, the title, and the meta description. The image is the page image. You do not add a field for it. On a single product page the plugin adds the SKU, the stock status, and the managed stock count to that description. The card quotes the new description after the next crawl. A browser refresh does not start that crawl.
+Yes. Turn on Publish WooCommerce stock in Settings, then Skyphusion AI. Choose Storefront products and variations to follow WooCommerce visibility. A new installation starts with publishing off. An existing site with a saved AI Search address keeps its earlier stock behavior until you choose a mode. That earlier mode includes hidden products and variations. The dropdown card shows the product image, the title, and the meta description. The image is the page image. You do not add a field for it. On a single product page the plugin adds the SKU, the stock status, and the managed stock count to that description. The card quotes the new description after the next crawl. A browser refresh does not start that crawl.
 
 The search results page also prints the managed count under each product, for example "4 available." A product that does not manage stock prints the status and no count. A variable product prints a count only when the parent manages stock. Variation counts are not added together. A negative count is not printed. Zero is printed.
 
