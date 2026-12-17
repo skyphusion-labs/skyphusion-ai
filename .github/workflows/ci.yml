@@ -54,6 +54,11 @@ jobs:
   runtime:
     name: WordPress ${{ matrix.wordpress }} and PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 12
     strategy:
       fail-fast: false
@@ -61,34 +66,34 @@ jobs:
         include:
           - wordpress: '6.4'
             php: '8.0'
+            image: php:8.0.30-cli-bullseye@sha256:0569e384b9064c04dec55dc6e41be41b494a878dfbb6577a7d76bd50cfd5bc00
             woocommerce: '8.5.2'
             client: ai_client_missing
           - wordpress: '7.2'
             php: '8.3'
+            image: php:8.3-cli-bookworm@sha256:9bdfdeee3c5f245fefb6878dc209be96a0552f698c1f29c9805800d12fdc2ef3
             woocommerce: '11.4.1'
             client: ready
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
         env:
           MYSQL_DATABASE: skyphusion_smoke
           MYSQL_USER: smoke
           MYSQL_PASSWORD: fixture-db-password
           MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
-        ports:
-          - 3306/tcp
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
     steps:
+      - name: Install fixture dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends git curl unzip libzip-dev autoconf dpkg-dev file g++ gcc libc6-dev make pkg-config re2c
+          docker-php-ext-install -j2 mysqli zip
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
-        with:
-          php-version: ${{ matrix.php }}
-          extensions: mysqli, curl, mbstring, zip
-          coverage: none
       - name: Install pinned WP-CLI
         run: |
           curl -fsSL --retry 2 -o "$RUNNER_TEMP/wp-cli.phar" https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
@@ -99,7 +104,7 @@ jobs:
           SKYPHUSION_RUNTIME_WOOCOMMERCE: ${{ matrix.woocommerce }}
           SKYPHUSION_RUNTIME_CLIENT: ${{ matrix.client }}
           SKYPHUSION_RUNTIME_DB_NAME: skyphusion_smoke
-          SKYPHUSION_RUNTIME_DB_HOST: 127.0.0.1:${{ job.services.mysql.ports['3306'] }}
+          SKYPHUSION_RUNTIME_DB_HOST: mysql:3306
           SKYPHUSION_RUNTIME_DB_USER: smoke
           SKYPHUSION_RUNTIME_DB_PASSWORD: fixture-db-password
         run: SKYPHUSION_RUNTIME_WP_CLI="$RUNNER_TEMP/wp-cli.phar" bash tests/wp-runtime-smoke.sh

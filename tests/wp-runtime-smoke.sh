@@ -30,8 +30,12 @@ fetch() {
 fetch "https://wordpress.org/wordpress-$wordpress.zip" "$scratch/wordpress.zip"
 unzip -q "$scratch/wordpress.zip" -d "$scratch"
 site="$scratch/wordpress"
+wp_flags=(--path="$site")
+if [[ "$(id -u)" == 0 ]]; then
+	wp_flags+=(--allow-root)
+fi
 wp() {
-	"$php_bin" -d memory_limit=512M "$wp_cli" --path="$site" "$@"
+	"$php_bin" -d memory_limit=512M "$wp_cli" "${wp_flags[@]}" "$@"
 }
 
 version="$(git -C "$root" rev-parse "$ref^{commit}")"
