@@ -1,6 +1,6 @@
 <?php
 /**
- * Remove the saved settings, the search counts, the neuron row, and the model list when the plugin is deleted.
+ * Remove the plugin's local options, cron jobs, and database-backed cache.
  *
  * @package Skyphusion_AI
  */
@@ -8,6 +8,9 @@
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
+
+wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
+wp_clear_scheduled_hook( 'skyphusion_ai_embed_step_event' );
 
 delete_option( 'skyphusion_ai_settings' );
 delete_option( 'cloudflare_ai_search_settings' );
@@ -17,14 +20,11 @@ delete_option( 'skyphusion_ai_neurons' );
 delete_option( 'skyphusion_ai_vectorize' );
 delete_option( 'skyphusion_ai_embed_estimate' );
 delete_option( 'skyphusion_ai_embed_count' );
-// One running count option for each admin (issue 231).
-global $wpdb;
-if ( isset( $wpdb ) && is_object( $wpdb ) ) {
-	$skyphusion_ai_embed_count_rows = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'skyphusion_ai_embed_count_' ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the list exists so uninstall can delete the rows.
-	foreach ( (array) $skyphusion_ai_embed_count_rows as $skyphusion_ai_embed_count_row ) {
-		delete_option( (string) $skyphusion_ai_embed_count_row );
-	}
-}
+delete_option( 'skyphusion_ai_embed_cursor' );
+delete_option( 'skyphusion_ai_embed_step_lock' );
+delete_option( 'skyphusion_ai_embed_schema' );
+delete_option( 'skyphusion_ai_embed_schema_pending' );
+delete_option( 'skyphusion_ai_gateway_down' );
 delete_option( 'skyphusion_ai_insights' );
 delete_option( 'skyphusion_ai_assistant' );
 delete_option( 'skyphusion_ai_member' );
@@ -38,3 +38,32 @@ delete_option( 'skyphusion_ai_model_licences' );
 delete_transient( 'skyphusion_ai_write_next' );
 delete_transient( 'skyphusion_ai_link_linked' );
 delete_transient( 'skyphusion_ai_models' );
+delete_transient( 'skyphusion_ai_embed_store_status' );
+delete_transient( 'skyphusion_ai_assistant_last' );
+
+/**
+ * Remove prefixed rows and invalidate any matching transient cache entries.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_prefixed_rows() {
+	global $wpdb;
+
+	$rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WordPress has no API for enumerating these plugin-owned keys.
+		$wpdb->prepare(
+			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
+			$wpdb->esc_like( 'skyphusion_ai_embed_count_' ) . '%',
+			$wpdb->esc_like( '_transient_skyphusion_ai_' ) . '%',
+			$wpdb->esc_like( '_transient_timeout_skyphusion_ai_' ) . '%'
+		)
+	);
+	foreach ( (array) $rows as $name ) {
+		if ( str_starts_with( $name, '_transient_timeout_' ) ) {
+			delete_transient( substr( $name, strlen( '_transient_timeout_' ) ) );
+		} elseif ( str_starts_with( $name, '_transient_' ) ) {
+			delete_transient( substr( $name, strlen( '_transient_' ) ) );
+		}
+		delete_option( $name );
+	}
+}
+skyphusion_ai_uninstall_prefixed_rows();
