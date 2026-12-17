@@ -15,9 +15,14 @@ concurrency:
 jobs:
   ci:
     name: ci
+    needs: runtime
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Require the runtime matrix
+        if: needs.runtime.result != 'success'
+        run: exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: plugin checks
         run: php tests/endpoint-test.php
@@ -45,6 +50,59 @@ jobs:
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
       - name: WordPress.org deploy script test
         run: bash tests/wporg-deploy-test.sh
+
+  runtime:
+    name: WordPress ${{ matrix.wordpress }} and PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - wordpress: '6.4'
+            php: '8.0'
+            woocommerce: '8.5.2'
+            client: ai_client_missing
+          - wordpress: '7.2'
+            php: '8.3'
+            woocommerce: '11.4.1'
+            client: ready
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: skyphusion_smoke
+          MYSQL_USER: smoke
+          MYSQL_PASSWORD: fixture-db-password
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, curl, mbstring, zip
+          coverage: none
+      - name: Install pinned WP-CLI
+        run: |
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/wp-cli.phar" https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
+          printf '%s  %s\n' 9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161 "$RUNNER_TEMP/wp-cli.phar" | sha256sum --check
+      - name: Smoke-test the plugin archive
+        env:
+          SKYPHUSION_RUNTIME_WORDPRESS: ${{ matrix.wordpress }}
+          SKYPHUSION_RUNTIME_WOOCOMMERCE: ${{ matrix.woocommerce }}
+          SKYPHUSION_RUNTIME_CLIENT: ${{ matrix.client }}
+          SKYPHUSION_RUNTIME_DB_NAME: skyphusion_smoke
+          SKYPHUSION_RUNTIME_DB_HOST: 127.0.0.1:${{ job.services.mysql.ports['3306'] }}
+          SKYPHUSION_RUNTIME_DB_USER: smoke
+          SKYPHUSION_RUNTIME_DB_PASSWORD: fixture-db-password
+        run: SKYPHUSION_RUNTIME_WP_CLI="$RUNNER_TEMP/wp-cli.phar" bash tests/wp-runtime-smoke.sh
 
   # NOT a second copy of `ci`. It used to run exactly `php tests/endpoint-test.php`,
   # the same command as the job above, which can only fail when `ci` has already
