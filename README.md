@@ -34,7 +34,9 @@ Deactivating the plugin clears its WordPress cron jobs and keeps its settings an
 2. In WordPress, open **Settings, then Skyphusion AI**.
 3. Paste the endpoint address (`https://something.search.ai.cloudflare.com/`) and save.
 4. Choose the search box, the keyboard search, and the chat button. Save again.
-5. Press **Check connection**.
+5. Open **Check the connection**. Enter a product name or SKU and its public product URL. Press **Check search**. Leave both fields blank to check reachability.
+
+Search-only setup uses the public endpoint. Add a Workers AI token when you enable a feature that needs it. Use the public endpoint only for pages you want to make searchable. Set a rate limit in the [public endpoint settings](https://developers.cloudflare.com/ai-search/configuration/retrieval/public-endpoint/). If the check misses the expected product, review the Jobs tab in your AI Search instance and try again after it syncs. The check uses your [AI Search allowance](https://developers.cloudflare.com/ai-search/platform/limits-pricing/).
 
 ## Screenshots
 

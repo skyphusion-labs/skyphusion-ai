@@ -128,8 +128,9 @@ What is sent and when: only when an admin deploys the Worker from the settings s
 1. Upload the plugin and activate it.
 2. In Cloudflare, turn on the public endpoint for your AI Search instance.
 3. In WordPress, open Settings, then Skyphusion AI. Paste that address.
-4. Paste the account id.
-5. Set the Workers AI API token. Prefer Settings, then Connectors, when that screen exists. Or set CLOUDFLARE_API_KEY.
+4. Open Check the connection. Enter a known product name or SKU and its public product URL. Press Check search.
+
+Search-only setup uses the public endpoint. Add the account id and Workers AI token when you enable a feature that needs them. If the check misses the product, look at the Jobs tab in Cloudflare and try again after it syncs. The check uses your AI Search allowance. Set rate limits in the public endpoint settings: https://developers.cloudflare.com/ai-search/configuration/retrieval/public-endpoint/
 
 == Frequently Asked Questions ==
 

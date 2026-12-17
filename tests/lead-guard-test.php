@@ -678,3 +678,18 @@ expect(
     strpos($planted, 'skyphusion_ai_lead_answer($question)') !== false,
     false
 );
+
+$check_endpoint = 'https://abc123.search.ai.cloudflare.com';
+$check_product  = 'https://shop.example/product/fixture/';
+$GLOBALS['cfais_status'] = 200;
+$GLOBALS['cfais_bodies'] = array('{"result":{"chunks":[{"item":{"key":"https://shop.example/product/fixture"},"text":"Fixture SKU"}]}}');
+expect('the known-product check accepts the matching source URL', skyphusion_ai_connection_check($check_endpoint, 'FIXTURE-SKU', $check_product)['ok'], true);
+expect('the known-product check uses the public search path', $GLOBALS['cfais_last_post']['url'], $check_endpoint . '/search');
+expect('the known-product check does not send a token', isset($GLOBALS['cfais_last_post']['args']['headers']['Authorization']), false);
+$GLOBALS['cfais_bodies'] = array('{"result":{"chunks":[{"item":{"key":"https://shop.example/product/another"},"text":"Fixture SKU"}]}}');
+expect('a successful HTTP response with the wrong source fails the product check', skyphusion_ai_connection_check($check_endpoint, 'FIXTURE-SKU', $check_product)['ok'], false);
+$GLOBALS['cfais_bodies'] = array('{"result":{"chunks":[]}}');
+expect('an empty index can still be reachable', skyphusion_ai_connection_check($check_endpoint, '', '')['ok'], true);
+$GLOBALS['cfais_bodies'] = array('{"result":{}}');
+expect('an unexpected HTTP 200 body fails the connection check', skyphusion_ai_connection_check($check_endpoint, '', '')['ok'], false);
+cfais_reset();
