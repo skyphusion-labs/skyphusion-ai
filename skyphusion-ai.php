@@ -32,6 +32,7 @@ require_once __DIR__ . '/includes/activity.php';
 require_once __DIR__ . '/includes/upgrade.php';
 require_once __DIR__ . '/includes/stock.php';
 require_once __DIR__ . '/includes/search-stock.php';
+require_once __DIR__ . '/includes/search-product.php';
 require_once __DIR__ . '/includes/frontend.php';
 require_once __DIR__ . '/includes/cli.php';
 require_once __DIR__ . '/includes/provider.php';

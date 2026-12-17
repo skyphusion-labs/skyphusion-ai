@@ -1,0 +1,8 @@
+[
+  {"type":"exact SKU","query":"SHIRT-01","stockQuantity":7,"expected":["https://catalog.example/product/linen-shirt/"]},
+  {"type":"variation SKU","query":"SHIRT-BLU-M","expected":["https://catalog.example/product/linen-shirt/?attribute_color=blue&attribute_size=m"]},
+  {"type":"typo","query":"lnen shirt","expected":["https://catalog.example/product/linen-shirt/"]},
+  {"type":"attribute","query":"blue linen shirt","expected":["https://catalog.example/product/linen-shirt/"]},
+  {"type":"use case","query":"light shirt for hot weather","expected":["https://catalog.example/product/linen-shirt/"]},
+  {"type":"no match","query":"underwater welding equipment","expected":[]}
+]

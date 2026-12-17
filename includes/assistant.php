@@ -357,7 +357,7 @@ function skyphusion_ai_assistant_product_meta( $post_id ) {
 	if ( ! is_array( $row ) ) {
 		return array();
 	}
-	$stored = array();
+	$stored = array( 'stock_status' => '' );
 	$image  = '';
 	if ( method_exists( $product, 'get_image_id' ) && function_exists( 'wp_get_attachment_url' ) ) {
 		$image_id = (int) $product->get_image_id();
@@ -387,7 +387,7 @@ function skyphusion_ai_assistant_product_meta( $post_id ) {
 }
 
 /**
- * Copy a missing product fact from the product. A stored fact wins.
+ * Use current WooCommerce availability and fill missing product details.
  *
  * @param array<string, mixed> $row Indexed page.
  * @return array<string, mixed>
@@ -402,13 +402,15 @@ function skyphusion_ai_assistant_cite_fill( $row ) {
 	if ( array() === $live ) {
 		return $row;
 	}
-	foreach ( array( 'image', 'sku', 'stock_status' ) as $key ) {
+	foreach ( array( 'image', 'sku' ) as $key ) {
 		$current = isset( $row[ $key ] ) ? trim( (string) $row[ $key ] ) : '';
 		if ( '' === $current && isset( $live[ $key ] ) && '' !== (string) $live[ $key ] ) {
 			$row[ $key ] = $live[ $key ];
 		}
 	}
-	if ( ! array_key_exists( 'count', $row ) && ! array_key_exists( 'quantity', $row ) && isset( $live['count'] ) ) {
+	$row['stock_status'] = $live['stock_status'];
+	unset( $row['count'], $row['quantity'], $row['managing_stock'] );
+	if ( isset( $live['count'] ) ) {
 		$row['count'] = $live['count'];
 	}
 	return $row;

@@ -92,6 +92,8 @@ If the box does not appear, check the site's content security policy. It has to 
 
 ## WordPress and WooCommerce
 
+With an AI Search address set, a complete SKU in the WooCommerce product search opens the product result. A variation SKU selects its attributes in the product link when that variation can be bought. The site assistant reads status and managed stock from WooCommerce when it can load the cited product. The Cloudflare dropdown still quotes the crawled product page.
+
 ```php
 wp_ai_client_prompt( 'Write a product summary.' )->using_provider( 'skyphusion-ai' );
 

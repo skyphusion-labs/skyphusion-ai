@@ -572,6 +572,16 @@ if (false === $assistant_prev_key || '' === $assistant_prev_key) {
 } else {
     putenv('CLOUDFLARE_API_KEY=' . $assistant_prev_key);
 }
+$GLOBALS['cfai_stock_test_products'][94] = new Cfai_Exact_Sku_Product(94, 'simple', true, 0, array(), 'LIVE-SKU', 'outofstock');
+$assistant_stale_stock = array('post_type' => 'product', 'post_id' => 94, 'stock_status' => 'instock', 'count' => 8);
+$assistant_current_stock = skyphusion_ai_assistant_cite_fill($assistant_stale_stock);
+expect('live WooCommerce stock status replaces an indexed status', $assistant_current_stock['stock_status'], 'outofstock');
+expect('live managed stock count replaces an indexed count', $assistant_current_stock['count'], 0);
+$GLOBALS['cfai_stock_test_products'][94]->mode = false;
+$assistant_unmanaged_stock = skyphusion_ai_assistant_cite_fill($assistant_stale_stock);
+expect('an old stock count is removed when WooCommerce no longer tracks it', isset($assistant_unmanaged_stock['count']), false);
+unset($GLOBALS['cfai_stock_test_products'][94]);
+
 if (false === $assistant_prev_account || '' === $assistant_prev_account) {
     putenv('CLOUDFLARE_ACCOUNT_ID');
 } else {
