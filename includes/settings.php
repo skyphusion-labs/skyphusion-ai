@@ -415,33 +415,48 @@ function skyphusion_ai_field_endpoint() {
 	echo '<p class="description">' . esc_html__( 'Leave this blank to hide search until you are ready.', 'skyphusion-ai' ) . '</p>';
 }
 
+/**
+ * Render the storefront search box setting.
+ */
 function skyphusion_ai_field_search_bar() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="checkbox" name="skyphusion_ai_settings[search_bar]" value="1" ' . checked( $settings['search_bar'], true, false ) . ' /> Show a search box</label>';
+	echo '<label><input type="checkbox" name="skyphusion_ai_settings[search_bar]" value="1" ' . checked( $settings['search_bar'], true, false ) . ' /> ' . esc_html__( 'Show a search box', 'skyphusion-ai' ) . '</label>';
 	echo '<p class="description">' . esc_html__( 'Lists matching pages as someone types.', 'skyphusion-ai' ) . '</p>';
 }
 
+/**
+ * Render the keyboard search setting.
+ */
 function skyphusion_ai_field_modal() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="checkbox" name="skyphusion_ai_settings[modal]" value="1" ' . checked( $settings['modal'], true, false ) . ' /> Open search when someone presses Ctrl+K or Command+K</label>';
+	echo '<label><input type="checkbox" name="skyphusion_ai_settings[modal]" value="1" ' . checked( $settings['modal'], true, false ) . ' /> ' . esc_html__( 'Open search when someone presses Ctrl+K or Command+K', 'skyphusion-ai' ) . '</label>';
 }
 
+/**
+ * Render the Cloudflare chat button setting.
+ */
 function skyphusion_ai_field_chat() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="checkbox" name="skyphusion_ai_settings[chat]" value="1" ' . checked( $settings['chat'], true, false ) . ' /> Show a chat button in the corner</label>';
+	echo '<label><input type="checkbox" name="skyphusion_ai_settings[chat]" value="1" ' . checked( $settings['chat'], true, false ) . ' /> ' . esc_html__( 'Show a chat button in the corner', 'skyphusion-ai' ) . '</label>';
 	echo '<p class="description">' . esc_html__( 'The chat button answers in a sentence and uses more of the Cloudflare allowance. The search box only lists pages.', 'skyphusion-ai' ) . '</p>';
 }
 
+/**
+ * Render the search placement choices.
+ */
 function skyphusion_ai_field_placement() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="radio" name="skyphusion_ai_settings[placement]" value="top" ' . checked( $settings['placement'], 'top', false ) . ' /> Top of every page</label><br />';
-	echo '<label><input type="radio" name="skyphusion_ai_settings[placement]" value="shortcode" ' . checked( $settings['placement'], 'shortcode', false ) . ' /> Only where I place the shortcode</label>';
+	echo '<label><input type="radio" name="skyphusion_ai_settings[placement]" value="top" ' . checked( $settings['placement'], 'top', false ) . ' /> ' . esc_html__( 'Top of every page', 'skyphusion-ai' ) . '</label><br />';
+	echo '<label><input type="radio" name="skyphusion_ai_settings[placement]" value="shortcode" ' . checked( $settings['placement'], 'shortcode', false ) . ' /> ' . esc_html__( 'Only where I place the shortcode', 'skyphusion-ai' ) . '</label>';
 	echo '<p class="description">' . wp_kses( __( 'Shortcode: <code>[cloudflare_ai_search]</code>', 'skyphusion-ai' ), array( 'code' => array() ) ) . '</p>';
 }
 
+/**
+ * Render the setting for cart and checkout pages.
+ */
 function skyphusion_ai_field_hide_checkout() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="checkbox" name="skyphusion_ai_settings[hide_checkout]" value="1" ' . checked( $settings['hide_checkout'], true, false ) . ' /> Hide the search box and the chat button on the cart and checkout</label>';
+	echo '<label><input type="checkbox" name="skyphusion_ai_settings[hide_checkout]" value="1" ' . checked( $settings['hide_checkout'], true, false ) . ' /> ' . esc_html__( 'Hide the search box and the chat button on the cart and checkout', 'skyphusion-ai' ) . '</label>';
 }
 
 /**
@@ -478,13 +493,16 @@ function skyphusion_ai_field_color() {
 	);
 }
 
+/**
+ * Render the color scheme choices.
+ */
 function skyphusion_ai_field_theme() {
 	$settings = skyphusion_ai_settings();
 	echo '<select name="skyphusion_ai_settings[theme]">';
 	$choices = array(
-		'auto'  => 'Match the visitor\'s device',
-		'light' => 'Always light',
-		'dark'  => 'Always dark',
+		'auto'  => __( 'Match the visitor\'s device', 'skyphusion-ai' ),
+		'light' => __( 'Always light', 'skyphusion-ai' ),
+		'dark'  => __( 'Always dark', 'skyphusion-ai' ),
 	);
 	foreach ( $choices as $value => $label ) {
 		printf(
@@ -505,9 +523,12 @@ function skyphusion_ai_field_max_results() {
 	);
 }
 
+/**
+ * Render the Cloudflare name setting.
+ */
 function skyphusion_ai_field_hide_branding() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="checkbox" name="skyphusion_ai_settings[hide_branding]" value="1" ' . checked( $settings['hide_branding'], true, false ) . ' /> Hide the Cloudflare name on the search box</label>';
+	echo '<label><input type="checkbox" name="skyphusion_ai_settings[hide_branding]" value="1" ' . checked( $settings['hide_branding'], true, false ) . ' /> ' . esc_html__( 'Hide the Cloudflare name on the search box', 'skyphusion-ai' ) . '</label>';
 }
 
 function skyphusion_ai_field_account_id() {
@@ -528,9 +549,12 @@ function skyphusion_ai_field_gateway_id() {
 	echo '<p class="description">' . wp_kses( __( 'Optional. A slug such as <code>store</code>. Blank sends Workers AI calls to api.cloudflare.com.', 'skyphusion-ai' ), array( 'code' => array() ) ) . '</p>';
 }
 
+/**
+ * Render the AI answer setting for search results.
+ */
 function skyphusion_ai_field_lead_search() {
 	$settings = skyphusion_ai_settings();
-	echo '<label><input type="checkbox" name="skyphusion_ai_settings[lead_search]" value="1" ' . checked( $settings['lead_search'], true, false ) . ' /> Show an AI Search answer above WordPress and WooCommerce search results</label>';
+	echo '<label><input type="checkbox" name="skyphusion_ai_settings[lead_search]" value="1" ' . checked( $settings['lead_search'], true, false ) . ' /> ' . esc_html__( 'Show an AI Search answer above WordPress and WooCommerce search results', 'skyphusion-ai' ) . '</label>';
 	echo '<p class="description">' . esc_html__( 'Off until you turn it on. A failed request stays off the page. The cart and checkout stay quiet when that option is on.', 'skyphusion-ai' ) . '</p>';
 }
 
@@ -733,16 +757,16 @@ function skyphusion_ai_render_page() {
 	echo '<form method="post" action="options.php">';
 	settings_fields( 'cloudflare_ai_search' );
 	do_settings_sections( 'cloudflare-ai-search' );
-	submit_button( 'Save changes' );
+	submit_button( __( 'Save changes', 'skyphusion-ai' ) );
 	echo '</form>';
 
 	echo '<hr />';
-	echo '<h2>Check the connection</h2>';
-	echo '<p>Save first. This asks Cloudflare one question and tells you whether the address answers. An empty answer still counts as connected while Cloudflare is still reading the site.</p>';
+	echo '<h2>' . esc_html__( 'Check the connection', 'skyphusion-ai' ) . '</h2>';
+	echo '<p>' . esc_html__( 'Save first. This asks Cloudflare one question and tells you whether the address answers. An empty answer still counts as connected while Cloudflare is still reading the site.', 'skyphusion-ai' ) . '</p>';
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	wp_nonce_field( 'skyphusion_ai_test' );
 	echo '<input type="hidden" name="action" value="skyphusion_ai_test" />';
-	submit_button( 'Check connection', 'secondary', 'submit', false );
+	submit_button( __( 'Check connection', 'skyphusion-ai' ), 'secondary', 'submit', false );
 	echo '</form>';
 	if ( function_exists( 'skyphusion_ai_defaults_render' ) ) {
 		skyphusion_ai_defaults_render();

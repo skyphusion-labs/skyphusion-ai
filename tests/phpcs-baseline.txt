@@ -20,7 +20,7 @@
 # the security sniffs, which do not fire on this tree.
 #
 # =============================================================================
-# OWED: 290 findings across 9 files.
+# OWED: 282 findings across 9 files.
 includes/cli.php	Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed	2
 includes/cli.php	Generic.Commenting.DocComment.ShortNotCapital	1
 includes/cli.php	Squiz.Commenting.ClassComment.Missing	1
@@ -67,7 +67,7 @@ includes/routes.php	Squiz.Commenting.FunctionComment.MissingParamComment	7
 includes/routes.php	Squiz.Commenting.FunctionComment.MissingParamTag	13
 includes/routes.php	WordPress.PHP.YodaConditions.NotYoda	21
 includes/routes.php	WordPress.WP.AlternativeFunctions.json_encode_json_encode	2
-includes/settings.php	Squiz.Commenting.FunctionComment.Missing	28
+includes/settings.php	Squiz.Commenting.FunctionComment.Missing	20
 includes/stock.php	Generic.Commenting.DocComment.LongNotCapital	1
 includes/stock.php	Squiz.Commenting.FunctionComment.MissingParamComment	12
 includes/stock.php	WordPress.PHP.YodaConditions.NotYoda	21
