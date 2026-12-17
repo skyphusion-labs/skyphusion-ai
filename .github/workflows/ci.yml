@@ -89,9 +89,20 @@ jobs:
           --health-retries 12
     steps:
       - name: Install fixture dependencies
+        env:
+          PHP_VERSION_UNDER_TEST: ${{ matrix.php }}
         run: |
-          apt-get update -qq
-          apt-get install -y --no-install-recommends git curl unzip libzip-dev autoconf dpkg-dev file g++ gcc libc6-dev make pkg-config re2c
+          apt_args=()
+          if [[ "$PHP_VERSION_UNDER_TEST" == '8.0' ]]; then
+            # Use the signed final Bullseye snapshot for the historical PHP image.
+            cat > "$RUNNER_TEMP/bullseye.list" <<'SOURCES'
+          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20260830T000000Z/ bullseye main
+          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20260830T000000Z/ bullseye-security main
+          SOURCES
+            apt_args=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/bullseye.list" -o 'Dir::Etc::sourceparts=-')
+          fi
+          apt-get "${apt_args[@]}" update -qq
+          apt-get "${apt_args[@]}" install -y --no-install-recommends git curl unzip libzip-dev autoconf dpkg-dev file g++ gcc libc6-dev make pkg-config re2c
           docker-php-ext-install -j2 mysqli zip
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned WP-CLI
@@ -107,7 +118,9 @@ jobs:
           SKYPHUSION_RUNTIME_DB_HOST: mysql:3306
           SKYPHUSION_RUNTIME_DB_USER: smoke
           SKYPHUSION_RUNTIME_DB_PASSWORD: fixture-db-password
-        run: SKYPHUSION_RUNTIME_WP_CLI="$RUNNER_TEMP/wp-cli.phar" bash tests/wp-runtime-smoke.sh
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          SKYPHUSION_RUNTIME_WP_CLI="$RUNNER_TEMP/wp-cli.phar" bash tests/wp-runtime-smoke.sh
 
   # NOT a second copy of `ci`. It used to run exactly `php tests/endpoint-test.php`,
   # the same command as the job above, which can only fail when `ci` has already
