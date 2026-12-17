@@ -169,6 +169,7 @@ if (!function_exists('wp_enqueue_script')) {
 }
 $GLOBALS['cfais_enqueued_scripts'] = array();
 $stream_form = skyphusion_ai_assistant_shortcode();
+expect('the stream form has one atomic status region', substr_count($stream_form, 'role="status" aria-atomic="true"'), 1);
 expect('a blank worker address has a stream slot', strpos($stream_form, 'skyphusion-ai-assistant-stream') !== false, true);
 expect('a blank worker address prints no script tag', stripos($stream_form, '<script') === false, true);
 expect('a blank worker address enqueues the stream script', isset($GLOBALS['cfais_enqueued_scripts']['skyphusion-ai-assistant-stream']), true);

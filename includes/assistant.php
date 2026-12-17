@@ -2114,6 +2114,11 @@ function skyphusion_ai_assistant_shortcode() {
 	$html .= esc_html__( 'Save this chat on this site.', 'skyphusion-ai' ) . '</label></p>';
 	$html .= '<button type="submit">' . esc_html__( 'Ask', 'skyphusion-ai' ) . '</button>';
 	$html .= '<pre class="skyphusion-ai-assistant-stream"></pre>';
+	$html .= '<p class="skyphusion-ai-assistant-status" role="status" aria-atomic="true"';
+	$html .= ' data-loading="' . esc_attr( __( 'Waiting for an answer.', 'skyphusion-ai' ) ) . '"';
+	$html .= ' data-ready="' . esc_attr( __( 'Answer ready.', 'skyphusion-ai' ) ) . '"';
+	$html .= ' data-empty="' . esc_attr( __( 'No answer was returned.', 'skyphusion-ai' ) ) . '"';
+	$html .= ' data-error="' . esc_attr( __( 'The assistant could not connect. Try again.', 'skyphusion-ai' ) ) . '"></p>';
 	$html .= '</form>';
 	skyphusion_ai_assistant_stream_enqueue();
 	return $html;
