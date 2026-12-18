@@ -33,6 +33,9 @@ jobs:
         env:
           ASSISTANT_A11Y_NO_SANDBOX: "1"
         run: bash tests/assistant-a11y.sh
+      # The search benchmark script against loopback stub servers. No network.
+      - name: search benchmark test
+        run: node tests/search-benchmark-test.mjs
       # Shipped PHP only, against tests/phpcs-baseline.txt. A higher count or a
       # new file+sniff pair fails. The baseline is large because the tree does
       # not follow the standard's whitespace rules; that file says what it costs.

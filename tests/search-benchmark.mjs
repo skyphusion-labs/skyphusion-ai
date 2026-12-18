@@ -1,15 +1,46 @@
-// node tests/search-benchmark.mjs cases.json woo-products-url ai-search-url
+// node tests/search-benchmark.mjs [--repeat N] cases.json woo-products-url ai-search-url
 // Queries are sent to the two endpoints supplied on the command line.
 import { readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 
-const [file, wooEndpoint, aiEndpoint] = process.argv.slice(2);
+// SM-22: both ceilings are checked before the first request.
+const MAX_REPEAT = 20;
+const MAX_REQUESTS = 500;
+const REQUEST_TIMEOUT_MS = 15_000;
+
+function refuse(message) {
+	console.error(message);
+	process.exit(2);
+}
+
+const positional = [];
+let repeat = 1;
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+	const arg = args[i];
+	if (arg === "--repeat" || arg.startsWith("--repeat=")) {
+		const value = arg === "--repeat" ? args[++i] : arg.slice("--repeat=".length);
+		if (!/^[0-9]+$/.test(value ?? "") || Number(value) < 1) {
+			refuse("--repeat needs a whole number of 1 or more.");
+		}
+		repeat = Number(value);
+	} else {
+		positional.push(arg);
+	}
+}
+const [file, wooEndpoint, aiEndpoint] = positional;
 if (!file || !wooEndpoint || !aiEndpoint) {
-	throw new Error("Supply a case file, a WooCommerce Store API products URL, and an AI Search /search URL.");
+	refuse("Supply a case file, a WooCommerce Store API products URL, and an AI Search /search URL. Optional: --repeat N.");
+}
+if (repeat > MAX_REPEAT) {
+	refuse("--repeat " + repeat + " is over the maximum of " + MAX_REPEAT + ".");
 }
 const cases = JSON.parse(await readFile(file, "utf8"));
 if (!Array.isArray(cases) || cases.length === 0) {
-	throw new Error("The benchmark needs at least one case.");
+	refuse("The benchmark needs at least one case.");
+}
+if (cases.length * repeat > MAX_REQUESTS) {
+	refuse(cases.length + " cases times " + repeat + " repeats is over the maximum of " + MAX_REQUESTS + " requests per endpoint.");
 }
 for (const entry of cases) {
 	if (typeof entry.query !== "string" || !entry.query.trim() || typeof entry.type !== "string" || !Array.isArray(entry.expected)) {
@@ -45,7 +76,7 @@ async function lookup(endpoint, entry, engine) {
 
 	const start = performance.now();
 	try {
-		const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15_000) });
+		const response = await fetch(url, { ...options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 		if (!response.ok) {
 			throw new Error("HTTP " + response.status);
 		}
@@ -55,6 +86,8 @@ async function lookup(endpoint, entry, engine) {
 		if (!Array.isArray(rows)) {
 			throw new Error("Unexpected response");
 		}
+		// AI Search /search returns chunks[].score, a number from 0 to 1.
+		const topScore = engine === "ai-search" && Number.isFinite(rows[0]?.score) ? rows[0].score : null;
 		const urls = [...new Set(rows.map(row => normalize(row.permalink ?? row.item?.key ?? row.url)).filter(Boolean))];
 		const expected = new Set(entry.expected.map(normalize));
 		const indexedQuantity = rows[0]?.item?.metadata?.stock_quantity;
@@ -69,6 +102,7 @@ async function lookup(endpoint, entry, engine) {
 			topResult: urls[0] ?? null,
 			correct: expected.size ? expected.has(urls[0]) : urls.length === 0,
 			zeroResults: urls.length === 0,
+			topScore,
 			stockMatches,
 		};
 	} catch (error) {
@@ -76,17 +110,25 @@ async function lookup(endpoint, entry, engine) {
 	}
 }
 
+function scoreRange(samples) {
+	const scores = samples.map(row => row.topScore).filter(Number.isFinite);
+	return scores.length ? { n: scores.length, min: Math.min(...scores), max: Math.max(...scores) } : null;
+}
+
 function summarize(rows) {
 	const samples = rows.filter(row => !row.error);
 	const latencies = samples.map(row => row.latencyMs).sort((a, b) => a - b);
 	const percentile = rank => latencies.length ? Math.round(latencies[Math.ceil(latencies.length * rank) - 1]) : null;
 	return {
-		cases: rows.length,
+		cases: cases.length,
+		repeat,
+		samples: rows.length,
 		errors: rows.length - samples.length,
 		topResultRate: samples.length ? samples.filter(row => row.correct).length / samples.length : null,
 		zeroResultRate: samples.length ? samples.filter(row => row.zeroResults).length / samples.length : null,
 		stockComparisons: samples.filter(row => row.stockMatches !== null).length,
 		stockMismatches: samples.filter(row => row.stockMatches === false).length,
+		topScore: scoreRange(samples),
 		latencyMs: { p50: percentile(.5), p95: percentile(.95), p99: percentile(.99) },
 		rows,
 	};
@@ -94,9 +136,11 @@ function summarize(rows) {
 
 const woo = [];
 const ai = [];
-for (const entry of cases) {
-	woo.push(await lookup(wooEndpoint, entry, "woocommerce"));
-	ai.push(await lookup(aiEndpoint, entry, "ai-search"));
+for (let run = 1; run <= repeat; run++) {
+	for (const entry of cases) {
+		woo.push({ run, ...await lookup(wooEndpoint, entry, "woocommerce") });
+		ai.push({ run, ...await lookup(aiEndpoint, entry, "ai-search") });
+	}
 }
 const results = { measuredAt: new Date().toISOString(), wooCommerce: summarize(woo), aiSearch: summarize(ai) };
 console.log(JSON.stringify(results, null, 2));
