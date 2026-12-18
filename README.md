@@ -34,9 +34,40 @@ Deactivating the plugin clears its WordPress cron jobs and keeps its settings an
 2. In WordPress, open **Settings, then Skyphusion AI**.
 3. Paste the endpoint address (`https://something.search.ai.cloudflare.com/`) and save.
 4. Choose the search box, the keyboard search, and the chat button. Save again.
-5. Open **Check the connection**. Enter a product name or SKU and its public product URL. Press **Check search**. Leave both fields blank to check reachability.
+5. Open **Check the connection**. Enter a product name or SKU. Press **Check search**. Add the public product URL to match one exact page. Leave both fields blank to check reachability.
 
-Search-only setup uses the public endpoint. Add a Workers AI token when you enable a feature that needs it. Use the public endpoint only for pages you want to make searchable. Set a rate limit in the [public endpoint settings](https://developers.cloudflare.com/ai-search/configuration/retrieval/public-endpoint/). If the check misses the expected product, review the Jobs tab in your AI Search instance and try again after it syncs. The check uses your [AI Search allowance](https://developers.cloudflare.com/ai-search/platform/limits-pricing/).
+Search-only setup needs no Workers AI token. The search box uses the public endpoint only. Add a Workers AI token when you enable a feature that needs it.
+
+### Before the first crawl (new WooCommerce store)
+
+A new store has three settings that change what the crawler sees. Set them before the first crawl.
+
+- Turn off WooCommerce "coming soon" (WooCommerce, then Settings, then Site visibility). While it is on, the crawler indexes a placeholder page.
+- Set **Publish WooCommerce stock** to visible on the Skyphusion AI screen. The default is off. While it is off, the pages print no stock and the index has no stock.
+- Look at **Discourage search engines** (Settings, then Reading). Leave it off on a live store. It did not block the AI Search crawl in our test.
+
+A product that WooCommerce hides from the catalog is still crawled by its URL. Its stock is not published in visible mode.
+
+### The endpoint address
+
+The address has this form: `https://<public_endpoint_id>.search.ai.cloudflare.com/`. The id appears after you first turn on the public endpoint. It does not change later.
+
+### What the check tells you
+
+One click sends one search to your endpoint. The result shows two things:
+
+1. Whether AI Search was reachable, with the HTTP status. HTTP 200 means reachable. A 200 reply does not prove that the index holds your products.
+2. Whether the product you named came back in the results.
+
+If AI Search is reachable but the product is missing, look at the crawl status (below) and try again after the next sync. Only an administrator can run the check. It does not store your query text. The page shows a fixed message, never the reply from Cloudflare.
+
+### Public access, limits, and crawl status
+
+- The public endpoint answers anyone who has the address. Make only pages you want searchable part of the index.
+- Set a rate limit in the [public endpoint settings](https://developers.cloudflare.com/ai-search/configuration/retrieval/public-endpoint/). The default is 60 requests a minute. Above that, Cloudflare returns HTTP 429. The check reports a 429 as a rate limit. Wait and try again.
+- Each search uses your [AI Search allowance](https://developers.cloudflare.com/ai-search/platform/limits-pricing/). The check uses one search.
+- Find the crawl status in the Cloudflare dashboard. Open AI Search, then your instance, then the Jobs tab. It lists each sync and its result.
+- A stock change reaches the index only at the next sync. In our test it took 65 minutes with a sync interval of 3600 seconds. For this reason, the result cards show stock from WooCommerce, not from the index.
 
 ## Screenshots
 

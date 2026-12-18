@@ -128,9 +128,25 @@ What is sent and when: only when an admin deploys the Worker from the settings s
 1. Upload the plugin and activate it.
 2. In Cloudflare, turn on the public endpoint for your AI Search instance.
 3. In WordPress, open Settings, then Skyphusion AI. Paste that address.
-4. Open Check the connection. Enter a known product name or SKU and its public product URL. Press Check search.
+4. Open Check the connection. Enter a known product name or SKU. Press Check search. You can add the public product URL to match one exact page.
 
-Search-only setup uses the public endpoint. Add the account id and Workers AI token when you enable a feature that needs them. If the check misses the product, look at the Jobs tab in Cloudflare and try again after it syncs. The check uses your AI Search allowance. Set rate limits in the public endpoint settings: https://developers.cloudflare.com/ai-search/configuration/retrieval/public-endpoint/
+Search-only setup needs no Workers AI token. It uses the public endpoint only. Add the account id and Workers AI token when you enable a feature that needs them.
+
+Before the first crawl on a new WooCommerce store:
+
+* Turn off WooCommerce "coming soon". While it is on, the crawler indexes a placeholder page.
+* Set Publish WooCommerce stock to visible. The default is off. While it is off, the index has no stock.
+* Look at Discourage search engines (Settings, then Reading). Leave it off on a live store. It did not block the AI Search crawl in our test.
+
+A product that WooCommerce hides from the catalog is still crawled by its URL. Its stock is not published.
+
+The endpoint address has this form: `https://<public_endpoint_id>.search.ai.cloudflare.com/`. The id never changes.
+
+The check sends one search. It shows whether AI Search was reachable, with the HTTP status, and whether your product came back. HTTP 200 alone does not prove that the index holds your products. If the product is missing, look at the Jobs tab of your instance in Cloudflare (AI Search, then your instance, then Jobs) and try again after the next sync. Only an administrator can run the check. It does not store your query.
+
+The public endpoint answers anyone who has the address. The default rate limit is 60 requests a minute. Above that, Cloudflare returns HTTP 429. The check uses your AI Search allowance. Set rate limits in the public endpoint settings: https://developers.cloudflare.com/ai-search/configuration/retrieval/public-endpoint/
+
+A stock change reaches the index only at the next sync. In our test it took 65 minutes with a 3600 second interval. The result cards take stock from WooCommerce for this reason.
 
 == Frequently Asked Questions ==
 
