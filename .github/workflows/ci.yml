@@ -26,6 +26,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: plugin checks
         run: php tests/endpoint-test.php
+      # The assistant accessibility page in headless Chrome (preinstalled on
+      # ubuntu-latest). Fails unless #result starts with PASS. Exit 2 (could not
+      # measure) also fails the step. Prove it can go red with ASSISTANT_A11Y_PLANT.
+      - name: assistant accessibility page
+        env:
+          ASSISTANT_A11Y_NO_SANDBOX: "1"
+        run: bash tests/assistant-a11y.sh
       # Shipped PHP only, against tests/phpcs-baseline.txt. A higher count or a
       # new file+sniff pair fails. The baseline is large because the tree does
       # not follow the standard's whitespace rules; that file says what it costs.

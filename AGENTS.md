@@ -21,9 +21,10 @@ php tests/endpoint-test.php
 bash tests/phpcs.sh
 bash tests/php-lint.sh
 bash tests/plugin-check.sh
+bash tests/assistant-a11y.sh
 ```
 
-CI job `ci` runs the endpoint test and the coding-standards gate. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml). CI job `coverage` runs `php -l` on tracked PHP files. Do not rename the `coverage` job. That name is the required status check.
+CI job `ci` runs the endpoint test, the assistant accessibility page, and the coding-standards gate. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml). CI job `coverage` runs `php -l` on tracked PHP files. Do not rename the `coverage` job. That name is the required status check.
 
 `tests/phpcs.sh` checks shipped PHP only. `tests/phpcs-baseline.txt` is the owed list. A new pair fails the gate. A higher count fails the gate. Do not raise a count to get a green run.
 
@@ -36,6 +37,22 @@ PHP_LINT_PLANT='uninstall.php:this is not php {' bash tests/php-lint.sh
 ```
 
 That command must exit 1 and name `uninstall.php`. Without the variable, the script must exit 0.
+
+## Assistant accessibility page
+
+`tests/assistant-a11y.sh` opens `tests/assistant-a11y.html` in headless Chrome. The page checks the assistant live region, the duplicate-submit guard, focus retention, and the search modal focus restore. The script serves a temp copy of the repo files over http on 127.0.0.1. It needs Chrome or Chromium and `python3`. Set `ASSISTANT_A11Y_CHROME` to choose the binary. CI sets `ASSISTANT_A11Y_NO_SANDBOX=1`.
+
+Exit 0 means `#result` starts with `PASS`. Exit 1 means the page reports `FAIL`. Exit 2 means the script could not measure. Treat exit 2 as a failed run. Do not weaken an assertion in the page to get a green run.
+
+Prove the gate can fail:
+
+```bash
+ASSISTANT_A11Y_PLANT='assets/js/assistant-stream.js:if (sending) {=>if (false) {' bash tests/assistant-a11y.sh
+```
+
+That command must exit 1 and print `FAIL A duplicate submission sent a request.` Without the variable, the script must exit 0.
+
+`tests/wp-runtime-smoke.sh` checks a sha256 for each downloaded archive (WordPress, WooCommerce, themes, and the published plugin). The table is `pinned_sha256` in that script. A version with no entry exits 2. A hash mismatch exits 1. Add a hash only from a file you downloaded yourself.
 
 ## Plugin Check
 
