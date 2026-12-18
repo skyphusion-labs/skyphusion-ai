@@ -131,6 +131,35 @@ function skyphusion_ai_choice_text( $decoded ) {
 }
 
 /**
+ * Row groups from a public AI Search response.
+ *
+ * One definition of the body shape. A group sits in data or chunks, at the
+ * top or under result. Returns null when the body has no group.
+ *
+ * @param mixed $decoded Decoded response body.
+ * @return array<int, array>|null
+ */
+function skyphusion_ai_response_rows( $decoded ) {
+	if ( ! is_array( $decoded ) ) {
+		return null;
+	}
+	$result = array();
+	if ( isset( $decoded['result'] ) && is_array( $decoded['result'] ) ) {
+		$result = $decoded['result'];
+	}
+	$groups = array();
+	foreach ( array( 'data', 'chunks' ) as $key ) {
+		if ( isset( $decoded[ $key ] ) && is_array( $decoded[ $key ] ) ) {
+			$groups[] = $decoded[ $key ];
+		}
+		if ( isset( $result[ $key ] ) && is_array( $result[ $key ] ) ) {
+			$groups[] = $result[ $key ];
+		}
+	}
+	return $groups ? $groups : null;
+}
+
+/**
  * Answer text and source snippets from a public AI Search response.
  *
  * /chat/completions returns the sentence in choices and the pages in chunks.
@@ -167,18 +196,9 @@ function skyphusion_ai_read_answer( $decoded ) {
 		}
 	}
 
-	$result = array();
-	if ( isset( $decoded['result'] ) && is_array( $decoded['result'] ) ) {
-		$result = $decoded['result'];
-	}
-	$groups = array();
-	foreach ( array( 'data', 'chunks' ) as $key ) {
-		if ( isset( $decoded[ $key ] ) && is_array( $decoded[ $key ] ) ) {
-			$groups[] = $decoded[ $key ];
-		}
-		if ( isset( $result[ $key ] ) && is_array( $result[ $key ] ) ) {
-			$groups[] = $result[ $key ];
-		}
+	$groups = skyphusion_ai_response_rows( $decoded );
+	if ( ! is_array( $groups ) ) {
+		$groups = array();
 	}
 	$seen = array();
 	if ( ! isset( $seen_urls ) ) {

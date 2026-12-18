@@ -881,8 +881,8 @@ function skyphusion_ai_connection_check( $endpoint, $query, $expected ) {
 		);
 	}
 	$body   = json_decode( wp_remote_retrieve_body( $response ), true );
-	$chunks = $body['result']['chunks'] ?? $body['chunks'] ?? null;
-	if ( ! is_array( $chunks ) ) {
+	$groups = skyphusion_ai_response_rows( $body );
+	if ( ! is_array( $groups ) ) {
 		return array(
 			'ok'      => false,
 			'message' => __( 'AI Search replied with an unexpected response.', 'skyphusion-ai' ),
@@ -895,13 +895,15 @@ function skyphusion_ai_connection_check( $endpoint, $query, $expected ) {
 		);
 	}
 
-	foreach ( $chunks as $chunk ) {
-		$url = skyphusion_ai_source_url( $chunk );
-		if ( rtrim( $url, '/' ) === rtrim( $expected_url, '/' ) ) {
-			return array(
-				'ok'      => true,
-				'message' => __( 'AI Search returned the expected product page.', 'skyphusion-ai' ),
-			);
+	$wanted = skyphusion_ai_compare_url( $expected_url );
+	foreach ( $groups as $rows ) {
+		foreach ( $rows as $row ) {
+			if ( skyphusion_ai_compare_url( skyphusion_ai_source_url( $row ) ) === $wanted ) {
+				return array(
+					'ok'      => true,
+					'message' => __( 'AI Search returned the expected product page.', 'skyphusion-ai' ),
+				);
+			}
 		}
 	}
 
