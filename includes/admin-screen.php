@@ -127,13 +127,7 @@ function skyphusion_ai_admin_screen() {
 	skyphusion_ai_admin_panel_close();
 
 	skyphusion_ai_admin_panel_open( 'skyphusion-ai-check' );
-	echo '<h2>' . esc_html__( 'Check the connection', 'skyphusion-ai' ) . '</h2>';
-	echo '<p>' . esc_html__( 'Save first. This asks Cloudflare one question and tells you whether the address answers. An empty answer still counts as connected while Cloudflare is still reading the site.', 'skyphusion-ai' ) . '</p>';
-	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-	wp_nonce_field( 'skyphusion_ai_test' );
-	echo '<input type="hidden" name="action" value="skyphusion_ai_test" />';
-	submit_button( __( 'Check connection', 'skyphusion-ai' ), 'secondary', 'submit', false );
-	echo '</form>';
+	skyphusion_ai_render_connection_check();
 	skyphusion_ai_admin_panel_close();
 
 	if ( ! function_exists( 'skyphusion_ai_embed_render' ) ) {

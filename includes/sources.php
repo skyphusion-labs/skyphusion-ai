@@ -88,6 +88,36 @@ function skyphusion_ai_source_url( $row ) {
 }
 
 /**
+ * URL in a form for comparison.
+ *
+ * Lower-cases the scheme and host. Drops a trailing slash and the fragment.
+ * Keeps the query string. Returns an empty string for an empty URL.
+ *
+ * @param string $url URL.
+ * @return string
+ */
+function skyphusion_ai_compare_url( $url ) {
+	$url = is_string( $url ) ? trim( $url ) : '';
+	if ( '' === $url ) {
+		return '';
+	}
+	$hash = strpos( $url, '#' );
+	if ( false !== $hash ) {
+		$url = substr( $url, 0, $hash );
+	}
+	if ( preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://([^/?]*)(.*)$#', $url, $m ) ) {
+		$url = strtolower( $m[1] ) . '://' . strtolower( $m[2] ) . $m[3];
+	}
+	$query = '';
+	$mark  = strpos( $url, '?' );
+	if ( false !== $mark ) {
+		$query = substr( $url, $mark );
+		$url   = substr( $url, 0, $mark );
+	}
+	return rtrim( $url, '/' ) . $query;
+}
+
+/**
  * Answer row with one URL per source.
  *
  * Indexes match. A missing URL is an empty string. The source text is

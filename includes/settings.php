@@ -761,13 +761,7 @@ function skyphusion_ai_render_page() {
 	echo '</form>';
 
 	echo '<hr />';
-	echo '<h2>' . esc_html__( 'Check the connection', 'skyphusion-ai' ) . '</h2>';
-	echo '<p>' . esc_html__( 'Save first. This asks Cloudflare one question and tells you whether the address answers. An empty answer still counts as connected while Cloudflare is still reading the site.', 'skyphusion-ai' ) . '</p>';
-	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-	wp_nonce_field( 'skyphusion_ai_test' );
-	echo '<input type="hidden" name="action" value="skyphusion_ai_test" />';
-	submit_button( __( 'Check connection', 'skyphusion-ai' ), 'secondary', 'submit', false );
-	echo '</form>';
+	skyphusion_ai_render_connection_check();
 	if ( function_exists( 'skyphusion_ai_defaults_render' ) ) {
 		skyphusion_ai_defaults_render();
 	}
@@ -808,54 +802,132 @@ function skyphusion_ai_render_page() {
 	echo '</div>';
 }
 
-function skyphusion_ai_handle_test() {
-	if ( ! current_user_can( 'manage_options' ) ) {
-		wp_die( 'You cannot check this connection.' );
-	}
-	check_admin_referer( 'skyphusion_ai_test' );
+/**
+ * Render the reachability and known-product check.
+ */
+function skyphusion_ai_render_connection_check() {
+	echo '<h2>' . esc_html__( 'Check the connection', 'skyphusion-ai' ) . '</h2>';
+	echo '<p>' . esc_html__( 'Save your AI Search address first. Enter a product name or SKU and the public product URL to check whether Cloudflare returns that page. Leave both fields blank to check the connection only.', 'skyphusion-ai' ) . '</p>';
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+	wp_nonce_field( 'skyphusion_ai_test' );
+	echo '<input type="hidden" name="action" value="skyphusion_ai_test" />';
+	echo '<p><label>' . esc_html__( 'Product name or SKU', 'skyphusion-ai' ) . ' <input type="text" name="skyphusion_ai_check_query" maxlength="250" /></label></p>';
+	echo '<p><label>' . esc_html__( 'Expected product URL', 'skyphusion-ai' ) . ' <input type="url" name="skyphusion_ai_check_url" maxlength="2048" /></label></p>';
+	submit_button( __( 'Check search', 'skyphusion-ai' ), 'secondary', 'submit', false );
+	echo '</form>';
+}
 
-	$settings = skyphusion_ai_settings();
-	$endpoint = $settings['endpoint'];
-	$message  = 'Add a Cloudflare address and save it before checking the connection.';
-	$ok       = false;
-
-	if ( '' !== $endpoint ) {
-		$response = wp_remote_post(
-			$endpoint . '/search',
-			array(
-				'timeout' => 20,
-				'headers' => array( 'Content-Type' => 'application/json' ),
-				'body'    => wp_json_encode(
-					array(
-						'messages' => array(
-							array(
-								'role'    => 'user',
-								'content' => 'What is this site?',
-							),
-						),
-					)
-				),
-			)
+/**
+ * Run a public AI Search request and compare its source URLs.
+ *
+ * @param string $endpoint Saved public endpoint.
+ * @param string $query    Product name or SKU.
+ * @param string $expected Public product URL.
+ * @return array{ok: bool, message: string}
+ */
+function skyphusion_ai_connection_check( $endpoint, $query, $expected ) {
+	$endpoint = skyphusion_ai_normalize_endpoint( $endpoint );
+	if ( '' === $endpoint ) {
+		return array(
+			'ok'      => false,
+			'message' => __( 'Save an AI Search address before checking the connection.', 'skyphusion-ai' ),
 		);
-		if ( is_wp_error( $response ) ) {
-			$message = 'The site could not reach Cloudflare. Try again in a minute.';
-		} else {
-			$status = (int) wp_remote_retrieve_response_code( $response );
-			if ( 200 === $status ) {
-				$ok      = true;
-				$message = 'Connected. The search service answered. If a search on the site is empty, Cloudflare may still be reading the pages.';
-			} else {
-				$message = 'Cloudflare answered HTTP ' . $status . '. Confirm the public endpoint is turned on, then paste the address again.';
+	}
+	if ( ! function_exists( 'skyphusion_ai_source_url' ) ) {
+		require_once __DIR__ . '/sources.php';
+	}
+	$check_product = '' !== $query || '' !== $expected;
+	$expected_url  = skyphusion_ai_source_url( array( 'url' => $expected ) );
+	if ( $check_product && ( '' === $query || '' === $expected_url || 250 < strlen( $query ) || 2048 < strlen( $expected_url ) ) ) {
+		return array(
+			'ok'      => false,
+			'message' => __( 'Enter a product name or SKU and a full product URL.', 'skyphusion-ai' ),
+		);
+	}
+
+	$response = wp_remote_post(
+		$endpoint . '/search',
+		array(
+			'timeout'     => 20,
+			'redirection' => 0,
+			'headers'     => array( 'Content-Type' => 'application/json' ),
+			'body'        => wp_json_encode(
+				array(
+					'messages'          => array(
+						array(
+							'role'    => 'user',
+							'content' => $check_product ? $query : 'What is this site?',
+						),
+					),
+					'ai_search_options' => array(
+						'query_rewrite' => array( 'enabled' => false ),
+					),
+				)
+			),
+		)
+	);
+	if ( is_wp_error( $response ) ) {
+		return array(
+			'ok'      => false,
+			'message' => __( 'WordPress could not reach AI Search. Try again in a minute.', 'skyphusion-ai' ),
+		);
+	}
+	$status = (int) wp_remote_retrieve_response_code( $response );
+	if ( 200 !== $status ) {
+		return array(
+			'ok'      => false,
+			/* translators: %d: HTTP status code. */
+			'message' => sprintf( __( 'AI Search returned HTTP %d. Check the public endpoint and its rate limit in Cloudflare.', 'skyphusion-ai' ), $status ),
+		);
+	}
+	$body   = json_decode( wp_remote_retrieve_body( $response ), true );
+	$groups = skyphusion_ai_response_rows( $body );
+	if ( ! is_array( $groups ) ) {
+		return array(
+			'ok'      => false,
+			'message' => __( 'AI Search replied with an unexpected response.', 'skyphusion-ai' ),
+		);
+	}
+	if ( ! $check_product ) {
+		return array(
+			'ok'      => true,
+			'message' => __( 'AI Search is reachable. Enter a known product to check the index.', 'skyphusion-ai' ),
+		);
+	}
+
+	$wanted = skyphusion_ai_compare_url( $expected_url );
+	foreach ( $groups as $rows ) {
+		foreach ( $rows as $row ) {
+			if ( skyphusion_ai_compare_url( skyphusion_ai_source_url( $row ) ) === $wanted ) {
+				return array(
+					'ok'      => true,
+					'message' => __( 'AI Search returned the expected product page.', 'skyphusion-ai' ),
+				);
 			}
 		}
 	}
 
+	return array(
+		'ok'      => false,
+		'message' => __( 'AI Search is reachable, but it did not return the expected product page. Check the crawl status and try again after the next sync.', 'skyphusion-ai' ),
+	);
+}
+
+/**
+ * Save the connection check result for this administrator.
+ */
+function skyphusion_ai_handle_test() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'You cannot check this connection.', 'skyphusion-ai' ) );
+	}
+	check_admin_referer( 'skyphusion_ai_test' );
+
+	$settings = skyphusion_ai_settings();
+	$query    = isset( $_POST['skyphusion_ai_check_query'] ) ? sanitize_text_field( wp_unslash( $_POST['skyphusion_ai_check_query'] ) ) : '';
+	$expected = isset( $_POST['skyphusion_ai_check_url'] ) ? sanitize_text_field( wp_unslash( $_POST['skyphusion_ai_check_url'] ) ) : '';
 	set_transient(
 		'skyphusion_ai_check_' . get_current_user_id(),
-		array(
-			'ok'      => $ok,
-			'message' => $message,
-		),
+		skyphusion_ai_connection_check( $settings['endpoint'], $query, $expected ),
 		60
 	);
 
