@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Assistant status checks</title>
+<script src="../assets/js/search-modal-focus.js"></script>
+<form class="skyphusion-ai-assistant-php" data-stream="/fixture">
+	<div class="skyphusion-ai-assistant-transcript"></div>
+	<label>Ask this site <input type="text"></label>
+	<button type="submit">Ask</button>
+	<pre class="skyphusion-ai-assistant-stream"></pre>
+	<p class="skyphusion-ai-assistant-status" role="status" aria-atomic="true" data-loading="Waiting" data-ready="Ready" data-empty="Empty" data-error="Error"></p>
+</form>
+<button id="modal-opener" type="button">Catalog search</button>
+<search-modal-snippet hidden><input aria-label="Search the catalog"></search-modal-snippet>
+<output id="result">PENDING</output>
+<script>
+	let reply;
+	let requests = 0;
+	window.fetch = () => {
+		requests++;
+		return new Promise(resolve => { reply = resolve; });
+	};
+</script>
+<script src="../assets/js/assistant-stream.js"></script>
+<script>
+	const form = document.querySelector("form");
+	const field = form.querySelector("input");
+	const button = form.querySelector("button");
+	const status = form.querySelector("[role=status]");
+	const result = document.querySelector("#result");
+	const observed = [];
+	new MutationObserver(() => observed.push(status.textContent))
+		.observe(status, { childList: true });
+
+	function check(condition, message) {
+		if (!condition) {
+			throw new Error(message);
+		}
+	}
+	async function waitFor(state) {
+		for (let attempt = 0; attempt < 20; attempt++) {
+			if (status.textContent === state && !button.hasAttribute("aria-disabled")) {
+				return;
+			}
+			await new Promise(resolve => setTimeout(resolve, 25));
+		}
+		throw new Error("Missing completed state " + state);
+	}
+	async function ask(response, expectedStatus) {
+		field.value = "Fixture question";
+		form.requestSubmit(button);
+		check(status.textContent === "Waiting", "The loading message is missing.");
+		check(button.getAttribute("aria-disabled") === "true", "Pending submissions are still enabled.");
+		const beforeSecondSubmit = requests;
+		form.requestSubmit(button);
+		check(requests === beforeSecondSubmit, "A duplicate submission sent a request.");
+		reply(response);
+		await waitFor(expectedStatus);
+		check(document.activeElement === button, "A response moved keyboard focus.");
+	}
+
+	document.addEventListener("DOMContentLoaded", async () => {
+		try {
+			const opener = document.querySelector("#modal-opener");
+			const modal = document.querySelector("search-modal-snippet");
+			opener.focus();
+			modal.dispatchEvent(new Event("open"));
+			modal.hidden = false;
+			modal.querySelector("input").focus();
+			modal.hidden = true;
+			modal.dispatchEvent(new Event("close"));
+			check(document.activeElement === opener, "Closing the search modal lost keyboard focus.");
+
+			button.focus();
+			await ask(new Response('data: {"text":"First "}' + "\n\n" + 'data: {"text":"answer."}' + "\n\n"), "Ready");
+			check(form.querySelector(".skyphusion-ai-assistant-transcript").textContent.includes("First answer."), "The complete answer did not render.");
+			await ask(new Response(""), "Empty");
+			await ask(new Response("Service unavailable", { status: 503 }), "Error");
+			check(observed.join(",") === "Waiting,Ready,Waiting,Empty,Waiting,Error", "The status announced intermediate text.");
+			result.textContent = "PASS modal focus and assistant status checks";
+		} catch (error) {
+			result.textContent = "FAIL " + error.message;
+		}
+	});
+</script>
+</html>

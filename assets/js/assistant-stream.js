@@ -20,10 +20,27 @@
 		for (var n = 0; n < count; n++) {
 			form._turns.push({ question: questions[n], answer: answers[n] });
 		}
+		var status = form.querySelector(".skyphusion-ai-assistant-status");
+		var submit = form.querySelector("button[type=submit]");
+		var sending = false;
+		function announce(state) {
+			if (status) {
+				status.textContent = status.getAttribute("data-" + state) || "";
+			}
+		}
 		form.addEventListener("submit", function (event) {
 			event.preventDefault();
+			if (sending) {
+				return;
+			}
 			var input = form.querySelector("input[type=text]");
-			var asked = input.value;
+			var asked = input.value.trim();
+			if (!asked) {
+				return;
+			}
+			sending = true;
+			submit.setAttribute("aria-disabled", "true");
+			announce("loading");
 			var out = form.querySelector(".skyphusion-ai-assistant-stream");
 			var transcript = form.querySelector(".skyphusion-ai-assistant-transcript");
 			var askedLine = document.createElement("p");
@@ -47,8 +64,8 @@
 				body: body,
 				credentials: "same-origin",
 			}).then(function (response) {
-				if (!response.body || !response.body.getReader) {
-					return;
+				if (!response.ok || !response.body || !response.body.getReader) {
+					throw new Error("Assistant stream unavailable");
 				}
 				var reader = response.body.getReader();
 				var decoder = new TextDecoder();
@@ -56,12 +73,17 @@
 				function pump() {
 					return reader.read().then(function (result) {
 						if (result.done) {
+							if (!out.textContent.trim()) {
+								announce("empty");
+								return;
+							}
 							var reply = document.createElement("p");
 							reply.textContent = out.textContent;
 							transcript.appendChild(reply);
 							form._turns.push({ question: asked, answer: out.textContent });
 							out.textContent = "";
 							input.value = "";
+							announce("ready");
 							return;
 						}
 						pending += decoder.decode(result.value, { stream: true });
@@ -127,6 +149,11 @@
 					});
 				}
 				return pump();
+			}).catch(function () {
+				announce("error");
+			}).finally(function () {
+				sending = false;
+				submit.removeAttribute("aria-disabled");
 			});
 		});
 	});
