@@ -136,7 +136,7 @@ Before the first crawl on a new WooCommerce store:
 
 * Turn off WooCommerce "coming soon". While it is on, the crawler indexes a placeholder page.
 * Set Publish WooCommerce stock to visible. The default is off. While it is off, the index has no stock.
-* Check Discourage search engines under Settings, then Reading.
+* Look at Discourage search engines (Settings, then Reading). Leave it off on a live store. It did not block the AI Search crawl in our test.
 
 A product that WooCommerce hides from the catalog is still crawled by its URL. Its stock is not published.
 

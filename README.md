@@ -44,7 +44,7 @@ A new store has three settings that change what the crawler sees. Set them befor
 
 - Turn off WooCommerce "coming soon" (WooCommerce, then Settings, then Site visibility). While it is on, the crawler indexes a placeholder page.
 - Set **Publish WooCommerce stock** to visible on the Skyphusion AI screen. The default is off. While it is off, the pages print no stock and the index has no stock.
-- Check **Discourage search engines** (Settings, then Reading). Do not leave it on by accident. It did not block the crawl in our test, but check it.
+- Look at **Discourage search engines** (Settings, then Reading). Leave it off on a live store. It did not block the AI Search crawl in our test.
 
 A product that WooCommerce hides from the catalog is still crawled by its URL. Its stock is not published in visible mode.
 
