@@ -240,6 +240,11 @@ function skyphusion_ai_render_lead( $query = null, $from_block = false ) {
 	if ( ! function_exists( 'skyphusion_ai_lead_sources_html' ) ) {
 		require_once __DIR__ . '/sources.php';
 	}
+	// Render time, after the cache: a variable parent becomes its purchasable
+	// variation, with stock read from WooCommerce now, never from the index.
+	if ( function_exists( 'skyphusion_ai_variation_apply' ) ) {
+		$result = skyphusion_ai_variation_apply( $result, $question );
+	}
 	skyphusion_ai_lead_sources_html( $result );
 	echo '</section>';
 }

@@ -233,16 +233,18 @@ function skyphusion_ai_source_label( $text, $url ) {
  *
  * @param string $url   HTTP URL, or an empty string.
  * @param string $label Visible text.
+ * @param string $note  Plain stock text from WooCommerce, or an empty string.
  * @return void
  */
-function skyphusion_ai_source_item_html( $url, $label ) {
+function skyphusion_ai_source_item_html( $url, $label, $note = '' ) {
+	$tail = '' === $note ? '' : ' <span class="cloudflare-ai-search-source-stock">' . esc_html( $note ) . '</span>';
 	if ( '' !== $url ) {
 		echo '<li><a href="' . esc_url( $url ) . '" rel="nofollow">';
 		echo esc_html( $label );
-		echo '</a></li>';
+		echo '</a>' . $tail . '</li>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $tail is escaped above.
 		return;
 	}
-	echo '<li>' . esc_html( $label ) . '</li>';
+	echo '<li>' . esc_html( $label ) . $tail . '</li>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $tail is escaped above.
 }
 
 /**
@@ -266,6 +268,10 @@ function skyphusion_ai_lead_sources_html( $result ) {
 	if ( isset( $result['source_urls'] ) && is_array( $result['source_urls'] ) ) {
 		$urls = array_values( $result['source_urls'] );
 	}
+	$notes = array();
+	if ( isset( $result['source_stock'] ) && is_array( $result['source_stock'] ) ) {
+		$notes = array_values( $result['source_stock'] );
+	}
 	$count = count( $sources );
 	if ( count( $urls ) > $count ) {
 		$count = count( $urls );
@@ -283,9 +289,14 @@ function skyphusion_ai_lead_sources_html( $result ) {
 		if ( '' === $text && '' === $url ) {
 			continue;
 		}
+		$note = '';
+		if ( '' !== $url && isset( $notes[ $index ] ) && is_string( $notes[ $index ] ) ) {
+			$note = trim( $notes[ $index ] );
+		}
 		$rows[] = array(
 			'url'   => $url,
 			'label' => skyphusion_ai_source_label( $text, $url ),
+			'note'  => $note,
 		);
 	}
 	if ( array() === $rows ) {
@@ -293,7 +304,7 @@ function skyphusion_ai_lead_sources_html( $result ) {
 	}
 	echo '<ul class="cloudflare-ai-search-sources">';
 	foreach ( $rows as $row ) {
-		skyphusion_ai_source_item_html( $row['url'], $row['label'] );
+		skyphusion_ai_source_item_html( $row['url'], $row['label'], $row['note'] );
 	}
 	echo '</ul>';
 }
