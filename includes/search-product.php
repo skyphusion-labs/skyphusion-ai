@@ -33,7 +33,12 @@ function skyphusion_ai_product_by_sku( $sku ) {
 		if ( ! $product->variation_is_visible() ) {
 			return null;
 		}
-		$attributes = $product->get_variation_attributes();
+		$attributes = array_filter(
+			(array) $product->get_variation_attributes(),
+			static function ( $value ) {
+				return '' !== (string) $value;
+			}
+		);
 		$product    = wc_get_product( $product->get_parent_id() );
 	}
 	if ( ! $product || 'publish' !== $product->get_status() || ! $product->is_visible() || '' !== get_post_field( 'post_password', $product->get_id() ) ) {
