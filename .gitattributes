@@ -9,6 +9,7 @@
 /.gitignore export-ignore
 /.github export-ignore
 /CLAUDE.md export-ignore
+/AGENTS.md export-ignore
 /tests export-ignore
 /composer.json export-ignore
 /composer.lock export-ignore

@@ -12,6 +12,7 @@
 /.gitignore
 /.github
 /CLAUDE.md
+/AGENTS.md
 /tests
 /composer.json
 /composer.lock

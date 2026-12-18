@@ -102,6 +102,7 @@ check "the tag has the plugin file" "$(svn ls "file://$S1/tags/9.9.9" | grep -c 
 check "trunk holds no tests" "$(svn ls -R "file://$S1/trunk" | grep -c '^tests/')" "0"
 check "trunk holds no workflow" "$(svn ls -R "file://$S1/trunk" | grep -c '^\.github')" "0"
 check "trunk holds no CLAUDE.md" "$(svn ls -R "file://$S1/trunk" | grep -c '^CLAUDE.md$')" "0"
+check "trunk holds no AGENTS.md" "$(svn ls -R "file://$S1/trunk" | grep -c '^AGENTS.md$')" "0"
 check "trunk holds no composer file" "$(svn ls -R "file://$S1/trunk" | grep -c '^composer\.')" "0"
 check "assets has the icon" "$(svn ls "file://$S1/assets" | grep -c '^icon-128x128.png$')" "1"
 check "assets lost the stale file" "$(svn ls "file://$S1/assets" | grep -c 'stale-banner')" "0"
