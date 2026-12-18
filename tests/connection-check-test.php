@@ -24,15 +24,6 @@ if (!function_exists('esc_html__')) {
         return htmlspecialchars((string) $text);
     }
 }
-if (!function_exists('check_admin_referer')) {
-    function check_admin_referer($action = -1)
-    {
-        if (empty($GLOBALS['cc_nonce_ok'])) {
-            throw new RuntimeException('bad_nonce');
-        }
-        return 1;
-    }
-}
 if (!function_exists('sanitize_text_field')) {
     function sanitize_text_field($v)
     {
@@ -62,9 +53,12 @@ cfais_reset();
 $GLOBALS['cfais_bodies'] = array($cc_hit);
 $r = skyphusion_ai_connection_check($cc_endpoint, 'SKU-777', '');
 expect('reachable and found by SKU text: ok', $r['ok'], true);
+expect('a text match says a result mentions it', strpos($r['message'], 'mentions') !== false, true);
 expect('reachable and found: status is 200', $r['status'], 200);
 expect('reachable and found: message names HTTP 200', strpos($r['message'], 'HTTP 200') !== false, true);
 expect('exactly one search per check', $GLOBALS['cfais_calls'], 1);
+expect('the request caps the response size', $GLOBALS['cfais_last_post']['args']['limit_response_size'], 1048576);
+expect('the request rejects unsafe URLs', $GLOBALS['cfais_last_post']['args']['reject_unsafe_urls'], true);
 
 cfais_reset();
 $GLOBALS['cfais_bodies'] = array($cc_hit);
@@ -97,6 +91,16 @@ cfais_reset();
 $GLOBALS['cfais_status'] = 503;
 expect('other status is shown', strpos(skyphusion_ai_connection_check($cc_endpoint, 'x', '')['message'], 'HTTP 503') !== false, true);
 
+// A short text-only query is not a match, even when the index contains it.
+cfais_reset();
+$GLOBALS['cfais_bodies'] = array($cc_hit);
+$r = skyphusion_ai_connection_check($cc_endpoint, 'a', '');
+expect('a 1 character text query is refused as a match', $r['ok'], false);
+expect('a 1 character query says what to do', strpos($r['message'], 'at least 3') !== false, true);
+cfais_reset();
+$GLOBALS['cfais_bodies'] = array($cc_hit);
+expect('a 1 character query with a URL still matches by URL', skyphusion_ai_connection_check($cc_endpoint, 'a', $cc_page)['ok'], true);
+
 // The query text is never stored or logged by the check, so log_prompts off holds.
 cfais_reset();
 $GLOBALS['cfais_bodies'] = array($cc_miss);
@@ -114,7 +118,6 @@ expect('a response body is never echoed', strpos($r['message'], 'script') !== fa
 cfais_reset();
 $_POST = array('skyphusion_ai_check_query' => 'SKU-777', 'skyphusion_ai_check_url' => '');
 $GLOBALS['cfais_can'] = array('manage_options' => false);
-$GLOBALS['cc_nonce_ok'] = true;
 $err = '';
 try {
     skyphusion_ai_handle_test();
@@ -124,20 +127,24 @@ try {
 expect('a non-admin is refused', $err, 'wp_die');
 expect('a non-admin sends no request', $GLOBALS['cfais_calls'], 0);
 
-// Earlier test files define check_admin_referer() as a no-op, so the nonce gate
-// is asserted on the handler source: capability, then nonce, then the request.
-$cc_src = file_get_contents(dirname(__DIR__) . '/includes/settings.php');
-$cc_fn  = substr($cc_src, strpos($cc_src, 'function skyphusion_ai_handle_test()'));
-$p_cap  = strpos($cc_fn, "current_user_can( 'manage_options' )");
-$p_non  = strpos($cc_fn, "check_admin_referer( 'skyphusion_ai_test' )");
-$p_req  = strpos($cc_fn, 'skyphusion_ai_connection_check(');
-expect('the handler checks the capability', $p_cap !== false, true);
-expect('the handler checks the nonce', $p_non !== false, true);
-expect('capability, then nonce, then the request', $p_cap < $p_non && $p_non < $p_req, true);
+// Nonce gate by behaviour: an administrator with a bad nonce is refused, sends
+// nothing and stores nothing.
+cfais_reset();
+$GLOBALS['cfais_can'] = array('manage_options' => true);
+$GLOBALS['cfais_bad_nonce'] = true;
+$err = '';
+try {
+    skyphusion_ai_handle_test();
+} catch (RuntimeException $e) {
+    $err = $e->getMessage();
+}
+$GLOBALS['cfais_bad_nonce'] = false;
+expect('an admin with a bad nonce is refused', $err, 'bad_nonce');
+expect('a bad nonce sends no request', $GLOBALS['cfais_calls'], 0);
+expect('a bad nonce stores nothing', $GLOBALS['cfais_store'], array());
 
 cfais_reset();
 $GLOBALS['cfais_can'] = array('manage_options' => true);
-$GLOBALS['cc_nonce_ok'] = true;
 $GLOBALS['cfais_bodies'] = array($cc_hit);
 $err = '';
 try {
@@ -148,6 +155,7 @@ try {
 expect('an admin with a nonce is redirected', $err, 'redirect');
 expect('an admin click sends one request', $GLOBALS['cfais_calls'], 1);
 expect('the result is stored for one admin key', count($GLOBALS['cfais_store']), 1);
+expect('the stored result does not contain the query text', strpos(serialize($GLOBALS['cfais_store']), 'SKU-777') === false, true);
 
 cfais_reset();
 $GLOBALS['cfais_can'] = array();

@@ -850,10 +850,12 @@ function skyphusion_ai_connection_check( $endpoint, $query, $expected ) {
 	$response = wp_remote_post(
 		$endpoint . '/search',
 		array(
-			'timeout'     => 20,
-			'redirection' => 0,
-			'headers'     => array( 'Content-Type' => 'application/json' ),
-			'body'        => wp_json_encode(
+			'timeout'             => 20,
+			'redirection'         => 0,
+			'limit_response_size' => 1048576,
+			'reject_unsafe_urls'  => true,
+			'headers'             => array( 'Content-Type' => 'application/json' ),
+			'body'                => wp_json_encode(
 				array(
 					'messages'          => array(
 						array(
@@ -908,6 +910,14 @@ function skyphusion_ai_connection_check( $endpoint, $query, $expected ) {
 		);
 	}
 
+	if ( '' === $expected && strlen( $query ) < 3 ) {
+		return array(
+			'ok'      => false,
+			'status'  => $status,
+			'message' => __( 'AI Search is reachable (HTTP 200). Enter at least 3 characters, or add the product URL, to check a product.', 'skyphusion-ai' ),
+		);
+	}
+
 	$wanted = '' === $expected_url ? '' : skyphusion_ai_compare_url( $expected_url );
 	foreach ( $groups as $rows ) {
 		if ( ! is_array( $rows ) ) {
@@ -921,7 +931,9 @@ function skyphusion_ai_connection_check( $endpoint, $query, $expected ) {
 				return array(
 					'ok'      => true,
 					'status'  => $status,
-					'message' => __( 'AI Search is reachable (HTTP 200) and returned the expected product.', 'skyphusion-ai' ),
+					'message' => '' === $wanted
+						? __( 'AI Search is reachable (HTTP 200). A result mentions your text. Add the product URL to confirm the exact page.', 'skyphusion-ai' )
+						: __( 'AI Search is reachable (HTTP 200) and returned the expected product page.', 'skyphusion-ai' ),
 				);
 			}
 		}

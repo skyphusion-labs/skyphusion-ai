@@ -158,6 +158,17 @@ if (!function_exists('current_user_can')) {
         return !empty($GLOBALS['cfais_can'][$name]);
     }
 }
+// One shared nonce stand-in. It passes by default, so no earlier file changes.
+// A test sets cfais_bad_nonce to see a handler refuse a bad nonce.
+if (!function_exists('check_admin_referer')) {
+    function check_admin_referer($action = -1)
+    {
+        if (!empty($GLOBALS['cfais_bad_nonce'])) {
+            throw new RuntimeException('bad_nonce');
+        }
+        return true;
+    }
+}
 if (!function_exists('admin_url')) {
     function admin_url($path = '')
     {
