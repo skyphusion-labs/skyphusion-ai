@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.7.2
+Stable tag: 0.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -251,6 +251,17 @@ The Wrangler commands are documented at https://developers.cloudflare.com/ai-sea
 No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. You can expand those calls with Workers AI or with AI Gateway. The four agent tools sit next to WooCommerce in docs/agent-tools.md. The plugin registers four read-only abilities. See docs/search-ability.md.
 
 == Changelog ==
+
+= 0.8.0 =
+
+* New setting: Publish WooCommerce stock. Choose Off, Storefront products and variations, or Include hidden products and variations. A new installation starts with Off. An existing site with a saved AI Search address keeps its earlier behavior until you choose a mode.
+* The site assistant follows the Publish WooCommerce stock setting. With Off, or for a hidden product, the product card shows no SKU, stock status, or count. When stock is allowed, the card uses current WooCommerce availability.
+* Check the connection can check a known product. Enter a product name or SKU and its public URL. The check tells you whether AI Search is reachable and whether it returns that product. Search-only setup does not need a Workers AI token.
+* A complete SKU in the WooCommerce product search opens that product. A variation SKU selects its attributes in the product link.
+* The assistant announces loading, completion, an empty answer, and a connection error. Keyboard focus stays in place. Focus returns to the earlier control when the search modal closes.
+* Deactivation stops the plugin cron jobs. Reactivation resumes an active embedding pass. Uninstall removes local settings, job state, and database cache. It keeps post content, Vectorize data, and deployed Workers.
+* Settings labels are translatable.
+* CI installs the release archive on WordPress 6.4 with PHP 8.0 and WooCommerce 8.5.2, and on WordPress 7.2 with PHP 8.3 and WooCommerce 11.4.1.
 
 = 0.7.2 =
 
