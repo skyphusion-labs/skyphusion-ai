@@ -25,6 +25,7 @@ function skyphusion_ai_defaults() {
 		'account_id'    => '',
 		'gateway_id'    => '',
 		'lead_search'   => false,
+		'stock_mode'    => 'off',
 	);
 }
 
@@ -34,8 +35,15 @@ function skyphusion_ai_settings() {
 		$stored = array();
 	}
 
-	$settings                  = array_merge( skyphusion_ai_defaults(), $stored );
-	$settings['endpoint']      = skyphusion_ai_normalize_endpoint( $settings['endpoint'] );
+	$settings             = array_merge( skyphusion_ai_defaults(), $stored );
+	$settings['endpoint'] = skyphusion_ai_normalize_endpoint( $settings['endpoint'] );
+	if ( ! array_key_exists( 'stock_mode', $stored ) && '' !== $settings['endpoint'] ) {
+		$settings['stock_mode'] = 'legacy';
+	}
+	if ( ! in_array( $settings['stock_mode'], array( 'off', 'visible', 'legacy' ), true ) ) {
+		$settings['stock_mode'] = 'off';
+	}
+
 	$settings['search_bar']    = (bool) $settings['search_bar'];
 	$settings['modal']         = (bool) $settings['modal'];
 	$settings['chat']          = (bool) $settings['chat'];
@@ -107,6 +115,7 @@ function skyphusion_ai_register_settings() {
 	add_settings_field( 'placement', __( 'Where the search box goes', 'skyphusion-ai' ), 'skyphusion_ai_field_placement', 'cloudflare-ai-search', 'display' );
 	add_settings_field( 'hide_checkout', __( 'Cart and checkout', 'skyphusion-ai' ), 'skyphusion_ai_field_hide_checkout', 'cloudflare-ai-search', 'display' );
 	add_settings_field( 'lead_search', __( 'Search results', 'skyphusion-ai' ), 'skyphusion_ai_field_lead_search', 'cloudflare-ai-search', 'display' );
+	add_settings_field( 'stock_mode', __( 'Publish WooCommerce stock', 'skyphusion-ai' ), 'skyphusion_ai_field_stock_mode', 'cloudflare-ai-search', 'display', array( 'label_for' => 'skyphusion-ai-stock-mode' ) );
 
 	add_settings_section(
 		'appearance',
@@ -217,6 +226,8 @@ function skyphusion_ai_sanitize( $input ) {
 	$clean['max_results'] = $max;
 
 	$clean['lead_search'] = ! empty( $input['lead_search'] );
+	$stock_mode           = $input['stock_mode'] ?? $old['stock_mode'];
+	$clean['stock_mode']  = in_array( $stock_mode, array( 'off', 'visible', 'legacy' ), true ) ? $stock_mode : $old['stock_mode'];
 
 	$typed_account = isset( $input['account_id'] ) ? trim( (string) $input['account_id'] ) : '';
 	if ( '' === $typed_account ) {
@@ -431,6 +442,24 @@ function skyphusion_ai_field_placement() {
 function skyphusion_ai_field_hide_checkout() {
 	$settings = skyphusion_ai_settings();
 	echo '<label><input type="checkbox" name="skyphusion_ai_settings[hide_checkout]" value="1" ' . checked( $settings['hide_checkout'], true, false ) . ' /> Hide the search box and the chat button on the cart and checkout</label>';
+}
+
+/**
+ * Choose which WooCommerce stock details the plugin publishes.
+ */
+function skyphusion_ai_field_stock_mode() {
+	$settings = skyphusion_ai_settings();
+	$choices  = array(
+		'off'     => __( 'Off', 'skyphusion-ai' ),
+		'visible' => __( 'Storefront products and variations', 'skyphusion-ai' ),
+		'legacy'  => __( 'Include hidden products and variations', 'skyphusion-ai' ),
+	);
+	echo '<select id="skyphusion-ai-stock-mode" name="skyphusion_ai_settings[stock_mode]" aria-describedby="skyphusion-ai-stock-help">';
+	foreach ( $choices as $value => $label ) {
+		echo '<option value="' . esc_attr( $value ) . '" ' . selected( $settings['stock_mode'], $value, false ) . '>' . esc_html( $label ) . '</option>';
+	}
+	echo '</select>';
+	echo '<p class="description" id="skyphusion-ai-stock-help">' . esc_html__( 'Publish SKUs, stock status, and exact managed quantities in product pages and search results. Cloudflare can index these details.', 'skyphusion-ai' ) . '</p>';
 }
 
 function skyphusion_ai_field_placeholder() {

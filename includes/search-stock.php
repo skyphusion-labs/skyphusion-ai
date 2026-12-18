@@ -118,6 +118,10 @@ function skyphusion_ai_search_stock_should_print() {
  * @return string
  */
 function skyphusion_ai_search_stock_once( $product, $post_id ) {
+	$settings = skyphusion_ai_settings();
+	if ( ! skyphusion_ai_stock_can_publish( $product, $settings['stock_mode'] ) ) {
+		return '';
+	}
 	static $seen = array();
 
 	$key = (int) $post_id;
@@ -230,6 +234,10 @@ function skyphusion_ai_search_stock_meta() {
 	$product = null;
 	if ( function_exists( 'wc_get_product' ) && function_exists( 'get_the_ID' ) ) {
 		$product = wc_get_product( (int) get_the_ID() );
+	}
+	$settings = skyphusion_ai_settings();
+	if ( ! skyphusion_ai_stock_can_publish( $product, $settings['stock_mode'] ) ) {
+		return;
 	}
 	$count = skyphusion_ai_search_stock_count( $product );
 	if ( ! is_int( $count ) ) {
@@ -361,6 +369,10 @@ function skyphusion_ai_search_stock_describe( $description ) {
 	$product = null;
 	if ( function_exists( 'wc_get_product' ) && function_exists( 'get_the_ID' ) ) {
 		$product = wc_get_product( (int) get_the_ID() );
+	}
+	$settings = skyphusion_ai_settings();
+	if ( ! skyphusion_ai_stock_can_publish( $product, $settings['stock_mode'] ) ) {
+		return $description;
 	}
 	$facts = skyphusion_ai_search_stock_facts( $product );
 	if ( '' === $facts ) {
