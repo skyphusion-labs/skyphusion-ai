@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.8.0
+Stable tag: 0.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -267,6 +267,14 @@ The Wrangler commands are documented at https://developers.cloudflare.com/ai-sea
 No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. You can expand those calls with Workers AI or with AI Gateway. The four agent tools sit next to WooCommerce in docs/agent-tools.md. The plugin registers four read-only abilities. See docs/search-ability.md.
 
 == Changelog ==
+
+= 0.9.0 =
+
+* Search results link the right variation. When a query names a variation SKU, or attribute terms such as a colour that fit exactly one variation, the source link opens that variation. The card shows its SKU, stock status, and count from WooCommerce at the time of the search, as the Publish WooCommerce stock setting allows. With no fit or several fits, the link opens the parent product as before.
+* The exact-SKU link for a variation leaves out attributes set to "any".
+* Check the connection: the product URL is now optional. The result shows the HTTP status and says whether a result mentions your text. A text-only check needs at least 3 characters. Only an administrator can run the check, and it does not store your query. The check caps the response size and refuses unsafe URLs.
+* The readme has a search-only setup guide for a new WooCommerce store: coming soon mode, the stock setting, the endpoint address, the public endpoint rate limit, and the delay before a stock change reaches the index.
+* Development: the search benchmark repeats runs, records scores, and has request ceilings. CI answers the merge queue.
 
 = 0.8.0 =
 
