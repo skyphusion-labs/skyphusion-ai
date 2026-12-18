@@ -61,6 +61,15 @@ function skyphusion_ai_enqueue() {
 		SKYPHUSION_AI_SNIPPET,
 		true
 	);
+	if ( $settings['modal'] ) {
+		wp_enqueue_script(
+			'skyphusion-ai-search-modal-focus',
+			plugins_url( 'assets/js/search-modal-focus.js', SKYPHUSION_AI_FILE ),
+			array( 'cloudflare-ai-search' ),
+			SKYPHUSION_AI_VERSION,
+			true
+		);
+	}
 }
 add_action( 'wp_enqueue_scripts', 'skyphusion_ai_enqueue' );
 
