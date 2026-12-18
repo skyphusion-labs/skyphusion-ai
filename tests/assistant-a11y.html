@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Assistant status checks</title>
+<script src="../assets/js/search-modal-focus.js"></script>
 <form class="skyphusion-ai-assistant-php" data-stream="/fixture">
 	<div class="skyphusion-ai-assistant-transcript"></div>
 	<label>Ask this site <input type="text"></label>
@@ -9,6 +10,8 @@
 	<pre class="skyphusion-ai-assistant-stream"></pre>
 	<p class="skyphusion-ai-assistant-status" role="status" aria-atomic="true" data-loading="Waiting" data-ready="Ready" data-empty="Empty" data-error="Error"></p>
 </form>
+<button id="modal-opener" type="button">Catalog search</button>
+<search-modal-snippet hidden><input aria-label="Search the catalog"></search-modal-snippet>
 <output id="result">PENDING</output>
 <script>
 	let reply;
@@ -56,18 +59,28 @@
 		check(document.activeElement === button, "A response moved keyboard focus.");
 	}
 
-	(async () => {
+	document.addEventListener("DOMContentLoaded", async () => {
 		try {
+			const opener = document.querySelector("#modal-opener");
+			const modal = document.querySelector("search-modal-snippet");
+			opener.focus();
+			modal.dispatchEvent(new Event("open"));
+			modal.hidden = false;
+			modal.querySelector("input").focus();
+			modal.hidden = true;
+			modal.dispatchEvent(new Event("close"));
+			check(document.activeElement === opener, "Closing the search modal lost keyboard focus.");
+
 			button.focus();
 			await ask(new Response('data: {"text":"First "}' + "\n\n" + 'data: {"text":"answer."}' + "\n\n"), "Ready");
 			check(form.querySelector(".skyphusion-ai-assistant-transcript").textContent.includes("First answer."), "The complete answer did not render.");
 			await ask(new Response(""), "Empty");
 			await ask(new Response("Service unavailable", { status: 503 }), "Error");
 			check(observed.join(",") === "Waiting,Ready,Waiting,Empty,Waiting,Error", "The status announced intermediate text.");
-			result.textContent = "PASS all assistant status checks";
+			result.textContent = "PASS modal focus and assistant status checks";
 		} catch (error) {
 			result.textContent = "FAIL " + error.message;
 		}
-	})();
+	});
 </script>
 </html>
