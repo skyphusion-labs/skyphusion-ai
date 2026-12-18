@@ -580,6 +580,30 @@ expect('live managed stock count replaces an indexed count', $assistant_current_
 $GLOBALS['cfai_stock_test_products'][94]->mode = false;
 $assistant_unmanaged_stock = skyphusion_ai_assistant_cite_fill($assistant_stale_stock);
 expect('an old stock count is removed when WooCommerce no longer tracks it', isset($assistant_unmanaged_stock['count']), false);
+$GLOBALS['cfai_stock_test_products'][94]->mode = true;
+$assistant_stored_before = $GLOBALS['cfais_stored'];
+$assistant_leaky_row = array('post_type' => 'product', 'post_id' => 94, 'sku' => 'STALE-SKU', 'stock_status' => 'instock', 'count' => 8, 'quantity' => 8, 'managing_stock' => true);
+$GLOBALS['cfais_stored']['stock_mode'] = 'off';
+$assistant_off_stock = skyphusion_ai_assistant_cite_fill($assistant_leaky_row);
+expect('stock publishing off removes the live and indexed count', isset($assistant_off_stock['count']) || isset($assistant_off_stock['quantity']) || isset($assistant_off_stock['managing_stock']), false);
+expect('stock publishing off removes the stock status', isset($assistant_off_stock['stock_status']), false);
+expect('stock publishing off removes the sku', isset($assistant_off_stock['sku']), false);
+expect('stock publishing off shows no availability line', skyphusion_ai_assistant_cite_lines($assistant_off_stock), array());
+$GLOBALS['cfais_stored']['stock_mode'] = 'visible';
+$assistant_visible_stock = skyphusion_ai_assistant_cite_fill($assistant_leaky_row);
+expect('a visible product keeps the live status in visible mode', $assistant_visible_stock['stock_status'], 'outofstock');
+expect('a visible product keeps the live sku in visible mode', $assistant_visible_stock['sku'], 'STALE-SKU');
+$GLOBALS['cfai_stock_test_products'][96] = new Cfai_Exact_Sku_Product(96, 'simple', true, 5, array(), 'HIDDEN-SKU', 'instock');
+$assistant_hidden_stock = skyphusion_ai_assistant_cite_fill(array('post_type' => 'product', 'post_id' => 96, 'sku' => 'HIDDEN-SKU', 'stock_status' => 'instock', 'count' => 5));
+expect('a hidden product shows no count in visible mode', isset($assistant_hidden_stock['count']), false);
+expect('a hidden product shows no status in visible mode', isset($assistant_hidden_stock['stock_status']), false);
+expect('a hidden product shows no sku in visible mode', isset($assistant_hidden_stock['sku']), false);
+$GLOBALS['cfais_stored']['stock_mode'] = 'legacy';
+$assistant_legacy_stock = skyphusion_ai_assistant_cite_fill($assistant_hidden_stock + array('post_type' => 'product', 'post_id' => 96));
+expect('legacy mode shows the live status', $assistant_legacy_stock['stock_status'], 'instock');
+expect('legacy mode shows the live count', $assistant_legacy_stock['count'], 5);
+unset($GLOBALS['cfai_stock_test_products'][96]);
+$GLOBALS['cfais_stored'] = $assistant_stored_before;
 unset($GLOBALS['cfai_stock_test_products'][94]);
 
 if (false === $assistant_prev_account || '' === $assistant_prev_account) {

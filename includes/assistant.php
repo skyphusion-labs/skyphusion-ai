@@ -337,9 +337,34 @@ function skyphusion_ai_assistant_cite_is_product( $row ) {
 }
 
 /**
- * Product facts already stored on the page. Empty when this post is not a product.
+ * Whether the Publish WooCommerce stock setting lets a visitor see this
+ * product's SKU, stock status and count. Mode off is always false. Mode
+ * visible is false when WooCommerce cannot load the product.
  *
- * The image is the page image. This does not add a field for it.
+ * @param int $post_id Post id.
+ * @return bool
+ */
+function skyphusion_ai_assistant_stock_open( $post_id ) {
+	$post_id  = (int) $post_id;
+	$settings = skyphusion_ai_settings();
+	$mode     = isset( $settings['stock_mode'] ) ? (string) $settings['stock_mode'] : 'off';
+	if ( 1 > $post_id || ! in_array( $mode, array( 'visible', 'legacy' ), true ) ) {
+		return false;
+	}
+	if ( 'legacy' === $mode ) {
+		return true;
+	}
+	if ( ! function_exists( 'wc_get_product' ) || ! function_exists( 'skyphusion_ai_stock_can_publish' ) ) {
+		return false;
+	}
+	return skyphusion_ai_stock_can_publish( wc_get_product( $post_id ), $mode );
+}
+
+/**
+ * Product facts read live from WooCommerce. Empty when this post is not a product.
+ *
+ * The image always fills. The SKU, stock status and count fill only when the
+ * Publish WooCommerce stock setting allows this product.
  *
  * @param int $post_id Post id.
  * @return array<string, string|int>
@@ -368,6 +393,9 @@ function skyphusion_ai_assistant_product_meta( $post_id ) {
 	if ( '' !== $image ) {
 		$stored['image'] = $image;
 	}
+	if ( ! skyphusion_ai_assistant_stock_open( $post_id ) ) {
+		return $stored;
+	}
 	$sku = skyphusion_ai_assistant_cite_sku( isset( $row['sku'] ) ? $row['sku'] : '' );
 	if ( '' !== $sku ) {
 		$stored['sku'] = $sku;
@@ -389,6 +417,10 @@ function skyphusion_ai_assistant_product_meta( $post_id ) {
 /**
  * Use current WooCommerce availability and fill missing product details.
  *
+ * When the Publish WooCommerce stock setting does not allow this product, the
+ * SKU, stock status, count, quantity and managed flag are removed from the
+ * row, so an old index cannot show them.
+ *
  * @param array<string, mixed> $row Indexed page.
  * @return array<string, mixed>
  */
@@ -398,15 +430,23 @@ function skyphusion_ai_assistant_cite_fill( $row ) {
 	if ( 'product' !== $type || 1 > $post_id ) {
 		return $row;
 	}
+	$open = skyphusion_ai_assistant_stock_open( $post_id );
+	if ( ! $open ) {
+		unset( $row['sku'], $row['stock_status'], $row['count'], $row['quantity'], $row['managing_stock'] );
+	}
 	$live = skyphusion_ai_assistant_product_meta( $post_id );
 	if ( array() === $live ) {
 		return $row;
 	}
-	foreach ( array( 'image', 'sku' ) as $key ) {
+	$keys = $open ? array( 'image', 'sku' ) : array( 'image' );
+	foreach ( $keys as $key ) {
 		$current = isset( $row[ $key ] ) ? trim( (string) $row[ $key ] ) : '';
 		if ( '' === $current && isset( $live[ $key ] ) && '' !== (string) $live[ $key ] ) {
 			$row[ $key ] = $live[ $key ];
 		}
+	}
+	if ( ! $open ) {
+		return $row;
 	}
 	$row['stock_status'] = $live['stock_status'];
 	unset( $row['count'], $row['quantity'], $row['managing_stock'] );
