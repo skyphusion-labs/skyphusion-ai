@@ -2,7 +2,7 @@
 // Runs search-benchmark.mjs against two loopback stub servers. No network.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -107,6 +107,37 @@ try {
 	assert.match(errorRow.error, /HTTP 500/);
 	assert.equal(errorRow.zeroResults, undefined);
 	console.log("PASS error stays an error row and exits 1");
+
+	// S6: an expected top result prints its URL; an unexpected one prints only a count.
+	const other = "https://catalog.example/product/other/";
+	result = await run([await writeCases([{ type: "hit", query: "a", expected: [product] }, { type: "miss", query: "b", expected: [other] }, { type: "none", query: "c", expected: [] }]), wooUrl, aiUrl]);
+	report = JSON.parse(result.out);
+	for (const engine of [report.aiSearch, report.wooCommerce]) {
+		assert.equal(engine.rows[0].topResult, product.replace(/\/$/, ""));
+		assert.equal(engine.rows[0].resultCount, 1);
+		assert.equal(engine.rows[1].topResult, null);
+		assert.equal(engine.rows[1].resultCount, 1);
+		assert.equal(engine.rows[2].topResult, null);
+		assert.equal(engine.rows[2].resultCount, 1);
+	}
+	assert.ok(!result.out.includes(other), "an unexpected URL must not appear in the output");
+	console.log("PASS unexpected top result prints a count, not a URL");
+
+	// The committed demo case file: shape, coverage, and nothing that is not the demo store (TM-SM1218 S1).
+	const demoText = await readFile(path.join(path.dirname(script), "search-benchmark.shopdemo.json"), "utf8");
+	const demo = JSON.parse(demoText);
+	assert.ok(demo.length >= 30, "at least 30 cases");
+	const types = new Set(demo.map(entry => entry.type));
+	for (const type of ["exact SKU", "variation SKU", "full name", "typo", "attribute", "use case", "no match"]) {
+		assert.ok(types.has(type), "case type " + type);
+	}
+	const urls = demo.flatMap(entry => entry.expected);
+	assert.ok(urls.every(url => new URL(url).origin === "https://shopdemo-sm1218.pftest-75dlo.site"), "only the demo host");
+	assert.ok(urls.some(url => url.includes("attribute_pa_")), "variation URLs are present");
+	assert.ok(demo.filter(entry => entry.type === "variation SKU").every(entry => entry.expected.length === 1 && entry.expected[0].includes("attribute_pa_")), "variation SKU cases name the variation URL");
+	assert.ok(demo.filter(entry => entry.type === "no match").every(entry => entry.expected.length === 0));
+	assert.ok(!/search\.ai\.cloudflare|autorag|"endpoint"/i.test(demoText), "no AI Search endpoint in the case file");
+	console.log("PASS demo case file shape, coverage and host");
 } finally {
 	woo.close();
 	ai.close();

@@ -99,7 +99,9 @@ async function lookup(endpoint, entry, engine) {
 			query: entry.query,
 			type: entry.type,
 			latencyMs: elapsed,
-			topResult: urls[0] ?? null,
+			// TM-SM1218 S6: a URL is printed only when it is in the case's expected set; any other result is a count.
+			topResult: expected.has(urls[0]) ? urls[0] : null,
+			resultCount: urls.length,
 			correct: expected.size ? expected.has(urls[0]) : urls.length === 0,
 			zeroResults: urls.length === 0,
 			topScore,
