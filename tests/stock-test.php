@@ -925,3 +925,64 @@ expect('visible inventory respects variation visibility and catalog stock settin
 expect('legacy inventory retains all variation rows', array_column(skyphusion_ai_stock_variation_rows($stock_variable), 'sku'), array('VISIBLE', 'HIDDEN', 'HIDDEN-OOS'));
 unset($GLOBALS['cfai_stock_test_products'][91], $GLOBALS['cfai_stock_test_products'][92], $GLOBALS['cfai_stock_test_products'][93]);
 $GLOBALS['cfais_stored'] = $stock_settings_before;
+
+require_once dirname(__DIR__) . '/includes/search-product.php';
+
+function wc_get_product_id_by_sku($sku)
+{
+    return array('ITEM-01' => 94, 'ITEM-01-BLUE' => 95, 'HIDDEN-01' => 96, 'EMPTY-01' => 97, 'SECRET-01' => 98)[strtoupper($sku)] ?? 0;
+}
+
+function get_post_field($field, $id)
+{
+    return 'post_password' === $field && 98 === $id ? 'fixture-secret' : '';
+}
+
+class Cfai_Exact_Sku_Product extends Cfai_Stock_Test_Search_Product
+{
+    public function is_purchasable()
+    {
+        return true;
+    }
+    public function is_in_stock()
+    {
+        return $this->status !== 'outofstock';
+    }
+    public function get_status()
+    {
+        return 'publish';
+    }
+    public function is_visible()
+    {
+        return 96 !== $this->id;
+    }
+    public function variation_is_visible()
+    {
+        return true;
+    }
+    public function get_parent_id()
+    {
+        return 94;
+    }
+    public function get_variation_attributes()
+    {
+        return array('attribute_color' => 'blue');
+    }
+}
+
+$GLOBALS['cfai_stock_test_products'][94] = new Cfai_Exact_Sku_Product(94, 'variable', true, 4, array(95), 'ITEM-01');
+$GLOBALS['cfai_stock_test_products'][95] = new Cfai_Exact_Sku_Product(95, 'variation', true, 2, array(), 'ITEM-01-BLUE');
+$GLOBALS['cfai_stock_test_products'][96] = new Cfai_Exact_Sku_Product(96, 'simple', true, 4, array(), 'HIDDEN-01');
+$GLOBALS['cfai_stock_test_products'][97] = new Cfai_Exact_Sku_Product(97, 'simple', true, 0, array(), 'EMPTY-01', 'outofstock');
+$GLOBALS['cfai_stock_test_products'][98] = new Cfai_Exact_Sku_Product(98, 'simple', true, 4, array(), 'SECRET-01');
+
+expect('complete SKU finds the product without matching the title', skyphusion_ai_product_by_sku('item-01'), array('id' => 94, 'attributes' => array()));
+expect('complete variation SKU selects the matching attributes', skyphusion_ai_product_by_sku('ITEM-01-BLUE'), array('id' => 94, 'attributes' => array('attribute_color' => 'blue')));
+expect('an incomplete SKU leaves the native search alone', skyphusion_ai_product_by_sku('ITEM'), null);
+expect('exact SKU search does not surface a hidden product', skyphusion_ai_product_by_sku('HIDDEN-01'), null);
+expect('exact SKU search does not promote an unavailable product', skyphusion_ai_product_by_sku('EMPTY-01'), null);
+expect('exact SKU search does not surface a password-protected product', skyphusion_ai_product_by_sku('SECRET-01'), null);
+
+foreach (array(94, 95, 96, 97, 98) as $fixture_id) {
+    unset($GLOBALS['cfai_stock_test_products'][$fixture_id]);
+}

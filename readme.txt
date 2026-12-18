@@ -46,7 +46,7 @@ This plugin does three jobs, and it does not charge a license for any of them.
 
 Search. The box is Cloudflare AI Search. The card shows the product image, the title, and the description. SearchWP, FiboSearch, Relevanssi, and YITH WooCommerce Ajax Search are keyword or instant search. They charge a license. They are not this search.
 
-Chat. The chat button answers in a sentence from the index. The site assistant streams its answer. A product answer shows the image, the SKU, the stock status, and the managed count, and it links to the product. It is not a staff inbox. Tidio is a help desk. AIPCF is a free Cloudflare provider with its own site assistant.
+Chat. The chat button answers in a sentence from the index. The site assistant streams its answer. A product answer shows the image, and it links to the product. It adds the SKU, the stock status, and the managed count only when the Publish WooCommerce stock setting allows that product. It is not a staff inbox. Tidio is a help desk. AIPCF is a free Cloudflare provider with its own site assistant.
 
 Agents. Call Workers AI through the AI Client with `using_provider( 'skyphusion-ai' )`. You can expand those calls with Workers AI or with AI Gateway. This plugin does not edit posts by default. AI Engine Pro starts at a yearly license and you still pay the model vendor. Here the plugin fee is $0. Embeddings stay in Cloudflare Vectorize.
 
@@ -307,7 +307,7 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 = 0.6.0 =
 
 * The site assistant streams its answer when the Worker URL is blank. A saved Worker URL still streams.
-* A product answer shows the image, the SKU, the stock status, and the managed count, and it links to the product. It does not add the product to the cart.
+* A product answer shows the image, and it links to the product. It adds the SKU, the stock status, and the managed count only when the Publish WooCommerce stock setting allows that product. It does not add the product to the cart.
 * The plugin registers one read-only search ability, `skyphusion-ai/search`. See docs/search-ability.md. The call sends no token.
 * The site assistant answers from stored pages. You choose who can ask. A saved chat needs consent. A chat longer than ten turns sends one summary of the older turns.
 * Posts can be stored in Vectorize as short passages. Related pages can say why they match. A signed-in member in a chosen role can search those pages.

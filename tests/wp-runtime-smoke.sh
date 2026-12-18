@@ -82,6 +82,27 @@ wp eval '
 	$product->set_manage_stock( true );
 	$product->set_stock_quantity( 7 );
 	$product->save();
+
+	$variable = new WC_Product_Variable();
+	$variable->set_name( "Runtime Variable Fixture" );
+	$variable->set_status( "publish" );
+	$color = new WC_Product_Attribute();
+	$color->set_name( "Color" );
+	$color->set_options( array( "Blue" ) );
+	$color->set_visible( true );
+	$color->set_variation( true );
+	$variable->set_attributes( array( $color ) );
+	$parent_id = $variable->save();
+
+	$variation = new WC_Product_Variation();
+	$variation->set_parent_id( $parent_id );
+	$variation->set_status( "publish" );
+	$variation->set_attributes( array( "color" => "Blue" ) );
+	$variation->set_sku( "RUNTIME-FIXTURE-BLUE" );
+	$variation->set_regular_price( "25" );
+	$variation->set_stock_status( "instock" );
+	$variation->save();
+	WC_Product_Variable::sync( $parent_id );
 '
 product_id="$(wp eval 'echo wc_get_product_id_by_sku( "RUNTIME-FIXTURE-1" );')"
 [[ "$product_id" =~ ^[1-9][0-9]*$ ]]
@@ -130,7 +151,15 @@ for bundle in twentytwentyone.2.5 twentytwentyfour.1.4; do
 			exit 1
 		fi
 	done
-	printf '%s passed product, cart, and checkout smoke checks\n' "$theme"
+	fetch "$address/?s=RUNTIME-FIXTURE-1&post_type=product" "$scratch/sku.html"
+	if ! grep -q 'Runtime Fixture T-Shirt' "$scratch/sku.html" || ! grep -q 'product=runtime-fixture-shirt' "$scratch/sku.html"; then
+		grep -oE '.{0,40}(Runtime Fixture|No products|Search results).{0,120}' "$scratch/sku.html" | head -8 >&2 || true
+		echo "$theme exact SKU result missing" >&2
+		exit 1
+	fi
+	fetch "$address/?s=RUNTIME-FIXTURE-BLUE&post_type=product" "$scratch/variation.html"
+	grep -q 'attribute_color=Blue' "$scratch/variation.html" || { echo "$theme variation SKU link missing" >&2; exit 1; }
+	printf '%s passed product, SKU, cart, and checkout smoke checks\n' "$theme"
 done
 
 # Upgrade from a published plugin with settings saved under the old release.
