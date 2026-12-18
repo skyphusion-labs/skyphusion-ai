@@ -27,7 +27,47 @@ fetch() {
 	curl --fail --silent --show-error --location --retry 2 --max-time 90 "$1" -o "$2"
 }
 
-fetch "https://wordpress.org/wordpress-$wordpress.zip" "$scratch/wordpress.zip"
+# Every downloaded archive is pinned by sha256, the same way CI pins WP-CLI.
+# The table is keyed by archive name, which carries the exact version. An
+# unknown version exits 2 (could not measure): add its hash here on purpose.
+# Bump a version only with its new hash, computed from a file you downloaded.
+pinned_sha256() {
+	case "$1" in
+		wordpress-6.4.zip) echo 91b2ea1843541e58baca15fa0545f098c8cc5496572e1fa08c0b5f2a630a59ed ;;
+		wordpress-7.2.zip) echo 1c2cc8b25bf47aedc0bf5efcdd3188280cadab326ef40f2f90f84940517889a7 ;;
+		woocommerce.8.5.2.zip) echo 263067cd011103c707a33a57b53b9f9382baed9d8762fa70163722e88b8acffa ;;
+		woocommerce.11.4.1.zip) echo 6070f03b539574e8f74e1fecbe46f310f8319bdc5b75e67f2c080c1f0834b478 ;;
+		twentytwentyone.2.5.zip) echo ea4b8ae91acbf1835819d7e36af260c29a6a6554346b3982828476024766128b ;;
+		twentytwentyfour.1.4.zip) echo f384b1dff3ef31fa0aeb88ce2b4a96a603e3b02ea37ad495c94d399d5117f85a ;;
+		skyphusion-ai.0.7.1.zip) echo 3a75fedd11e9d6f003f75d0bb0d4b86434d0dedd8c71af265ae1b42cd640f850 ;;
+		*) return 1 ;;
+	esac
+}
+
+sha256_of() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d' ' -f1
+	else
+		shasum -a 256 "$1" | cut -d' ' -f1
+	fi
+}
+
+# fetch_pinned <url> <destination> <archive name>
+fetch_pinned() {
+	local expected actual
+	if ! expected="$(pinned_sha256 "$3")"; then
+		echo "No pinned sha256 for $3. Add it to pinned_sha256 in tests/wp-runtime-smoke.sh." >&2
+		exit 2
+	fi
+	fetch "$1" "$2"
+	actual="$(sha256_of "$2")"
+	if [[ "$actual" != "$expected" ]]; then
+		echo "sha256 mismatch for $3: expected $expected, got $actual" >&2
+		exit 1
+	fi
+}
+
+fetch_pinned "https://wordpress.org/wordpress-$wordpress.zip" "$scratch/wordpress.zip" "wordpress-$wordpress.zip"
 unzip -q "$scratch/wordpress.zip" -d "$scratch"
 site="$scratch/wordpress"
 wp_flags=(--path="$site")
@@ -61,7 +101,7 @@ grep -qx 'network=0' <<<"$smoke"
 grep -qx "state=$client" <<<"$smoke"
 test "$(wp core version)" = "$wordpress"
 
-fetch "https://downloads.wordpress.org/plugin/woocommerce.$woocommerce.zip" "$scratch/woocommerce.zip"
+fetch_pinned "https://downloads.wordpress.org/plugin/woocommerce.$woocommerce.zip" "$scratch/woocommerce.zip" "woocommerce.$woocommerce.zip"
 unzip -q "$scratch/woocommerce.zip" -d "$site/wp-content/plugins"
 wp plugin activate woocommerce
 wp option update woocommerce_coming_soon no
@@ -114,7 +154,7 @@ curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 
 
 for bundle in twentytwentyone.2.5 twentytwentyfour.1.4; do
 	theme="${bundle%.*.*}"
-	fetch "https://downloads.wordpress.org/theme/$bundle.zip" "$scratch/theme.zip"
+	fetch_pinned "https://downloads.wordpress.org/theme/$bundle.zip" "$scratch/theme.zip" "$bundle.zip"
 	unzip -qo "$scratch/theme.zip" -d "$site/wp-content/themes"
 	wp theme activate "$theme"
 	wp skyphusion-ai set --stock-mode=off
@@ -163,7 +203,7 @@ for bundle in twentytwentyone.2.5 twentytwentyfour.1.4; do
 done
 
 # Upgrade from a published plugin with settings saved under the old release.
-fetch https://downloads.wordpress.org/plugin/skyphusion-ai.0.7.1.zip "$scratch/old.zip"
+fetch_pinned https://downloads.wordpress.org/plugin/skyphusion-ai.0.7.1.zip "$scratch/old.zip" skyphusion-ai.0.7.1.zip
 wp plugin install "$scratch/old.zip" --force
 wp option update skyphusion_ai_settings '{"endpoint":"https://audit-fixture.search.ai.cloudflare.com"}' --format=json
 wp option update skyphusion_ai_db_version 0.7.1
