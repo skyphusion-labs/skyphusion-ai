@@ -22,3 +22,21 @@ Each AI Search row has `topScore`. It is `chunks[].score` of the first chunk, a 
 
 - An error is an error row. It has `error` and no `zeroResults`. It counts in `errors`, not in the rates, and the script exits 1. An error is never a zero-result row.
 - `stockComparisons: 0` means stock was not measured. It does not mean no mismatch. Only `stockComparisons` above 0 gives `stockMismatches` any meaning.
+
+## Demo store case file
+
+`search-benchmark.shopdemo.json` is the judged set for the `shopdemo` store (WooCommerce sample catalog, 18 products, 2 variable). It holds only the public demo hostname. The AI Search URL is never in it; pass that on the command line.
+
+Expected URLs and `stockQuantity` come from the live Store API, never by hand. The queries are written by hand in `search-benchmark-shopdemo.mjs`, which resolves each target by SKU and stops on an unknown SKU. A variation case names the purchasable variation URL. `stockQuantity` is left out for unmanaged stock.
+
+```sh
+# rebuild (GET only), then check that every expected URL answers 200
+node tests/search-benchmark-shopdemo.mjs build https://shopdemo-sm1218.pftest-75dlo.site > tests/search-benchmark.shopdemo.json
+node tests/search-benchmark-shopdemo.mjs check https://shopdemo-sm1218.pftest-75dlo.site tests/search-benchmark.shopdemo.json
+```
+
+Rebuild after the catalog or its stock changes, and read the diff.
+
+## Result rows print no unexpected URLs
+
+A row's `topResult` is the top URL only when it is in the case's expected set. Otherwise it is `null`. `resultCount` is the number of distinct URLs returned.
