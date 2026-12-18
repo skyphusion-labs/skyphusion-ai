@@ -63,15 +63,15 @@ function skyphusion_ai_variation_offerable( $variation ) {
 /**
  * Whether the parent can be shown to a visitor at all.
  *
- * @param mixed $parent Product object, or anything else.
+ * @param mixed $variable Product object, or anything else.
  * @return bool
  */
-function skyphusion_ai_variation_parent_ok( $parent ) {
-	return is_object( $parent )
-		&& $parent->is_type( 'variable' )
-		&& 'publish' === $parent->get_status()
-		&& $parent->is_visible()
-		&& '' === get_post_field( 'post_password', $parent->get_id() );
+function skyphusion_ai_variation_parent_ok( $variable ) {
+	return is_object( $variable )
+		&& $variable->is_type( 'variable' )
+		&& 'publish' === $variable->get_status()
+		&& $variable->is_visible()
+		&& '' === get_post_field( 'post_password', $variable->get_id() );
 }
 
 /**
@@ -97,13 +97,13 @@ function skyphusion_ai_variation_values( $variation ) {
  *
  * An attribute counts only when the query holds at least one of its options.
  *
- * @param object $parent Variable product.
+ * @param object $variable Variable product.
  * @param string $words  Padded query words.
  * @return array<string, array<int, string>>
  */
-function skyphusion_ai_variation_named( $parent, $words ) {
+function skyphusion_ai_variation_named( $variable, $words ) {
 	$named = array();
-	foreach ( (array) $parent->get_variation_attributes() as $name => $options ) {
+	foreach ( (array) $variable->get_variation_attributes() as $name => $options ) {
 		$key   = 'attribute_' . sanitize_title( (string) $name );
 		$taxon = function_exists( 'taxonomy_exists' ) && function_exists( 'get_term_by' ) && taxonomy_exists( (string) $name );
 		foreach ( (array) $options as $slug ) {
@@ -132,12 +132,12 @@ function skyphusion_ai_variation_named( $parent, $words ) {
  * An exact SKU of any child of this parent decides alone: when that child
  * cannot be offered the answer is null, and attribute words are not tried.
  *
- * @param object $parent Variable product.
+ * @param object $variable Variable product.
  * @param string $query  Search text.
  * @return object|null Variation product.
  */
-function skyphusion_ai_variation_pick( $parent, $query ) {
-	$children = $parent->get_children();
+function skyphusion_ai_variation_pick( $variable, $query ) {
+	$children = $variable->get_children();
 	if ( ! is_array( $children ) || ! function_exists( 'wc_get_product' ) ) {
 		return null;
 	}
@@ -165,7 +165,7 @@ function skyphusion_ai_variation_pick( $parent, $query ) {
 		return $sku_pick;
 	}
 
-	$named = skyphusion_ai_variation_named( $parent, skyphusion_ai_variation_words( $query ) );
+	$named = skyphusion_ai_variation_named( $variable, skyphusion_ai_variation_words( $query ) );
 	if ( array() === $named ) {
 		return null;
 	}
@@ -203,11 +203,11 @@ function skyphusion_ai_variation_resolve( $url, $query ) {
 	if ( $id <= 0 ) {
 		return null;
 	}
-	$parent = wc_get_product( $id );
-	if ( ! skyphusion_ai_variation_parent_ok( $parent ) ) {
+	$variable = wc_get_product( $id );
+	if ( ! skyphusion_ai_variation_parent_ok( $variable ) ) {
 		return null;
 	}
-	$variation = skyphusion_ai_variation_pick( $parent, $query );
+	$variation = skyphusion_ai_variation_pick( $variable, $query );
 	if ( null === $variation ) {
 		return null;
 	}
@@ -223,11 +223,11 @@ function skyphusion_ai_variation_resolve( $url, $query ) {
 
 	$stock    = '';
 	$settings = skyphusion_ai_settings();
-	if ( skyphusion_ai_stock_can_publish( $parent, $settings['stock_mode'] ) ) {
+	if ( skyphusion_ai_stock_can_publish( $variable, $settings['stock_mode'] ) ) {
 		$stock = skyphusion_ai_search_stock_facts( $variation );
 	}
 	return array(
-		'url'   => add_query_arg( $values, get_permalink( $parent->get_id() ) ),
+		'url'   => add_query_arg( $values, get_permalink( $variable->get_id() ) ),
 		'stock' => $stock,
 	);
 }
