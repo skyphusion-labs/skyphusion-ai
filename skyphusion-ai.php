@@ -58,5 +58,23 @@ function skyphusion_ai_activate() {
 	if ( get_option( 'skyphusion_ai_settings', null ) === null && get_option( 'cloudflare_ai_search_settings', null ) === null ) {
 		add_option( 'skyphusion_ai_settings', skyphusion_ai_defaults() );
 	}
+
+	$cursor = skyphusion_ai_embed_cursor();
+	if ( ! empty( $cursor['active'] ) && skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
+		if ( 'running' === $cursor['state'] ) {
+			skyphusion_ai_embed_schedule( 'step' );
+		} elseif ( 'limit' === $cursor['state'] ) {
+			skyphusion_ai_embed_schedule( 'limit' );
+		}
+	}
 }
 register_activation_hook( __FILE__, 'skyphusion_ai_activate' );
+
+/**
+ * Stop local cron jobs until the plugin is active again.
+ */
+function skyphusion_ai_deactivate() {
+	wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
+	wp_clear_scheduled_hook( skyphusion_ai_embed_step_hook() );
+}
+register_deactivation_hook( __FILE__, 'skyphusion_ai_deactivate' );

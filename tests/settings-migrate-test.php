@@ -179,7 +179,15 @@ if (!function_exists('register_activation_hook')) {
     }
 }
 
+if (!function_exists('register_deactivation_hook')) {
+    function register_deactivation_hook($file, $callback)
+    {
+        $GLOBALS['mig_deactivation_callback'] = $callback;
+    }
+}
+
 require dirname(__DIR__) . '/skyphusion-ai.php';
+mig_expect('hook: plugin registers its deactivation routine', $GLOBALS['mig_deactivation_callback'], 'skyphusion_ai_deactivate');
 
 $mig_legacy = array(
     'endpoint' => 'https://ABC123.search.ai.cloudflare.com/',
