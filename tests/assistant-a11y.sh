@@ -99,14 +99,26 @@ stop_browser() {
 }
 
 # Remove only a clone that appeared between our listing and now, and only when
-# no process still names it (the helper `--unique-temp-dir-suffix=<suffix>`
-# removes it by itself after a signal stop).
+# our own Chrome pid is gone, no other Chrome main process of this user is
+# running (Chrome makes its clone lazily, so a second Chrome can add one during
+# our run and its clone cannot be told from ours), and no process still names it
+# (the helper `--unique-temp-dir-suffix=<suffix>` removes it by itself after a
+# signal stop). Otherwise the clone is left for the fleet-chezmoi tmp-reaper.
 # shellcheck disable=SC2329 # invoked by cleanup
 reap_own_clones() {
 	[ -n "$clone_dir" ] || return 0
 	[ -f "$before_list" ] || return 0
 	local name suffix n
 	list_clones >"$after_list"
+	[ -s "$after_list" ] || return 0
+	if [ "$browser_gone" != 1 ]; then
+		echo "assistant-a11y: Chrome pid $browser is alive; left any new Chrome clone for the tmp-reaper" >&2
+		return 0
+	fi
+	if pgrep -u "$(id -u)" -f 'Google Chrome.app/Contents/MacOS/Google Chrome( |$)' >/dev/null 2>&1; then
+		echo "assistant-a11y: another Chrome of this user is running; left any new Chrome clone for the tmp-reaper" >&2
+		return 0
+	fi
 	for name in $(comm -13 "$before_list" "$after_list"); do
 		case "$name" in code_sign_clone.?*) ;; *) continue ;; esac
 		suffix="${name#code_sign_clone.}"
