@@ -11,6 +11,15 @@
 # 2 COULD NOT MEASURE (no browser, no python3, no server, no #result element,
 # or #result still reads PENDING). Exit 2 is never a pass.
 #
+# macOS: Chrome clones its app bundle into
+# $(dirname "$(getconf DARWIN_USER_TEMP_DIR)")/X/com.google.Chrome.code_sign_clone
+# at launch and removes the clone at exit (a helper process removes it after a
+# signal stop, within a few seconds). This script waits for its own Chrome to
+# exit before it removes the profile, then waits for the clone that its own
+# launch created to go. If a clone stays with no process holding it, it removes
+# only that clone. It never removes a clone it did not create and never kills
+# Chrome by name.
+#
 # Env:
 #   ASSISTANT_A11Y_CHROME      path to a Chrome or Chromium binary (default: search)
 #   ASSISTANT_A11Y_NO_SANDBOX  set to 1 to pass --no-sandbox (CI runners need it)
@@ -27,7 +36,7 @@ cannot() { echo "assistant-a11y: COULD NOT MEASURE: $*" >&2; exit 2; }
 
 chrome="${ASSISTANT_A11Y_CHROME:-}"
 if [ -z "$chrome" ]; then
-	for c in google-chrome google-chrome-stable chromium chromium-browser \
+	for c in chrome-headless-shell google-chrome google-chrome-stable chromium chromium-browser \
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
 		if command -v "$c" >/dev/null 2>&1 || [ -x "$c" ]; then
 			chrome="$c"
@@ -41,11 +50,104 @@ command -v python3 >/dev/null 2>&1 || cannot "missing tool 'python3'"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/assistant-a11y.XXXXXX")" || cannot "mktemp failed"
 server=""
 browser=""
+browser_gone=1
+before_list="$scratch.before"
+after_list="$scratch.after"
+
+# The macOS code-sign clone dir (empty on other systems).
+clone_dir=""
+if [ "$(uname -s)" = "Darwin" ]; then
+	darwin_tmp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" || darwin_tmp=""
+	[ -n "$darwin_tmp" ] && clone_dir="$(dirname "$darwin_tmp")/X/com.google.Chrome.code_sign_clone"
+fi
+list_clones() {
+	[ -n "$clone_dir" ] && [ -d "$clone_dir" ] && find "$clone_dir" -mindepth 1 -maxdepth 1 -name 'code_sign_clone.*' -exec basename {} \; 2>/dev/null | sort
+	return 0
+}
+
+# Wait up to $2 half-seconds for pid $1 to exit. 0 = gone.
+wait_gone() {
+	local n=0
+	while kill -0 "$1" 2>/dev/null; do
+		n=$((n + 1))
+		[ "$n" -gt "$2" ] && return 1
+		sleep 0.5
+	done
+	return 0
+}
+
+# End our own Chrome by pid only. Let it exit by itself first, then SIGTERM,
+# then SIGKILL. Sets browser_gone=0 only when the pid is still alive after that.
+stop_browser() {
+	[ -n "$browser" ] || return 0
+	if kill -0 "$browser" 2>/dev/null; then
+		wait_gone "$browser" 6 || {
+			kill "$browser" 2>/dev/null
+			wait_gone "$browser" 20 || {
+				kill -KILL "$browser" 2>/dev/null
+				wait_gone "$browser" 10
+			}
+		}
+	fi
+	if kill -0 "$browser" 2>/dev/null; then
+		browser_gone=0
+	else
+		wait "$browser" 2>/dev/null
+		browser_gone=1
+	fi
+	return 0
+}
+
+# Remove only a clone that appeared between our listing and now, and only when
+# our own Chrome pid is gone, no other Chrome main process of this user is
+# running (Chrome makes its clone lazily, so a second Chrome can add one during
+# our run and its clone cannot be told from ours), and no process still names it
+# (the helper `--unique-temp-dir-suffix=<suffix>` removes it by itself after a
+# signal stop). Otherwise the clone is left for the fleet-chezmoi tmp-reaper.
+# shellcheck disable=SC2329 # invoked by cleanup
+reap_own_clones() {
+	[ -n "$clone_dir" ] || return 0
+	[ -f "$before_list" ] || return 0
+	local name suffix n
+	list_clones >"$after_list"
+	[ -s "$after_list" ] || return 0
+	if [ "$browser_gone" != 1 ]; then
+		echo "assistant-a11y: Chrome pid $browser is alive; left any new Chrome clone for the tmp-reaper" >&2
+		return 0
+	fi
+	if pgrep -u "$(id -u)" -f 'Google Chrome.app/Contents/MacOS/Google Chrome( |$)' >/dev/null 2>&1; then
+		echo "assistant-a11y: another Chrome of this user is running; left any new Chrome clone for the tmp-reaper" >&2
+		return 0
+	fi
+	for name in $(comm -13 "$before_list" "$after_list"); do
+		case "$name" in code_sign_clone.?*) ;; *) continue ;; esac
+		suffix="${name#code_sign_clone.}"
+		n=0
+		while [ -d "$clone_dir/$name" ] && [ "$n" -le 30 ]; do
+			pgrep -f "unique-temp-dir-suffix=$suffix" >/dev/null 2>&1 || break
+			n=$((n + 1))
+			sleep 0.5
+		done
+		if [ -d "$clone_dir/$name" ] && ! pgrep -f "unique-temp-dir-suffix=$suffix" >/dev/null 2>&1; then
+			rm -rf -- "${clone_dir:?}/${name:?}"
+			echo "assistant-a11y: removed the leaked Chrome clone $name that this run created" >&2
+		fi
+	done
+	return 0
+}
+
+# shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
-	[ -n "$browser" ] && kill "$browser" 2>/dev/null
+	stop_browser
 	[ -n "$server" ] && kill "$server" 2>/dev/null
-	wait 2>/dev/null
-	rm -rf -- "$scratch"
+	wait "$server" 2>/dev/null
+	reap_own_clones
+	if [ "$browser_gone" = 1 ]; then
+		rm -rf -- "${scratch:?}"
+	else
+		echo "assistant-a11y: Chrome pid $browser did not exit; left $scratch in place" >&2
+	fi
+	rm -f -- "$before_list" "$after_list"
 }
 trap cleanup EXIT
 
@@ -85,7 +187,8 @@ for _ in $(seq 1 50); do
 done
 
 # Chrome can stay alive after it prints the DOM (seen on macOS when the page
-# fails), so run it in the background, wait for the closing tag, then kill it.
+# fails), so run it in the background, wait for the closing tag, then stop it.
+list_clones >"$before_list"
 "$chrome" --headless=new --disable-gpu ${ASSISTANT_A11Y_NO_SANDBOX:+--no-sandbox} --no-first-run \
 	--user-data-dir="$scratch/profile" --virtual-time-budget=10000 \
 	--dump-dom "http://127.0.0.1:$port/tests/assistant-a11y.html" \
@@ -96,7 +199,7 @@ for _ in $(seq 1 360); do
 	kill -0 "$browser" 2>/dev/null || break
 	sleep 0.5
 done
-kill "$browser" 2>/dev/null
+stop_browser
 dom="$(cat "$scratch/dom.html")"
 
 result="$(printf '%s' "$dom" | tr '\n' ' ' | sed -n 's/.*<output id="result">\([^<]*\)<\/output>.*/\1/p')"
