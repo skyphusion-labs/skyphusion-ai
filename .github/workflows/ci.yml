@@ -25,7 +25,7 @@ jobs:
       - name: Require the runtime matrix
         if: needs.runtime.result != 'success'
         run: exit 1
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: plugin checks
         run: php tests/endpoint-test.php
       # The assistant accessibility page in headless Chrome (preinstalled on
@@ -116,7 +116,7 @@ jobs:
           apt-get "${apt_args[@]}" update -qq
           apt-get "${apt_args[@]}" install -y --no-install-recommends git curl unzip libzip-dev autoconf dpkg-dev file g++ gcc libc6-dev make pkg-config re2c
           docker-php-ext-install -j2 mysqli zip
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned WP-CLI
         run: |
           curl -fsSL --retry 2 -o "$RUNNER_TEMP/wp-cli.phar" https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
@@ -153,7 +153,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # ENUMERATED FROM git ls-files, never a glob. `host/*.php` in ggc#11
       # returned 7 of 8 files and the job went green on the eighth, which is
       # the failure a glob makes and a listing cannot: a file the pattern
