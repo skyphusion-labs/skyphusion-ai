@@ -476,8 +476,10 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type )
 			$message = (string) $decoded['errors'][0]['message'];
 		}
 		$message = str_replace( $token, '', $message );
-		// A server error does not say whether the change was made.
-		$code = 500 <= $status ? 'skyphusion_ai_worker_lost' : 'skyphusion_ai_worker';
+		// A server error, or a success reply that cannot be read, does not say
+		// whether the change was made.
+		$unread = 200 <= $status && $status < 300 && ! is_array( $decoded );
+		$code   = 500 <= $status || $unread ? 'skyphusion_ai_worker_lost' : 'skyphusion_ai_worker';
 		return new WP_Error( $code, $message );
 	}
 	return $decoded;
@@ -572,7 +574,8 @@ function skyphusion_ai_worker_deploy_locked() {
 		if ( 'skyphusion_ai_worker_lost' === $uploaded->get_error_code() ) {
 			return new WP_Error( 'skyphusion_ai_worker', __( 'The reply from Cloudflare was lost. The Worker may hold a new secret while this site keeps the old one. Deploy the Worker again.', 'skyphusion-ai' ) );
 		}
-		return $uploaded;
+		// The upload holds the new secret, so an error text could repeat it.
+		return new WP_Error( $uploaded->get_error_code(), str_replace( $secret, '', $uploaded->get_error_message() ) );
 	}
 	// The live Worker holds the new secret now. Save it before a later call can fail.
 	if ( ! skyphusion_ai_worker_save( array_merge( skyphusion_ai_worker_saved(), array( 'secret' => $secret ) ) ) ) {

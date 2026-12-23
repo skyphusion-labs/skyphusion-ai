@@ -197,6 +197,9 @@ if (!function_exists('wp_remote_retrieve_response_code')) {
 if (!function_exists('wp_remote_retrieve_body')) {
     function wp_remote_retrieve_body($response)
     {
+        if (!empty($GLOBALS['cfais_body_from_request'])) {
+            return (string) call_user_func($GLOBALS['cfais_body_from_request'], (string) $GLOBALS['cfais_last_request']['args']['body']);
+        }
         if (isset($GLOBALS['cfais_bodies']) && is_array($GLOBALS['cfais_bodies']) && array() !== $GLOBALS['cfais_bodies']) {
             return (string) array_shift($GLOBALS['cfais_bodies']);
         }

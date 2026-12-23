@@ -478,6 +478,21 @@ foreach (array('a transport error' => array(true, 200), 'a server error' => arra
 }
 $GLOBALS['cfais_bodies'] = array($worker_refused);
 expect('a refusal keeps the Cloudflare text', skyphusion_ai_worker_deploy()->message, 'Refused');
+// A success reply that cannot be read is a lost reply too.
+$GLOBALS['cfais_bodies'] = array('<html>Gateway</html>');
+$worker_lost = skyphusion_ai_worker_deploy();
+expect('an unreadable 2xx reply says the reply was lost', is_wp_error($worker_lost) && strpos($worker_lost->message, 'reply from Cloudflare was lost') !== false, true);
+// A Cloudflare error text that repeats the new secret is stripped.
+$worker_echoed = '';
+$GLOBALS['cfais_body_from_request'] = static function ($sent) use (&$worker_echoed) {
+    preg_match('/"name":"BACKFILL_SECRET","text":"([0-9a-f]{32})"/', $sent, $found);
+    $worker_echoed = isset($found[1]) ? $found[1] : '';
+    return json_encode(array('success' => false, 'errors' => array(array('message' => 'Bad binding ' . $worker_echoed))));
+};
+$worker_told = skyphusion_ai_worker_deploy();
+unset($GLOBALS['cfais_body_from_request']);
+expect('the echo test saw the new secret', strlen($worker_echoed), 32);
+expect('the new secret is stripped from the error text', $worker_told->message, 'Bad binding ');
 update_option('skyphusion_ai_worker', $worker_kept, false);
 
 $worker_uninstall = (string) file_get_contents(dirname(__DIR__) . '/uninstall.php');
