@@ -299,7 +299,7 @@ function skyphusion_ai_worker_stale() {
 	}
 	$saved = skyphusion_ai_worker_saved();
 	$now   = skyphusion_ai_worker_gateway_env();
-	if ( ! isset( $saved['revision'] ) || (int) $saved['revision'] < SKYPHUSION_AI_WORKER_REVISION ) {
+	if ( ! isset( $saved['revision'] ) || SKYPHUSION_AI_WORKER_REVISION > (int) $saved['revision'] ) {
 		return true;
 	}
 	if ( ! isset( $saved['model'] ) || (string) $saved['model'] !== skyphusion_ai_worker_model() ) {
