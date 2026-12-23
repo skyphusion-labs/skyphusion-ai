@@ -102,7 +102,9 @@ See [Search results](../README.md#search-results).
 
 ## Member search and the site secret
 
-The Worker gives the page list only to a request that holds the site secret.
+The member search call needs the site secret.
+That call returns the page list and no answer.
+A chat answer needs no secret. It also lists up to five pages that it used.
 Your site sends that secret.
 Cloudflare stores it as a secret binding.
 Each deploy makes a new secret. The old one stops working.
