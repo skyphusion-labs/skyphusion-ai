@@ -379,7 +379,7 @@ function skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site
 					'text' => $site,
 				),
 				array(
-					'type' => 'plain_text',
+					'type' => 'secret_text',
 					'name' => 'BACKFILL_SECRET',
 					'text' => $secret,
 				),
@@ -518,10 +518,8 @@ function skyphusion_ai_worker_deploy() {
 			$index = (string) $embed['index'];
 		}
 	}
-	$secret = skyphusion_ai_worker_secret();
-	if ( '' === $secret ) {
-		$secret = bin2hex( random_bytes( 16 ) );
-	}
+	// Each deploy makes a new secret. A stored one is never sent again.
+	$secret      = bin2hex( random_bytes( 16 ) );
 	$model       = skyphusion_ai_worker_model();
 	$gateway     = skyphusion_ai_worker_gateway_env();
 	$script_name = skyphusion_ai_worker_script_name();
@@ -536,6 +534,8 @@ function skyphusion_ai_worker_deploy() {
 	if ( is_wp_error( $uploaded ) ) {
 		return $uploaded;
 	}
+	// The live Worker holds the new secret now. Save it before a later call can fail.
+	skyphusion_ai_worker_save_secret( $secret );
 	$sub = skyphusion_ai_worker_api( 'GET', $base . '/workers/subdomain', $token, '', 'application/json' );
 	if ( is_wp_error( $sub ) ) {
 		return $sub;
@@ -614,6 +614,21 @@ function skyphusion_ai_worker_secret() {
 		return '';
 	}
 	return $secret;
+}
+
+/**
+ * Save the secret that the live Worker holds. Other saved values stay.
+ *
+ * @param string $secret 32 hex characters.
+ * @return void
+ */
+function skyphusion_ai_worker_save_secret( $secret ) {
+	if ( ! function_exists( 'update_option' ) ) {
+		return;
+	}
+	$saved           = skyphusion_ai_worker_saved();
+	$saved['secret'] = (string) $secret;
+	update_option( skyphusion_ai_worker_option_name(), $saved, false );
 }
 
 /**

@@ -252,7 +252,7 @@ $worker_member_headers = $worker_member_post['args']['headers'];
 expect('the member call carries the site secret', isset($worker_member_headers['x-skyphusion-worker']) ? $worker_member_headers['x-skyphusion-worker'] : '', $worker_member_secret);
 $worker_member_bindings = array(
     array('type' => 'plain_text', 'name' => 'ALLOWED_ORIGIN', 'text' => 'https://shop.example'),
-    array('type' => 'plain_text', 'name' => 'BACKFILL_SECRET', 'text' => $worker_member_secret),
+    array('type' => 'secret_text', 'name' => 'BACKFILL_SECRET', 'text' => $worker_member_secret),
 );
 $worker_member_lines = array();
 $worker_member_code = 1;
@@ -379,6 +379,45 @@ update_option('skyphusion_ai_worker', $worker_now, false);
 // A browser sends no path in Origin. A subdirectory site keeps its path for the site calls.
 expect('the origin has no path', skyphusion_ai_worker_origin('https://Shop.Example/blog'), 'https://shop.example');
 expect('the origin keeps a port and drops the default one', array(skyphusion_ai_worker_origin('https://shop.example:8443/'), skyphusion_ai_worker_origin('https://shop.example:443/')), array('https://shop.example:8443', 'https://shop.example'));
+
+// Issue #287. N13: the secret is a secret binding, and it is nowhere else.
+$worker_ok_bodies = array(
+    '{"success":true,"result":{"id":"skyphusion-ai"}}',
+    '{"success":true,"result":{"subdomain":"example-sub"}}',
+    '{"success":true,"result":{"enabled":true}}',
+    '{"success":true,"result":{"schedules":[{"cron":"0 * * * *"}]}}',
+);
+$worker_refused = '{"success":false,"errors":[{"message":"Refused"}]}';
+$worker_first = (string) get_option('skyphusion_ai_worker', array())['secret'];
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+skyphusion_ai_worker_deploy();
+$worker_second = (string) get_option('skyphusion_ai_worker', array())['secret'];
+// N14. Two deploys give two values.
+expect('a second deploy stores a new secret', array($worker_second !== $worker_first, preg_match('/^[a-f0-9]{32}$/', $worker_second)), array(true, 1));
+// N14. A refused upload keeps the stored value. It does not send that value again.
+$GLOBALS['cfais_bodies'] = array($worker_refused);
+skyphusion_ai_worker_deploy();
+$worker_sent = (string) $GLOBALS['cfais_last_request']['args']['body'];
+expect('a failed upload keeps the stored secret', get_option('skyphusion_ai_worker', array())['secret'], $worker_second);
+$worker_sent_at = strpos($worker_sent, "\r\n\r\n");
+$worker_sent_end = strpos($worker_sent, "\r\n--", $worker_sent_at + 4);
+$worker_sent_meta = json_decode(substr($worker_sent, $worker_sent_at + 4, $worker_sent_end - ($worker_sent_at + 4)), true);
+$worker_secret_rows = array_values(array_filter($worker_sent_meta['bindings'], function ($row) {
+    return 'BACKFILL_SECRET' === $row['name'];
+}));
+$worker_new_value = (string) $worker_secret_rows[0]['text'];
+expect('the secret is bound as secret_text', array(count($worker_secret_rows), $worker_secret_rows[0]['type']), array(1, 'secret_text'));
+expect('the upload does not resend the stored secret', strpos($worker_sent, $worker_second) === false, true);
+expect('the secret value is in the upload once', substr_count($worker_sent, $worker_new_value), 1);
+// N14. The upload worked and the schedule call failed. The live Worker holds the new value.
+$worker_failing = $worker_ok_bodies;
+$worker_failing[3] = $worker_refused;
+$GLOBALS['cfais_bodies'] = $worker_failing;
+$worker_late = skyphusion_ai_worker_deploy();
+expect('a failed schedule call is an error', is_wp_error($worker_late), true);
+expect('the new secret is stored anyway', skyphusion_ai_worker_secret() !== $worker_second && '' !== skyphusion_ai_worker_secret(), true);
+expect('the old secret no longer matches', skyphusion_ai_worker_secret_matches($worker_second), false);
+expect('the address stays after the failed call', skyphusion_ai_worker_url(), 'https://skyphusion-ai.example-sub.workers.dev');
 
 $worker_uninstall = (string) file_get_contents(dirname(__DIR__) . '/uninstall.php');
 expect('uninstall removes the worker option', strpos($worker_uninstall, 'skyphusion_ai_worker') !== false, true);
