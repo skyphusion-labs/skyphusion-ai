@@ -53,6 +53,23 @@ if (!function_exists('esc_html__')) {
     }
 }
 
+/**
+ * The one nonce stand-in for this run (issue #280). It is here, before any
+ * test file, so the order of the requires below cannot pick a weaker one.
+ * It records each action. A test sets cfais_bad_nonce to see a handler refuse.
+ */
+$GLOBALS['cfais_nonce_actions'] = array();
+if (!function_exists('check_admin_referer')) {
+    function check_admin_referer($action = -1)
+    {
+        $GLOBALS['cfais_nonce_actions'][] = $action;
+        if (!empty($GLOBALS['cfais_bad_nonce'])) {
+            throw new RuntimeException('bad_nonce');
+        }
+        return true;
+    }
+}
+
 require dirname(__DIR__) . '/includes/endpoint.php';
 require dirname(__DIR__) . '/includes/routes.php';
 // cli.php only DEFINES things at load; its add_command is guarded by

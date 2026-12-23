@@ -407,12 +407,6 @@ expect('a blocked pass is not called background work', strpos($step_progress, 'r
 expect('a blocked pass says it is blocked and how to resume', strpos($step_progress, 'blocked') !== false && strpos($step_progress, 'Run') !== false, true);
 
 // 9. Lead ruling on #233: pressing Run while a step holds the lock says so on the screen.
-if (!function_exists('check_admin_referer')) {
-    function check_admin_referer($action = -1)
-    {
-        return true;
-    }
-}
 $GLOBALS['cfais_can'] = array('manage_options' => true);
 $GLOBALS['cfais_user_id'] = 7;
 $GLOBALS['skyphusion_ai_embed_posts'] = step_posts(3);

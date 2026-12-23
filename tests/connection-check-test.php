@@ -101,6 +101,16 @@ cfais_reset();
 $GLOBALS['cfais_bodies'] = array($cc_hit);
 expect('a 1 character query with a URL still matches by URL', skyphusion_ai_connection_check($cc_endpoint, 'a', $cc_page)['ok'], true);
 
+// The boundary of the short-query guard. The body mentions both strings.
+cfais_reset();
+$GLOBALS['cfais_bodies'] = array($cc_hit);
+$r = skyphusion_ai_connection_check($cc_endpoint, 'mu', '');
+expect('a 2 character text query is refused as a match', $r['ok'], false);
+expect('a 2 character query says what to do', strpos($r['message'], 'at least 3') !== false, true);
+cfais_reset();
+$GLOBALS['cfais_bodies'] = array($cc_hit);
+expect('a 3 character text query is allowed to match', skyphusion_ai_connection_check($cc_endpoint, 'mug', '')['ok'], true);
+
 // The query text is never stored or logged by the check, so log_prompts off holds.
 cfais_reset();
 $GLOBALS['cfais_bodies'] = array($cc_miss);
@@ -146,6 +156,7 @@ expect('a bad nonce stores nothing', $GLOBALS['cfais_store'], array());
 cfais_reset();
 $GLOBALS['cfais_can'] = array('manage_options' => true);
 $GLOBALS['cfais_bodies'] = array($cc_hit);
+$GLOBALS['cfais_nonce_actions'] = array();
 $err = '';
 try {
     skyphusion_ai_handle_test();
@@ -153,6 +164,7 @@ try {
     $err = $e->getMessage();
 }
 expect('an admin with a nonce is redirected', $err, 'redirect');
+expect('the check verifies the nonce action of its form', $GLOBALS['cfais_nonce_actions'], array('skyphusion_ai_test'));
 expect('an admin click sends one request', $GLOBALS['cfais_calls'], 1);
 expect('the result is stored for one admin key', count($GLOBALS['cfais_store']), 1);
 expect('the stored result does not contain the query text', strpos(serialize($GLOBALS['cfais_store']), 'SKU-777') === false, true);
