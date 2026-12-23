@@ -540,7 +540,8 @@ $worker_keeps = array(
 );
 foreach ($worker_keeps as $worker_case => $worker_how) {
     $worker_result = $worker_remove($worker_how[0], $worker_how[1]);
-    expect($worker_case . ' is an error with the reason', is_wp_error($worker_result) && 'Refused' === $worker_result->message, true);
+    expect($worker_case . ' is an error with the reason', is_wp_error($worker_result) && 0 === strpos($worker_result->message, 'Refused'), true);
+    expect($worker_case . ' names the forget control', strpos($worker_result->message, 'Forget this Worker') !== false, true);
     expect($worker_case . ' keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
     expect($worker_case . ' stops there', $GLOBALS['cfais_calls'], $worker_how[2]);
     expect($worker_case . ' releases the lock', $GLOBALS['cfais_locks'], array());
@@ -549,6 +550,7 @@ foreach ($worker_keeps as $worker_case => $worker_how) {
 $worker_result = $worker_remove(array($worker_binding('https://other.example'), $worker_gone));
 expect('another site is named', is_wp_error($worker_result) && strpos($worker_result->message, 'another site, https://other.example') !== false, true);
 expect('another site is not deleted', $GLOBALS['cfais_calls'], 1);
+expect('the other site refusal names the forget control', strpos($worker_result->message, 'Forget this Worker') !== false, true);
 expect('another site keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
 $worker_result = $worker_remove(array($worker_binding($worker_home . '/second'), $worker_gone));
 expect('a second site in a subdirectory is another site', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 1));
@@ -587,11 +589,95 @@ $GLOBALS['cfais_calls'] = 0;
 $worker_result = skyphusion_ai_worker_remove();
 expect('another account is an error that names it', is_wp_error($worker_result) && strpos($worker_result->message, $worker_other_account) !== false, true);
 expect('another account gets no call', $GLOBALS['cfais_calls'], 0);
+expect('the account refusal names the forget control', strpos($worker_result->message, 'wp skyphusion-ai worker forget') !== false, true);
 expect('another account keeps the record', get_option('skyphusion_ai_worker', array()), $worker_elsewhere);
 expect('another account releases the lock', $GLOBALS['cfais_locks'], array());
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record + array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 $GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
 expect('the saved account is removed from', skyphusion_ai_worker_remove(), true);
+
+// A deploy to another account is refused, so the old Worker stays tracked.
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+$GLOBALS['cfais_calls'] = 0;
+$worker_result = skyphusion_ai_worker_deploy();
+expect('a deploy to another account is refused', is_wp_error($worker_result), true);
+$worker_why = is_wp_error($worker_result) ? $worker_result->message : '';
+expect('the deploy refusal names the saved account', strpos($worker_why, $worker_other_account) !== false, true);
+expect('the deploy refusal says to remove that Worker first', strpos($worker_why, 'Remove that Worker first') !== false, true);
+expect('the deploy refusal names the forget control', strpos($worker_why, 'Forget this Worker') !== false, true);
+expect('a refused deploy makes no Cloudflare call', $GLOBALS['cfais_calls'], 0);
+expect('a refused deploy keeps the record', get_option('skyphusion_ai_worker', array()), $worker_elsewhere);
+expect('a refused account releases the lock', $GLOBALS['cfais_locks'], array());
+
+// Forget this Worker. No Cloudflare call.
+$GLOBALS['cfais_calls'] = 0;
+$worker_result = skyphusion_ai_worker_forget();
+$worker_said = is_string($worker_result) ? $worker_result : '';
+expect('forget says it does not stop a live Worker', strpos($worker_said, 'does not stop a live Worker') !== false, true);
+expect('forget names the account and address', strpos($worker_said, $worker_other_account) !== false && strpos($worker_said, $worker_record['url']) !== false, true);
+expect('forget says where to delete the Worker', strpos($worker_said, 'Cloudflare dashboard') !== false, true);
+expect('forget makes no Cloudflare call', $GLOBALS['cfais_calls'], 0);
+expect('forget clears the record', get_option('skyphusion_ai_worker', array()), array());
+expect('forget releases the lock', $GLOBALS['cfais_locks'], array());
+$worker_result = skyphusion_ai_worker_forget();
+expect('forget with no record is an error', is_wp_error($worker_result), true);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('secret' => str_repeat('a', 32));
+$worker_result = skyphusion_ai_worker_forget();
+expect('an older partial record says what is not saved', is_string($worker_result) && strpos($worker_result, 'Cloudflare account: not saved. Address: not saved.') !== false, true);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+$GLOBALS['cfais_locks'] = array('skyphusion_ai_worker_deploy' => 600);
+$worker_result = skyphusion_ai_worker_forget();
+expect('forget during a deploy keeps the record', array(is_wp_error($worker_result), get_option('skyphusion_ai_worker', array())), array(true, $worker_record));
+expect('forget during a deploy keeps the lock', isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']), true);
+$GLOBALS['cfais_locks'] = array();
+$GLOBALS['cfais_option_delete_fails'] = 'skyphusion_ai_worker';
+$worker_result = skyphusion_ai_worker_forget();
+unset($GLOBALS['cfais_option_delete_fails']);
+expect('a forget that does not clear is an error', is_wp_error($worker_result) && strpos($worker_result->message, 'could not clear') !== false, true);
+
+// The forget button: same capability and nonce rules, and a required tick.
+$worker_forget_press = static function ($tick) use ($worker_record) {
+    $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+    $_POST = $tick ? array('skyphusion_ai_worker_forget_confirm' => '1') : array();
+    skyphusion_ai_worker_handle_forget();
+    $_POST = array();
+    return get_option('skyphusion_ai_worker', array());
+};
+ob_start();
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record + array('account_id' => $worker_other_account);
+skyphusion_ai_worker_render();
+$worker_screen = (string) ob_get_clean();
+expect('the screen offers to forget', strpos($worker_screen, 'value="skyphusion_ai_worker_forget"') !== false, true);
+expect('the tick is required', strpos($worker_screen, 'name="skyphusion_ai_worker_forget_confirm" value="1" required') !== false, true);
+expect('the control names the account and address', strpos($worker_screen, $worker_other_account) !== false && strpos($worker_screen, $worker_record['url']) !== false, true);
+expect('the control says a live Worker is not stopped', strpos($worker_screen, 'does not stop a live Worker') !== false, true);
+unset($GLOBALS['cfais_can']['manage_options']);
+expect('forget needs manage_options', $worker_forget_press(true), $worker_record);
+$GLOBALS['cfais_can']['manage_options'] = true;
+$GLOBALS['cfais_bad_nonce'] = true;
+$worker_nonce = '';
+try {
+    $worker_forget_press(true);
+} catch (RuntimeException $error) {
+    $worker_nonce = $error->getMessage();
+}
+unset($GLOBALS['cfais_bad_nonce']);
+$_POST = array();
+expect('a bad nonce forgets nothing', array($worker_nonce, get_option('skyphusion_ai_worker', array())), array('bad_nonce', $worker_record));
+expect('forget has its own nonce', end($GLOBALS['cfais_nonce_actions']), 'skyphusion_ai_worker_forget');
+expect('forget needs the tick', $worker_forget_press(false), $worker_record);
+ob_start();
+skyphusion_ai_worker_render();
+expect('the screen says to tick the box', strpos((string) ob_get_clean(), 'Tick the box first.') !== false, true);
+$GLOBALS['cfais_calls'] = 0;
+expect('a confirmed forget clears the record', $worker_forget_press(true), array());
+expect('the button makes no Cloudflare call', $GLOBALS['cfais_calls'], 0);
+ob_start();
+skyphusion_ai_worker_render();
+$worker_screen = (string) ob_get_clean();
+expect('the screen reports the forget', strpos($worker_screen, 'The saved Worker record is cleared.') !== false, true);
+expect('no record means no forget control', strpos($worker_screen, 'value="skyphusion_ai_worker_forget"') === false, true);
 
 // The button: the same capability and nonce rules as the deploy.
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
@@ -659,6 +745,7 @@ expect('uninstall waits five seconds a call', array_column($worker_ran['calls'],
 expect('uninstall removes the Worker before the settings', array_column($worker_ran['calls'], 'settings_saved'), array(true, true));
 expect('uninstall still clears the options', $worker_ran['options'], array());
 expect('the removal is a WP-CLI command', in_array('skyphusion-ai worker remove', $worker_ran['commands'], true), true);
+expect('forget is a WP-CLI command', in_array('skyphusion-ai worker forget', $worker_ran['commands'], true), true);
 foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credentials' => 0, 'loaded' => 0) as $worker_case => $worker_count) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('uninstall, ' . $worker_case . ': calls', count($worker_ran['calls']), $worker_count);

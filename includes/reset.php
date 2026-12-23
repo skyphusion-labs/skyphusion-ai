@@ -38,6 +38,7 @@ function skyphusion_ai_reset_option_names() {
 		'skyphusion_ai_assistant_chats',
 		'skyphusion_ai_member',
 		'skyphusion_ai_worker',
+		'skyphusion_ai_worker_deploy.lock',
 		'skyphusion_ai_backfill',
 		'skyphusion_ai_prompts',
 		'skyphusion_ai_prompt_last',
@@ -218,7 +219,7 @@ function skyphusion_ai_reset_blocked() {
  * @return string
  */
 function skyphusion_ai_reset_blocked_notice() {
-	return __( 'Reset was not run. A Worker is deployed on your Cloudflare account. Select Remove the Worker first.', 'skyphusion-ai' );
+	return __( 'Reset was not run. A Worker is deployed on your Cloudflare account. Select Remove the Worker first. If you cannot reach that Worker, or it is already deleted, use Forget this Worker.', 'skyphusion-ai' );
 }
 
 /**
@@ -291,7 +292,7 @@ function skyphusion_ai_reset_render() {
 	echo '<h2>' . esc_html__( 'Reset this plugin', 'skyphusion-ai' ) . '</h2>';
 	echo '<p>' . esc_html( skyphusion_ai_reset_notice() ) . '</p>';
 	if ( skyphusion_ai_reset_blocked() ) {
-		echo '<p>' . esc_html__( 'A Worker is deployed. Select Remove the Worker before you reset.', 'skyphusion-ai' ) . '</p>';
+		echo '<p>' . esc_html__( 'A Worker is deployed. Select Remove the Worker before you reset. If you cannot reach that Worker, or it is already deleted, use Forget this Worker.', 'skyphusion-ai' ) . '</p>';
 	}
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	echo '<input type="hidden" name="action" value="skyphusion_ai_reset" />';

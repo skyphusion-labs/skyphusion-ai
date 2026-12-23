@@ -21,6 +21,7 @@ $GLOBALS['commands'] = array();
 $GLOBALS['options'] = array(
     'skyphusion_ai_settings' => array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
     'skyphusion_ai_worker' => array('url' => 'https://skyphusion-ai.example-sub.workers.dev'),
+    'skyphusion_ai_worker_deploy.lock' => 1,
 );
 
 class WP_Error

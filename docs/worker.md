@@ -152,6 +152,10 @@ Two sites on one Cloudflare account use the same Worker name.
 The saved address is cleared only when Cloudflare confirms the removal, or says that there is no such Worker.
 The button works with no saved address, because an older version could reset the address and leave the Worker live.
 
+A deploy also stops when your current account id is different from the saved one.
+Remove the saved Worker first.
+It does this before any call to Cloudflare.
+
 Reset does not run while a Worker is saved. Remove the Worker first.
 
 Uninstall tries the removal once, with a short time limit.
@@ -161,3 +165,15 @@ To check, open the Cloudflare dashboard.
 Open Workers and Pages and look for `skyphusion-ai`.
 If it is there and it is yours, delete it in its settings.
 The hourly trigger goes with the Worker.
+
+### Forget this Worker
+
+Use this only when you cannot reach the old account, or you already deleted the Worker in the dashboard.
+Select Forget this Worker on the settings screen, tick the box, and confirm.
+You can also run `wp skyphusion-ai worker forget`. The command does not ask you to confirm.
+It clears the saved record on this site and makes no call to Cloudflare.
+It does not stop a live Worker.
+A live Worker keeps its address and keeps using your account.
+It names the account and the address that were saved.
+If that Worker serves this site, delete it in the Cloudflare dashboard, under Workers and Pages.
+After this, the reset and a new deploy run again.

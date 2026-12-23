@@ -89,10 +89,16 @@ unset($_POST['skyphusion_ai_reset_confirm']);
 $reset_notice = get_transient('skyphusion_ai_check_' . get_current_user_id());
 expect('the refused reset is not a success', $reset_notice['ok'], false);
 expect('the refused reset names the button', strpos($reset_notice['message'], 'Select Remove the Worker first.') !== false, true);
+expect('the refused reset names the forget control', strpos($reset_notice['message'], 'use Forget this Worker') !== false, true);
+ob_start();
+skyphusion_ai_reset_render();
+expect('the reset section names the forget control', strpos((string) ob_get_clean(), 'use Forget this Worker') !== false, true);
 unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
 
+$GLOBALS['cfais_options']['skyphusion_ai_worker_deploy.lock'] = 1;
 $reset_result = skyphusion_ai_reset_apply();
 expect('a reset with no Worker runs', $reset_result['blocked'], false);
+expect('the deploy lock row is cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_worker_deploy.lock']), false);
 expect('settings are cleared', $GLOBALS['cfais_stored'], array());
 expect('prompt edits are cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_prompts']), false);
 expect('the last prompt row is cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_prompt_last']), false);
