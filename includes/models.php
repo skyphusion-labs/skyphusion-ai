@@ -1502,12 +1502,12 @@ function skyphusion_ai_model_register_fields() {
 		'skyphusion_ai_model_section',
 		'cloudflare-ai-search'
 	);
-	add_settings_field( 'model_writing', __( 'Writing model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_writing', 'cloudflare-ai-search', 'models' );
-	add_settings_field( 'model_light', __( 'Light model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_light', 'cloudflare-ai-search', 'models' );
-	add_settings_field( 'model_vision', __( 'Vision model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_vision', 'cloudflare-ai-search', 'models' );
-	add_settings_field( 'model_image', __( 'Image model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_image', 'cloudflare-ai-search', 'models' );
-	add_settings_field( 'model_speech', __( 'Speech model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_speech', 'cloudflare-ai-search', 'models' );
-	add_settings_field( 'model_embeddings', __( 'Embeddings model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_embeddings', 'cloudflare-ai-search', 'models' );
+	add_settings_field( 'model_writing', __( 'Writing model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_writing', 'cloudflare-ai-search', 'models', array( 'label_for' => 'skyphusion_ai_model_writing' ) );
+	add_settings_field( 'model_light', __( 'Light model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_light', 'cloudflare-ai-search', 'models', array( 'label_for' => 'skyphusion_ai_model_light' ) );
+	add_settings_field( 'model_vision', __( 'Vision model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_vision', 'cloudflare-ai-search', 'models', array( 'label_for' => 'skyphusion_ai_model_vision' ) );
+	add_settings_field( 'model_image', __( 'Image model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_image', 'cloudflare-ai-search', 'models', array( 'label_for' => 'skyphusion_ai_model_image' ) );
+	add_settings_field( 'model_speech', __( 'Speech model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_speech', 'cloudflare-ai-search', 'models', array( 'label_for' => 'skyphusion_ai_model_speech' ) );
+	add_settings_field( 'model_embeddings', __( 'Embeddings model', 'skyphusion-ai' ), 'skyphusion_ai_field_model_embeddings', 'cloudflare-ai-search', 'models', array( 'label_for' => 'skyphusion_ai_model_embeddings' ) );
 }
 
 if ( function_exists( 'add_action' ) ) {

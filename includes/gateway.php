@@ -875,7 +875,7 @@ function skyphusion_ai_field_gateway_route() {
 		return;
 	}
 	printf(
-		'<input type="text" class="regular-text code" name="skyphusion_ai_settings[gateway_route]" value="%s" maxlength="64" spellcheck="false" autocomplete="off" />',
+		'<input type="text" id="skyphusion-ai-gateway-route" class="regular-text code" name="skyphusion_ai_settings[gateway_route]" value="%s" maxlength="64" spellcheck="false" autocomplete="off" />',
 		esc_attr( skyphusion_ai_gateway_route() )
 	);
 	echo '<p class="description">';
@@ -946,7 +946,7 @@ function skyphusion_ai_gateway_register_fields() {
 		return;
 	}
 	add_settings_field( 'log_prompts', __( 'Log prompts', 'skyphusion-ai' ), 'skyphusion_ai_field_log_prompts', 'cloudflare-ai-search', 'workers' );
-	add_settings_field( 'gateway_route', __( 'Dynamic route', 'skyphusion-ai' ), 'skyphusion_ai_field_gateway_route', 'cloudflare-ai-search', 'workers' );
+	add_settings_field( 'gateway_route', __( 'Dynamic route', 'skyphusion-ai' ), 'skyphusion_ai_field_gateway_route', 'cloudflare-ai-search', 'workers', array( 'label_for' => 'skyphusion-ai-gateway-route' ) );
 	add_settings_field( 'gateway_retry', __( 'Retry and timeout', 'skyphusion-ai' ), 'skyphusion_ai_field_gateway_retry', 'cloudflare-ai-search', 'workers' );
 }
 

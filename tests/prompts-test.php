@@ -187,6 +187,16 @@ expect('the screen offers a reset', strpos($prompt_screen, 'Reset Alt text') !==
 expect('the screen offers a test', strpos($prompt_screen, 'Test Alt text') !== false, true);
 expect('the screen does not show the token', strpos($prompt_screen, $prompt_token) === false, true);
 
+// Issue #289: the heading above each text box is its label.
+foreach (array_keys(skyphusion_ai_prompt_definitions()) as $prompt_key) {
+    $prompt_labelled = preg_match('/<textarea\b[^>]*\sname="skyphusion_ai_prompt\[' . preg_quote($prompt_key, '/') . '\]"[^>]*\saria-labelledby="([^"]+)"/', $prompt_screen, $prompt_match);
+    expect(
+        'the ' . $prompt_key . ' text box is labelled by its heading',
+        1 === $prompt_labelled && 1 === substr_count($prompt_screen, '<h3 id="' . $prompt_match[1] . '">'),
+        true
+    );
+}
+
 prompt_clear();
 unset($GLOBALS['cfais_options']['skyphusion_ai_neurons']);
 $GLOBALS['cfais_bodies'] = array($prompt_body);

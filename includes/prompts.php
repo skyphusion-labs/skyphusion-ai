@@ -505,9 +505,10 @@ function skyphusion_ai_prompt_render() {
 		wp_nonce_field( 'skyphusion_ai_prompt_save' );
 	}
 	foreach ( skyphusion_ai_prompt_definitions() as $key => $def ) {
-		echo '<h3>' . esc_html( $def['label'] ) . '</h3>';
+		$field_id = 'skyphusion-ai-prompt-' . $key;
+		echo '<h3 id="' . esc_attr( $field_id . '-label' ) . '">' . esc_html( $def['label'] ) . '</h3>';
 		echo '<p>' . esc_html( $def['note'] ) . '</p>';
-		echo '<textarea name="skyphusion_ai_prompt[' . esc_attr( $key ) . ']" rows="6" cols="60">';
+		echo '<textarea id="' . esc_attr( $field_id ) . '" name="skyphusion_ai_prompt[' . esc_attr( $key ) . ']" aria-labelledby="' . esc_attr( $field_id . '-label' ) . '" rows="6" cols="60">';
 		echo esc_html( skyphusion_ai_prompt_raw( $key ) );
 		echo '</textarea>';
 	}
