@@ -178,7 +178,8 @@ expect('the Worker ceilings', array_combine($worker_limits[1], array_map('intval
     'SUMMARY_MAX_CHARS' => 400,
 ));
 // worker-gate.mjs shows that the largest request makes 3 AI calls.
-$worker_day = $worker_gw_bind['RL_GLOBAL']['simple']['limit'] * (60 / $worker_gw_bind['RL_GLOBAL']['simple']['period']) * 1440 * 3;
+$worker_global = isset($worker_gw_bind['RL_GLOBAL']['simple']) ? $worker_gw_bind['RL_GLOBAL']['simple'] : array('limit' => 0, 'period' => 60);
+$worker_day = $worker_global['limit'] * (60 / $worker_global['period']) * 1440 * 3;
 expect('the worst case AI calls in one day in one location', (int) $worker_day, 129600);
 expect('the script queries Vectorize', strpos($worker_script, 'env.VECTORIZE.query') !== false, true);
 expect('the script passes a gateway object', strpos($worker_script, 'gateway: gateway') !== false, true);

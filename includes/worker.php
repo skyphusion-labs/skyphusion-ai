@@ -302,7 +302,7 @@ function skyphusion_ai_worker_stale() {
 	if ( ! isset( $saved['revision'] ) || SKYPHUSION_AI_WORKER_REVISION > (int) $saved['revision'] ) {
 		return true;
 	}
-	if ( ! isset( $saved['model'] ) || (string) $saved['model'] !== skyphusion_ai_worker_model() ) {
+	if ( ! isset( $saved['model'] ) || skyphusion_ai_worker_model() !== (string) $saved['model'] ) {
 		return true;
 	}
 	if ( ! isset( $saved['gateway_id'] ) || (string) $saved['gateway_id'] !== $now['id'] ) {
