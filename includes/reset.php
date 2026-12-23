@@ -7,6 +7,9 @@
  * stay. The Vectorize index is not deleted. A credential in wp-config
  * stays. This does not print a secret and it does not send mail.
  *
+ * Reset does not run while a Worker is saved. Deleting the record would
+ * leave the Worker live on the account.
+ *
  * @package skyphusion-ai
  */
 
@@ -196,13 +199,44 @@ function skyphusion_ai_reset_approval() {
 }
 
 /**
+ * True while a Worker record is saved. A record with a secret and no address
+ * is one too: that upload reached Cloudflare.
+ *
+ * @return bool
+ */
+function skyphusion_ai_reset_blocked() {
+	if ( ! function_exists( 'get_option' ) ) {
+		return false;
+	}
+	$saved = get_option( 'skyphusion_ai_worker', array() );
+	return is_array( $saved ) && array() !== $saved;
+}
+
+/**
+ * Why the reset did not run.
+ *
+ * @return string
+ */
+function skyphusion_ai_reset_blocked_notice() {
+	return __( 'Reset was not run. A Worker is deployed on your Cloudflare account. Select Remove the Worker first.', 'skyphusion-ai' );
+}
+
+/**
  * Clear plugin state. Post text and the Vectorize index stay.
  *
- * The return value has no secret.
+ * Nothing is cleared while a Worker is saved. The return value has no secret.
  *
- * @return array{options: int, transients: int, index: string}
+ * @return array{options: int, transients: int, index: string, blocked: bool}
  */
 function skyphusion_ai_reset_apply() {
+	if ( skyphusion_ai_reset_blocked() ) {
+		return array(
+			'options'    => 0,
+			'transients' => 0,
+			'index'      => 'kept',
+			'blocked'    => true,
+		);
+	}
 	$count = 0;
 	foreach ( skyphusion_ai_reset_option_names() as $name ) {
 		skyphusion_ai_reset_delete_option( $name );
@@ -220,6 +254,7 @@ function skyphusion_ai_reset_apply() {
 		'options'    => $count,
 		'transients' => $transients,
 		'index'      => 'kept',
+		'blocked'    => false,
 	);
 }
 
@@ -255,6 +290,9 @@ function skyphusion_ai_reset_render() {
 	}
 	echo '<h2>' . esc_html__( 'Reset this plugin', 'skyphusion-ai' ) . '</h2>';
 	echo '<p>' . esc_html( skyphusion_ai_reset_notice() ) . '</p>';
+	if ( skyphusion_ai_reset_blocked() ) {
+		echo '<p>' . esc_html__( 'A Worker is deployed. Select Remove the Worker before you reset.', 'skyphusion-ai' ) . '</p>';
+	}
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	echo '<input type="hidden" name="action" value="skyphusion_ai_reset" />';
 	if ( function_exists( 'wp_nonce_field' ) ) {
@@ -287,14 +325,14 @@ function skyphusion_ai_reset_handle() {
 	}
 	$message = skyphusion_ai_reset_skipped_notice();
 	if ( skyphusion_ai_reset_confirmed( $posted ) ) {
-		skyphusion_ai_reset_apply();
-		$message = skyphusion_ai_reset_notice();
+		$result  = skyphusion_ai_reset_apply();
+		$message = $result['blocked'] ? skyphusion_ai_reset_blocked_notice() : skyphusion_ai_reset_notice();
 	}
 	if ( function_exists( 'set_transient' ) && function_exists( 'get_current_user_id' ) ) {
 		set_transient(
 			'skyphusion_ai_check_' . get_current_user_id(),
 			array(
-				'ok'      => true,
+				'ok'      => empty( $result['blocked'] ),
 				'message' => $message,
 			),
 			60

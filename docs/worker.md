@@ -112,7 +112,7 @@ Your site saves it, and the old one stops working.
 If the reply from Cloudflare is lost, the Worker may hold the new secret.
 Your site then keeps the old one and still accepts it.
 Member search and the hourly task stop until you deploy again.
-Only one deploy runs at a time.
+Only one deploy or removal runs at a time.
 A Worker that an older plugin version deployed keeps the secret as plain text.
 Deploy again to replace it.
 The chat accepts only requests that name your site as their origin.
@@ -133,10 +133,25 @@ That is your choice. The plugin does not control those logs.
 
 ## Upgrade and removal
 
-A plugin update does not change a deployed Worker.
-The old script stays in use until you deploy again.
+A plugin update, a reset or a changed setting does not change a live Worker.
+The old script and its values stay in use until you deploy again or remove it.
 The settings screen says when the live Worker is behind.
-To remove the Worker, open the Cloudflare dashboard.
-Open Workers and Pages, select `skyphusion-ai`, then delete it in its settings.
-The hourly trigger goes with the Worker.
 
+To remove the Worker, select Remove the Worker on the settings screen.
+You can also run `wp skyphusion-ai worker remove`.
+Both actions call the same function.
+The plugin reads the site address saved in the Worker first.
+It does not delete a Worker that serves another site.
+Two sites on one Cloudflare account use the same Worker name.
+The saved address is cleared only when Cloudflare confirms the removal, or says that there is no such Worker.
+The button works with no saved address, because an older version could reset the address and leave the Worker live.
+
+Reset does not run while a Worker is saved. Remove the Worker first.
+
+Uninstall tries the removal once, with a short time limit.
+It needs the account id and a token that it can read at that time.
+A token saved only on the Connectors screen may not be available then.
+To check, open the Cloudflare dashboard.
+Open Workers and Pages and look for `skyphusion-ai`.
+If it is there and it is yours, delete it in its settings.
+The hourly trigger goes with the Worker.

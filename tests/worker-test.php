@@ -495,6 +495,156 @@ expect('the echo test saw the new secret', strlen($worker_echoed), 32);
 expect('the new secret is stripped from the error text', $worker_told->message, 'Bad binding ');
 update_option('skyphusion_ai_worker', $worker_kept, false);
 
+// Issue #294. Remove the Worker.
+$worker_binding = static function ($site) {
+    return json_encode(array('success' => true, 'result' => array('bindings' => array(
+        array('type' => 'plain_text', 'name' => 'MODEL', 'text' => 'm'),
+        array('type' => 'plain_text', 'name' => 'SITE_URL', 'text' => $site),
+    ))));
+};
+$worker_home = rtrim((string) home_url('/'), '/');
+$worker_ours = $worker_binding($worker_home);
+$worker_gone = '{"success":true,"result":null}';
+$worker_none = '{"success":false,"errors":[{"code":10007,"message":"This Worker does not exist on your account."}]}';
+$worker_record = array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'secret' => str_repeat('a', 32));
+$worker_remove = static function (array $bodies, array $statuses = array()) use ($worker_record) {
+    $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+    $GLOBALS['cfais_bodies'] = $bodies;
+    $GLOBALS['cfais_statuses'] = $statuses;
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_request_urls'] = array();
+    $result = skyphusion_ai_worker_remove();
+    $GLOBALS['cfais_statuses'] = array();
+    return $result;
+};
+$worker_script_url = 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workers/scripts/skyphusion-ai';
+
+expect('a removal returns true', $worker_remove(array($worker_ours, $worker_gone)), true);
+expect('a removal reads the settings, then deletes the script', $GLOBALS['cfais_request_urls'], array($worker_script_url . '/settings', $worker_script_url));
+expect('the second call is the delete', $GLOBALS['cfais_last_request']['args']['method'], 'DELETE');
+expect('a removal clears the record', get_option('skyphusion_ai_worker', array()), array());
+expect('a removal releases the lock', $GLOBALS['cfais_locks'], array());
+
+expect('a script that is not there is removed', $worker_remove(array($worker_none), array(404)), true);
+expect('no delete follows a missing script', $GLOBALS['cfais_calls'], 1);
+expect('a missing script clears the record', get_option('skyphusion_ai_worker', array()), array());
+expect('a script gone before the delete is removed', $worker_remove(array($worker_ours, $worker_none), array(200, 404)), true);
+expect('that also clears the record', get_option('skyphusion_ai_worker', array()), array());
+
+$worker_keeps = array(
+    'a refused read' => array(array($worker_refused), array(403), 1),
+    'a 404 with another code' => array(array('{"success":false,"errors":[{"code":7003,"message":"Refused"}]}'), array(404), 1),
+    'a refused delete' => array(array($worker_ours, $worker_refused), array(200, 403), 2),
+    'a server error on the delete' => array(array($worker_ours, $worker_refused), array(200, 502), 2),
+);
+foreach ($worker_keeps as $worker_case => $worker_how) {
+    $worker_result = $worker_remove($worker_how[0], $worker_how[1]);
+    expect($worker_case . ' is an error with the reason', is_wp_error($worker_result) && 'Refused' === $worker_result->message, true);
+    expect($worker_case . ' keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
+    expect($worker_case . ' stops there', $GLOBALS['cfais_calls'], $worker_how[2]);
+    expect($worker_case . ' releases the lock', $GLOBALS['cfais_locks'], array());
+}
+
+$worker_result = $worker_remove(array($worker_binding('https://other.example'), $worker_gone));
+expect('another site is named', is_wp_error($worker_result) && strpos($worker_result->message, 'another site, https://other.example') !== false, true);
+expect('another site is not deleted', $GLOBALS['cfais_calls'], 1);
+expect('another site keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
+$worker_result = $worker_remove(array($worker_binding($worker_home . '/second'), $worker_gone));
+expect('a second site in a subdirectory is another site', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 1));
+$worker_result = $worker_remove(array('{"success":true,"result":{"bindings":[]}}', $worker_gone));
+expect('a script with no site address is not deleted', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 1));
+expect('the same site on the other scheme is removed', $worker_remove(array($worker_binding(str_replace('https://', 'http://', $worker_home)), $worker_gone)), true);
+
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+$GLOBALS['cfais_option_delete_fails'] = 'skyphusion_ai_worker';
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
+$worker_result = skyphusion_ai_worker_remove();
+unset($GLOBALS['cfais_option_delete_fails']);
+expect('a record that does not clear is an error', is_wp_error($worker_result) && strpos($worker_result->message, 'could not clear') !== false, true);
+
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
+$GLOBALS['cfais_calls'] = 0;
+expect('a removal runs with no saved address', array(skyphusion_ai_worker_remove(), $GLOBALS['cfais_calls']), array(true, 2));
+
+$GLOBALS['cfais_locks'] = array('skyphusion_ai_worker_deploy' => 600);
+$worker_result = $worker_remove(array($worker_ours, $worker_gone));
+expect('a removal during a deploy makes no call', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 0));
+expect('a removal during a deploy keeps the lock', isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']), true);
+$GLOBALS['cfais_locks'] = array();
+
+// The button: the same capability and nonce rules as the deploy.
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+$GLOBALS['cfais_calls'] = 0;
+unset($GLOBALS['cfais_can']['manage_options']);
+skyphusion_ai_worker_handle_remove();
+expect('the button needs manage_options', $GLOBALS['cfais_calls'], 0);
+$GLOBALS['cfais_can']['manage_options'] = true;
+$GLOBALS['cfais_bad_nonce'] = true;
+$worker_nonce = '';
+try {
+    skyphusion_ai_worker_handle_remove();
+} catch (RuntimeException $error) {
+    $worker_nonce = $error->getMessage();
+}
+unset($GLOBALS['cfais_bad_nonce']);
+expect('a bad nonce removes nothing', array($worker_nonce, $GLOBALS['cfais_calls']), array('bad_nonce', 0));
+expect('the removal has its own nonce', end($GLOBALS['cfais_nonce_actions']), 'skyphusion_ai_worker_remove');
+ob_start();
+skyphusion_ai_worker_render();
+expect('the screen offers the removal', strpos((string) ob_get_clean(), 'value="skyphusion_ai_worker_remove"') !== false, true);
+$GLOBALS['cfais_bodies'] = array($worker_refused);
+$GLOBALS['cfais_statuses'] = array(403);
+skyphusion_ai_worker_handle_remove();
+ob_start();
+skyphusion_ai_worker_render();
+expect('the screen shows why the removal failed', strpos((string) ob_get_clean(), 'The Worker was not removed. Refused') !== false, true);
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
+skyphusion_ai_worker_handle_remove();
+ob_start();
+skyphusion_ai_worker_render();
+$worker_screen = (string) ob_get_clean();
+expect('the screen says the Worker is gone', strpos($worker_screen, 'The Worker is not on your Cloudflare account now.') !== false, true);
+expect('the button stays while credentials are saved', strpos($worker_screen, 'value="skyphusion_ai_worker_remove"') !== false, true);
+$worker_key = getenv('CLOUDFLARE_API_KEY');
+putenv('CLOUDFLARE_API_KEY');
+$worker_stored_key = $GLOBALS['cfais_stored'];
+$GLOBALS['cfais_calls'] = 0;
+if (array() === skyphusion_ai_worker_credentials()) {
+    ob_start();
+    skyphusion_ai_worker_render();
+    expect('no record and no credentials means no removal button', strpos((string) ob_get_clean(), 'skyphusion_ai_worker_remove') === false, true);
+    $worker_result = skyphusion_ai_worker_remove();
+    expect('a removal with no credentials makes no call', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 0));
+} else {
+    expect('the test can run with no credentials', false, true);
+}
+putenv('CLOUDFLARE_API_KEY=' . $worker_key);
+
+// Uninstall, in its own process with no plugin loaded.
+$worker_uninstall_run = static function ($case) {
+    $lines = array();
+    $code = 1;
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' ' . escapeshellarg($case) . ' 2>&1', $lines, $code);
+    $result = json_decode((string) end($lines), true);
+    if (0 !== $code || !is_array($result)) {
+        fwrite(STDERR, implode("\n", $lines) . "\n");
+        return array('calls' => array(), 'commands' => array(), 'options' => array('did not run'));
+    }
+    return $result;
+};
+$worker_ran = $worker_uninstall_run('ours');
+expect('uninstall reads, then deletes', array_column($worker_ran['calls'], 'method'), array('GET', 'DELETE'));
+expect('uninstall waits five seconds a call', array_column($worker_ran['calls'], 'timeout'), array(5, 5));
+expect('uninstall removes the Worker before the settings', array_column($worker_ran['calls'], 'settings_saved'), array(true, true));
+expect('uninstall still clears the options', $worker_ran['options'], array());
+expect('the removal is a WP-CLI command', in_array('skyphusion-ai worker remove', $worker_ran['commands'], true), true);
+foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credentials' => 0, 'loaded' => 0) as $worker_case => $worker_count) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('uninstall, ' . $worker_case . ': calls', count($worker_ran['calls']), $worker_count);
+    expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
+}
+
 $worker_uninstall = (string) file_get_contents(dirname(__DIR__) . '/uninstall.php');
 expect('uninstall removes the worker option', strpos($worker_uninstall, 'skyphusion_ai_worker') !== false, true);
 $worker_pin = (string) file_get_contents(dirname(__DIR__) . '/includes/endpoint.php');

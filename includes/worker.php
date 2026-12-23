@@ -446,9 +446,10 @@ function skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site
  * @param string $token        Account token. Not stored.
  * @param string $body         Request body.
  * @param string $content_type Content type.
+ * @param int    $timeout      Seconds to wait.
  * @return array<string, mixed>|WP_Error
  */
-function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type ) {
+function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, $timeout = 30 ) {
 	if ( '' === $url || '' === $token || ! function_exists( 'wp_remote_request' ) ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'Add the Cloudflare account before deploying the Worker.', 'skyphusion-ai' ) );
 	}
@@ -456,7 +457,7 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type )
 		$url,
 		array(
 			'method'  => $method,
-			'timeout' => 30,
+			'timeout' => $timeout,
 			'headers' => array(
 				'Authorization' => 'Bearer ' . $token,
 				'Content-Type'  => $content_type,
@@ -480,6 +481,10 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type )
 		// whether the change was made.
 		$unread = 200 <= $status && $status < 300 && ! is_array( $decoded );
 		$code   = 500 <= $status || $unread ? 'skyphusion_ai_worker_lost' : 'skyphusion_ai_worker';
+		// 10007 is the Cloudflare code for a script that is not on the account.
+		if ( 404 === $status && isset( $decoded['errors'][0]['code'] ) && 10007 === (int) $decoded['errors'][0]['code'] ) {
+			$code = 'skyphusion_ai_worker_missing';
+		}
 		return new WP_Error( $code, $message );
 	}
 	return $decoded;
@@ -494,13 +499,22 @@ function skyphusion_ai_worker_deploy() {
 	// Each deploy makes its own secret. Two at once can leave the site and the
 	// Worker with different ones, so only one runs.
 	if ( ! skyphusion_ai_worker_lock() ) {
-		return new WP_Error( 'skyphusion_ai_worker', __( 'A Worker deploy is already running, or the lock could not be taken. Wait ten minutes at most, then deploy again.', 'skyphusion-ai' ) );
+		return skyphusion_ai_worker_lock_error();
 	}
 	try {
 		return skyphusion_ai_worker_deploy_locked();
 	} finally {
 		WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
 	}
+}
+
+/**
+ * The error for a lock that another deploy or removal holds.
+ *
+ * @return WP_Error
+ */
+function skyphusion_ai_worker_lock_error() {
+	return new WP_Error( 'skyphusion_ai_worker', __( 'A Worker deploy or removal is already running, or the lock could not be taken. Wait ten minutes at most, then try again.', 'skyphusion-ai' ) );
 }
 
 /**
@@ -638,6 +652,144 @@ function skyphusion_ai_worker_deploy_locked() {
 		return skyphusion_ai_worker_save_error();
 	}
 	return array( 'url' => skyphusion_ai_worker_url() );
+}
+
+/**
+ * Delete the Worker from the Cloudflare account.
+ *
+ * The saved record is cleared only after Cloudflare confirms the delete, or
+ * says that the script does not exist. It runs with no saved address, because
+ * a reset on an older version cleared the record and left the Worker live.
+ *
+ * @param int $timeout Seconds to wait for each Cloudflare call.
+ * @return true|WP_Error
+ */
+function skyphusion_ai_worker_remove( $timeout = 30 ) {
+	if ( ! skyphusion_ai_worker_lock() ) {
+		return skyphusion_ai_worker_lock_error();
+	}
+	try {
+		return skyphusion_ai_worker_remove_locked( (int) $timeout );
+	} finally {
+		WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
+	}
+}
+
+/**
+ * The removal. Call skyphusion_ai_worker_remove(), which holds the lock.
+ *
+ * @param int $timeout Seconds to wait for each Cloudflare call.
+ * @return true|WP_Error
+ */
+function skyphusion_ai_worker_remove_locked( $timeout ) {
+	$credentials = skyphusion_ai_worker_credentials();
+	if ( array() === $credentials ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'Add the Cloudflare account before removing the Worker.', 'skyphusion-ai' ) );
+	}
+	$token    = $credentials['token'];
+	$script   = 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $credentials['account_id'] ) . '/workers/scripts/' . rawurlencode( skyphusion_ai_worker_script_name() );
+	$settings = skyphusion_ai_worker_api( 'GET', $script . '/settings', $token, '', 'application/json', $timeout );
+	if ( is_wp_error( $settings ) ) {
+		if ( 'skyphusion_ai_worker_missing' === $settings->get_error_code() ) {
+			return skyphusion_ai_worker_forget();
+		}
+		return $settings;
+	}
+	// Two sites on one account use the same script name.
+	$site     = '';
+	$bindings = isset( $settings['result']['bindings'] ) && is_array( $settings['result']['bindings'] ) ? $settings['result']['bindings'] : array();
+	foreach ( $bindings as $binding ) {
+		if ( is_array( $binding ) && isset( $binding['name'], $binding['text'] ) && 'SITE_URL' === $binding['name'] ) {
+			$site = (string) $binding['text'];
+		}
+	}
+	$theirs = skyphusion_ai_worker_site_key( $site );
+	if ( '' === $theirs ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker on this account does not say which site it serves. It was not removed. Check it in the Cloudflare dashboard.', 'skyphusion-ai' ) );
+	}
+	if ( skyphusion_ai_worker_site_key( function_exists( 'home_url' ) ? (string) home_url( '/' ) : '' ) !== $theirs ) {
+		/* translators: %s: the address of the other site. */
+		return new WP_Error( 'skyphusion_ai_worker', sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $site ) );
+	}
+	$deleted = skyphusion_ai_worker_api( 'DELETE', $script, $token, '', 'application/json', $timeout );
+	if ( is_wp_error( $deleted ) && 'skyphusion_ai_worker_missing' !== $deleted->get_error_code() ) {
+		return $deleted;
+	}
+	return skyphusion_ai_worker_forget();
+}
+
+/**
+ * The Cloudflare account and token, or an empty array.
+ *
+ * @return array{account_id: string, token: string}|array{}
+ */
+function skyphusion_ai_worker_credentials() {
+	if ( ! function_exists( 'skyphusion_ai_embed_credentials' ) ) {
+		return array();
+	}
+	$credentials = skyphusion_ai_embed_credentials();
+	$account     = isset( $credentials['account_id'] ) ? (string) $credentials['account_id'] : '';
+	$token       = isset( $credentials['token'] ) ? (string) $credentials['token'] : '';
+	if ( '' === $account || '' === $token ) {
+		return array();
+	}
+	// The bridge stand-in is not a Cloudflare token. It goes on no request.
+	if ( function_exists( 'skyphusion_ai_bridge_token_is' ) && skyphusion_ai_bridge_token_is( $token ) ) {
+		return array();
+	}
+	return array(
+		'account_id' => $account,
+		'token'      => $token,
+	);
+}
+
+/**
+ * Host, port and path of a site address. The scheme is left out, so a move to
+ * https does not make the site look like another one.
+ *
+ * @param string $url Site address.
+ * @return string Empty when the address has no scheme or host.
+ */
+function skyphusion_ai_worker_site_key( $url ) {
+	$origin = skyphusion_ai_worker_origin( $url );
+	if ( '' === $origin ) {
+		return '';
+	}
+	$parts = wp_parse_url( (string) $url );
+	$path  = isset( $parts['path'] ) ? rtrim( (string) $parts['path'], '/' ) : '';
+	return substr( $origin, strpos( $origin, '://' ) + 3 ) . $path;
+}
+
+/**
+ * Clear the saved record after the Worker is gone, and read it back.
+ *
+ * @return true|WP_Error
+ */
+function skyphusion_ai_worker_forget() {
+	if ( function_exists( 'delete_option' ) ) {
+		delete_option( skyphusion_ai_worker_option_name() );
+	}
+	if ( array() !== skyphusion_ai_worker_saved() ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker was removed, but this site could not clear its record. Remove the Worker again.', 'skyphusion-ai' ) );
+	}
+	return true;
+}
+
+/**
+ * One removal try while the plugin is deleted. It never stops the delete.
+ *
+ * @return void
+ */
+function skyphusion_ai_worker_uninstall() {
+	if ( array() === skyphusion_ai_worker_credentials() ) {
+		return;
+	}
+	try {
+		// A short wait, so that a slow reply does not hold up the delete.
+		skyphusion_ai_worker_remove( 5 );
+	} catch ( \Throwable $error ) {
+		return;
+	}
 }
 
 /**
@@ -960,7 +1112,24 @@ function skyphusion_ai_worker_cli_deploy() {
 }
 
 /**
- * Transient for the result of the last deploy button press.
+ * WP-CLI removal. Same function as the settings button.
+ *
+ * @return void
+ */
+function skyphusion_ai_worker_cli_remove() {
+	$result = skyphusion_ai_worker_remove();
+	if ( ! class_exists( 'WP_CLI' ) ) {
+		return;
+	}
+	if ( is_wp_error( $result ) ) {
+		WP_CLI::error( $result->get_error_message() );
+		return;
+	}
+	WP_CLI::success( __( 'The Worker is not on your Cloudflare account now.', 'skyphusion-ai' ) );
+}
+
+/**
+ * Transient for the result of the last Worker button press.
  *
  * @return string
  */
@@ -970,7 +1139,7 @@ function skyphusion_ai_worker_notice_key() {
 }
 
 /**
- * Print the result of the last deploy button press, once.
+ * Print the result of the last Worker button press, once.
  *
  * @return void
  */
@@ -990,7 +1159,7 @@ function skyphusion_ai_worker_render_notice() {
 }
 
 /**
- * Print the deploy control.
+ * Print the deploy and removal controls.
  *
  * @return void
  */
@@ -1023,6 +1192,19 @@ function skyphusion_ai_worker_render() {
 	echo '<button type="submit">' . esc_html__( 'Deploy the Worker', 'skyphusion-ai' ) . '</button>';
 	echo '</form>';
 	echo '<p>' . esc_html__( 'The same deploy runs as wp skyphusion-ai worker deploy.', 'skyphusion-ai' ) . '</p>';
+	// An older reset could clear the record and leave the Worker live, so
+	// credentials alone are enough to offer the removal.
+	if ( array() === skyphusion_ai_worker_saved() && array() === skyphusion_ai_worker_credentials() ) {
+		return;
+	}
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+	echo '<input type="hidden" name="action" value="skyphusion_ai_worker_remove" />';
+	if ( function_exists( 'wp_nonce_field' ) ) {
+		wp_nonce_field( 'skyphusion_ai_worker_remove' );
+	}
+	echo '<button type="submit">' . esc_html__( 'Remove the Worker', 'skyphusion-ai' ) . '</button>';
+	echo '</form>';
+	echo '<p>' . esc_html__( 'The same removal runs as wp skyphusion-ai worker remove.', 'skyphusion-ai' ) . '</p>';
 }
 
 /**
@@ -1048,6 +1230,40 @@ function skyphusion_ai_worker_handle_deploy() {
 		$notice = array(
 			'ok'      => true,
 			'message' => __( 'The Worker is deployed.', 'skyphusion-ai' ),
+		);
+	}
+	if ( function_exists( 'set_transient' ) ) {
+		set_transient( skyphusion_ai_worker_notice_key(), $notice, 60 );
+	}
+	if ( function_exists( 'wp_safe_redirect' ) ) {
+		wp_safe_redirect( admin_url( 'options-general.php?page=cloudflare-ai-search' ) );
+		exit;
+	}
+}
+
+/**
+ * Settings button. Same removal as WP-CLI.
+ *
+ * @return void
+ */
+function skyphusion_ai_worker_handle_remove() {
+	if ( ! function_exists( 'current_user_can' ) || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	if ( function_exists( 'check_admin_referer' ) ) {
+		check_admin_referer( 'skyphusion_ai_worker_remove' );
+	}
+	$result = skyphusion_ai_worker_remove();
+	if ( is_wp_error( $result ) ) {
+		$notice = array(
+			'ok'      => false,
+			/* translators: %s: the reason the removal failed. */
+			'message' => sprintf( __( 'The Worker was not removed. %s', 'skyphusion-ai' ), $result->get_error_message() ),
+		);
+	} else {
+		$notice = array(
+			'ok'      => true,
+			'message' => __( 'The Worker is not on your Cloudflare account now.', 'skyphusion-ai' ),
 		);
 	}
 	if ( function_exists( 'set_transient' ) ) {
@@ -1124,6 +1340,8 @@ function skyphusion_ai_worker_edge_enqueue() {
 
 if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( 'WP_CLI' ) ) {
 	WP_CLI::add_command( 'skyphusion-ai worker deploy', 'skyphusion_ai_worker_cli_deploy' );
+	WP_CLI::add_command( 'skyphusion-ai worker remove', 'skyphusion_ai_worker_cli_remove' );
 }
 
 add_action( 'admin_post_skyphusion_ai_worker_deploy', 'skyphusion_ai_worker_handle_deploy' );
+add_action( 'admin_post_skyphusion_ai_worker_remove', 'skyphusion_ai_worker_handle_remove' );

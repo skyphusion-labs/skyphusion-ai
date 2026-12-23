@@ -9,6 +9,14 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
+// Try once to delete the assistant Worker, while the account id is still saved.
+// When the plugin is already loaded, another copy of it is active and owns the
+// Worker, so this copy leaves it alone.
+if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
+	require_once __DIR__ . '/skyphusion-ai.php';
+	skyphusion_ai_worker_uninstall();
+}
+
 wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
 wp_clear_scheduled_hook( 'skyphusion_ai_embed_step_event' );
 

@@ -191,6 +191,9 @@ if (!function_exists('wp_kses')) {
 if (!function_exists('wp_remote_retrieve_response_code')) {
     function wp_remote_retrieve_response_code($response)
     {
+        if (!empty($GLOBALS['cfais_statuses'])) {
+            return array_shift($GLOBALS['cfais_statuses']);
+        }
         return $GLOBALS['cfais_status'];
     }
 }
