@@ -104,6 +104,10 @@ See [Search results](../README.md#search-results).
 
 The Worker gives the page list only to a request that holds the site secret.
 Your site sends that secret.
+Cloudflare stores it as a secret binding.
+Each deploy makes a new secret. The old one stops working.
+A Worker that an older plugin version deployed keeps the secret as plain text.
+Deploy again to replace it.
 The chat accepts only requests that name your site as their origin.
 This stops other web pages in a browser.
 It does not stop a caller outside a browser, which can send any origin.
