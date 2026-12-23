@@ -148,6 +148,18 @@ The public endpoint answers anyone who has the address. The default rate limit i
 
 A stock change reaches the index only at the next sync. In our test it took 65 minutes with a 3600 second interval. The result cards take stock from WooCommerce for this reason.
 
+= Search results =
+
+The Search results setting is off until you turn it on. It needs chat on the public endpoint. The site calls /chat/completions there.
+
+Know the risk before you turn it on. The public endpoint has no login. Anyone who has the address can run answers on your Cloudflare account. The search box, keyboard search and chat button put the address in your store pages. A chat request can name a model, and the caller chooses it. The model in your instance settings does not limit a stranger. The plugin daily neuron budget does not count these calls.
+
+Set these limits in Cloudflare. Connect an AI Gateway to your AI Search instance. Add AI Gateway policies that allow only your chosen models and cap the spend per day: https://developers.cloudflare.com/ai-gateway/features/policies/ After the first policy, the gateway blocks each request that no policy matches. So include every model that your instance uses. Also set a low rate limit on the public endpoint.
+
+A spend cap is not exact. Cloudflare says that the cost is an estimate, and requests at the same time can go past the cap. A model with no known price does not count. A cached reply is not checked against the cap. If the gateway cannot check a policy, it allows the request. We did not test this setup.
+
+The assistant Worker is a second public address with its own limits. See docs/worker.md.
+
 == Frequently Asked Questions ==
 
 = Where do I get the endpoint address? =

@@ -69,6 +69,29 @@ If AI Search is reachable but the product is missing, look at the crawl status (
 - Find the crawl status in the Cloudflare dashboard. Open AI Search, then your instance, then the Jobs tab. It lists each sync and its result.
 - A stock change reaches the index only at the next sync. In our test it took 65 minutes with a sync interval of 3600 seconds. For this reason, the result cards show stock from WooCommerce, not from the index.
 
+### Search results
+
+Search results stay as WordPress or WooCommerce left them by default. They change once you turn on **Show an AI Search answer above WordPress and WooCommerce search results**. That switch is off by default. Visitors never see a failed request. The search results page lists the pages under the sentence. A page with an address is a link. A page with no address stays as text. The cart and checkout stay quiet when that option is on. The settings screen and `wp skyphusion-ai status` show how many searches used AI Search or the site results.
+
+**Search results needs chat on the public endpoint.** The site calls `/chat/completions` on your endpoint. Turn on chat in the public endpoint settings in Cloudflare. Without it, no answer shows.
+
+Know the risk before you turn it on:
+
+- The public endpoint has no login. Anyone who has the address can run answers on your Cloudflare account.
+- The search box, keyboard search, and the chat button put the address in your store pages.
+- A chat request can name a [model](https://developers.cloudflare.com/ai-search/configuration/models/). The caller chooses it. The model in your instance settings does not limit a stranger.
+- The plugin daily neuron budget does not count these calls.
+
+Set these limits in Cloudflare:
+
+1. Connect an AI Gateway to your AI Search instance.
+2. Add [AI Gateway policies](https://developers.cloudflare.com/ai-gateway/features/policies/) that allow only your chosen models and cap the spend per day. After the first policy, the gateway blocks each request that no policy matches. So include every model that your instance uses.
+3. Set a low rate limit on the public endpoint.
+
+A spend cap is not exact. Cloudflare says that the cost is an estimate, and requests at the same time can go past the cap. A model with no known price does not count. A cached reply is not checked against the cap. If the gateway cannot check a policy, it allows the request. We did not test this setup.
+
+The assistant Worker is a second public address with its own limits. See [docs/worker.md](docs/worker.md).
+
 ## Screenshots
 
 Shots from the [ggc.sh](https://ggc.sh/) demo store on plugin 0.7.0.
@@ -98,8 +121,6 @@ Turn on **Publish /llms.txt for AI crawlers** when you want `/llms.txt`. The fil
 Set the Workers AI API token. Prefer **Settings, then Connectors**, when that screen exists (WordPress 7.0 and the AI Client). Or set `CLOUDFLARE_API_KEY` in the environment or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. Only the token half is sent. The plugin accepts `CLOUDFLARE_ACCOUNT_ID` from the environment, then from a PHP constant, when the setting is empty. The settings screen does not link to Connectors when that page is missing.
 
 Put the search box in one spot with the shortcode `[cloudflare_ai_search]`. Then set placement to "Only where I place the shortcode".
-
-Search results stay as WordPress or WooCommerce left them by default. They change once you turn on **Show an AI Search answer above WordPress and WooCommerce search results**. That switch is off by default. Visitors never see a failed request. The search results page lists the pages under the sentence. A page with an address is a link. A page with no address stays as text. The cart and checkout stay quiet when that option is on. The settings screen and `wp skyphusion-ai status` show how many searches used AI Search or the site results.
 
 A published post can be stored in Cloudflare Vectorize. Press Count the posts on the settings screen to see passages, neurons, days, and stored dimensions before the first run. The count reads the posts in small steps, so a large store does not slow the screen. A post that did not change is not sent again. A password-protected post is left out. An editor can leave one post out. The embeddings daily limit does not stop the other tools. Deleting the plugin removes the saved choice and leaves the index in the Cloudflare account. The same jobs run from WP-CLI, and the commands are in docs/embed-cli.md.
 
