@@ -37,6 +37,19 @@ if ($worker_node_code !== 0) {
     fwrite(STDERR, $worker_node_text . "\n");
 }
 
+// Issue #286. The fetch gate and the browser script, also under node.
+foreach (array('worker-gate.mjs' => 'ok worker gate: an honest question is answered', 'assistant-edge.mjs' => 'ok assistant edge: turn 21 drops turn 1') as $worker_node_file => $worker_node_mark) {
+    $worker_node_lines = array();
+    $worker_node_code = 1;
+    exec('node ' . escapeshellarg(__DIR__ . '/' . $worker_node_file) . ' 2>&1', $worker_node_lines, $worker_node_code);
+    $worker_node_text = implode("\n", $worker_node_lines);
+    expect('node ran ' . $worker_node_file, strpos($worker_node_text, $worker_node_mark) !== false, true);
+    expect($worker_node_file . ' exits 0', $worker_node_code, 0);
+    if ($worker_node_code !== 0) {
+        fwrite(STDERR, $worker_node_text . "\n");
+    }
+}
+
 $worker_src = (string) file_get_contents(dirname(__DIR__) . '/includes/worker.php');
 expect('the command is worker deploy', strpos($worker_src, 'skyphusion-ai worker deploy') !== false, true);
 expect('deploy does not add a shop route', strpos($worker_src, 'workers/routes') === false, true);
@@ -58,6 +71,23 @@ $worker_failed = skyphusion_ai_worker_deploy();
 expect('a failed deploy is an error', is_wp_error($worker_failed), true);
 expect('a failed deploy does not show the token', strpos($worker_failed->message, $worker_token) === false, true);
 expect('a failed deploy leaves the address empty', skyphusion_ai_worker_url(), '');
+// N6. A refused upload is not tried again without the limiter.
+expect('a refused upload is one call', $GLOBALS['cfais_calls'], 1);
+// N10. The settings button shows the failure on the settings screen, escaped.
+$GLOBALS['cfais_can']['manage_options'] = true;
+$GLOBALS['cfais_bodies'] = array('{"success":false,"errors":[{"message":"Refused <b>binding</b> ' . $worker_token . '"}]}');
+$GLOBALS['cfais_calls'] = 0;
+skyphusion_ai_worker_handle_deploy();
+ob_start();
+skyphusion_ai_worker_render();
+$worker_failed_screen = (string) ob_get_clean();
+expect('the screen says the deploy failed', strpos($worker_failed_screen, 'The Worker deploy failed. Refused &lt;b&gt;binding&lt;/b&gt;') !== false, true);
+expect('the failure is an error notice', strpos($worker_failed_screen, 'notice-error') !== false, true);
+expect('the failure does not show the token', strpos($worker_failed_screen, $worker_token) === false, true);
+ob_start();
+skyphusion_ai_worker_render();
+expect('the failure is shown once', strpos((string) ob_get_clean(), 'The Worker deploy failed.') === false, true);
+unset($GLOBALS['cfais_can']['manage_options']);
 
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_bodies'] = array(
@@ -121,6 +151,35 @@ if (is_array($worker_blank_meta) && isset($worker_blank_meta['bindings']) && is_
     }
 }
 expect('a blank gateway id is an empty binding', $worker_blank_id, '');
+// N5. Two rate limit bindings, with the numbers the threat model sets.
+expect('the upload binds the client limiter', isset($worker_gw_bind['RL_CLIENT']) ? $worker_gw_bind['RL_CLIENT'] : null, array(
+    'type' => 'ratelimit',
+    'name' => 'RL_CLIENT',
+    'namespace_id' => '286001',
+    'simple' => array('limit' => 10, 'period' => 60),
+));
+expect('the upload binds the global limiter', isset($worker_gw_bind['RL_GLOBAL']) ? $worker_gw_bind['RL_GLOBAL'] : null, array(
+    'type' => 'ratelimit',
+    'name' => 'RL_GLOBAL',
+    'namespace_id' => '286002',
+    'simple' => array('limit' => 30, 'period' => 60),
+));
+// SM-22. Every ceiling, and the worst case for one day in one location.
+preg_match_all('/^const ((?:MAX|ANSWER|SUMMARY)_[A-Z_]+) = ([0-9]+);$/m', $worker_script, $worker_limits);
+expect('the Worker ceilings', array_combine($worker_limits[1], array_map('intval', $worker_limits[2])), array(
+    'MAX_BODY_BYTES' => 131072,
+    'MAX_QUESTION' => 500,
+    'MAX_TURNS' => 20,
+    'MAX_TURN_QUESTION' => 500,
+    'MAX_TURN_ANSWER' => 1500,
+    'MAX_KEEP' => 10,
+    'ANSWER_MAX_TOKENS' => 600,
+    'SUMMARY_MAX_TOKENS' => 120,
+    'SUMMARY_MAX_CHARS' => 400,
+));
+// worker-gate.mjs shows that the largest request makes 3 AI calls.
+$worker_day = $worker_gw_bind['RL_GLOBAL']['simple']['limit'] * (60 / $worker_gw_bind['RL_GLOBAL']['simple']['period']) * 1440 * 3;
+expect('the worst case AI calls in one day in one location', (int) $worker_day, 129600);
 expect('the script queries Vectorize', strpos($worker_script, 'env.VECTORIZE.query') !== false, true);
 expect('the script passes a gateway object', strpos($worker_script, 'gateway: gateway') !== false, true);
 expect('a blank gateway id skips the gateway option', strpos($worker_script, 'if (!gateway)') !== false, true);
@@ -157,7 +216,9 @@ expect('the edge page keeps a transcript', strpos($worker_edge, 'skyphusion-ai-a
 expect('the edge page sends the turn window', strpos($worker_edge, 'data-keep="10"') !== false, true);
 expect('the worker summarizes older turns', strpos($worker_script, 'Summarize these earlier turns in one short block.') !== false, true);
 expect('the worker labels the summary', strpos($worker_script, 'Earlier talk:') !== false, true);
-expect('the worker does not read an address', strpos($worker_script, 'cf-connecting-ip') === false, true);
+expect('the worker reads one address header', strpos($worker_script, "request.headers.get('CF-Connecting-IP')") !== false && stripos($worker_script, 'x-forwarded-for') === false && stripos($worker_script, 'x-real-ip') === false, true);
+expect('the edge page names no model', strpos($worker_edge, 'data-model') === false, true);
+expect('the edge input has the question limit', strpos($worker_edge, 'maxlength="500"') !== false, true);
 expect('the worker cites a product sku', strpos($worker_script, 'SKU ') !== false, true);
 expect('the worker cites a managed count', strpos($worker_script, ' available.') !== false, true);
 expect('the edge page prints no script tag', stripos($worker_edge, '<script') === false, true);
@@ -183,6 +244,33 @@ expect('a member search returns the worker page', $worker_pages[0]['title'], 'Li
 $worker_hop_url = isset($GLOBALS['cfais_last_post']['url']) ? (string) $GLOBALS['cfais_last_post']['url'] : '';
 expect('the member call goes to the worker', strpos($worker_hop_url, 'workers.dev') !== false, true);
 expect('the member call does not embed from PHP', strpos($worker_hop_url, 'bge-large') === false, true);
+// N7. The same request, against the real Worker gate with the deployed values.
+$worker_member_post = $GLOBALS['cfais_last_post'];
+$worker_member_secret = (string) get_option('skyphusion_ai_worker', array())['secret'];
+$worker_member_headers = $worker_member_post['args']['headers'];
+expect('the member call carries the site secret', isset($worker_member_headers['x-skyphusion-worker']) ? $worker_member_headers['x-skyphusion-worker'] : '', $worker_member_secret);
+$worker_member_bindings = array(
+    array('type' => 'plain_text', 'name' => 'ALLOWED_ORIGIN', 'text' => 'https://shop.example'),
+    array('type' => 'plain_text', 'name' => 'BACKFILL_SECRET', 'text' => $worker_member_secret),
+);
+$worker_member_lines = array();
+$worker_member_code = 1;
+exec('node ' . escapeshellarg(__DIR__ . '/worker-member.mjs') . ' ' . escapeshellarg((string) json_encode(array(
+    'bindings' => $worker_member_bindings,
+    'url' => $worker_member_post['url'],
+    'headers' => $worker_member_headers,
+    'body' => $worker_member_post['args']['body'],
+))) . ' 2>&1', $worker_member_lines, $worker_member_code);
+$worker_member_reply = json_decode(implode("\n", $worker_member_lines), true);
+expect('the real Worker answers the member search', isset($worker_member_reply['status']) ? $worker_member_reply['status'] : implode(' ', $worker_member_lines), 200);
+$GLOBALS['cfais_bodies'] = array(isset($worker_member_reply['body']) ? $worker_member_reply['body'] : '');
+$GLOBALS['cfais_calls'] = 0;
+$worker_real_pages = skyphusion_ai_worker_retrieve('linen hop');
+expect('the site reads the real Worker reply', isset($worker_real_pages[0]['title']) ? $worker_real_pages[0]['title'] : '', 'Linen shirt');
+// The Worker counts UTF-16 units. A long search stays inside its limit.
+expect('a long search is cut to 500', strlen(skyphusion_ai_worker_question(str_repeat('a', 600))), 500);
+expect('a wide character counts as two', skyphusion_ai_worker_question(str_repeat("\u{1F600}", 300)), str_repeat("\u{1F600}", 250));
+$GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_user_id'] = 0;
 $GLOBALS['cfais_calls'] = 0;
 $worker_closed = skyphusion_ai_member_results('linen hop');
@@ -243,7 +331,7 @@ expect('a route change marks the worker stale', skyphusion_ai_worker_stale(), tr
 ob_start();
 skyphusion_ai_worker_render();
 $worker_stale_screen = (string) ob_get_clean();
-expect('the screen says the worker is behind', strpos($worker_stale_screen, 'The live Worker is behind the saved gateway settings.') !== false, true);
+expect('the screen says the worker is behind', strpos($worker_stale_screen, 'The live Worker is behind this site.') !== false, true);
 expect('the stale screen does not show the token', strpos($worker_stale_screen, $worker_token) === false, true);
 $GLOBALS['cfais_stored']['gateway_route'] = 'route1';
 $GLOBALS['cfais_stored']['cache'] = '0';
@@ -273,6 +361,23 @@ foreach ($worker_gw_keys as $worker_gw_key) {
         $GLOBALS['cfais_stored'][$worker_gw_key] = $worker_gw_prev[$worker_gw_key];
     }
 }
+
+// N10. A Worker from before this revision, or with another model, is behind.
+$worker_now = get_option('skyphusion_ai_worker', array());
+expect('a deploy saves the revision and the model', array($worker_now['revision'], $worker_now['model']), array(SKYPHUSION_AI_WORKER_REVISION, skyphusion_ai_worker_model()));
+expect('a fresh deploy is current', skyphusion_ai_worker_stale_text(), '');
+$worker_old = $worker_now;
+unset($worker_old['revision'], $worker_old['model']);
+update_option('skyphusion_ai_worker', $worker_old, false);
+expect('a deploy with no revision reads as behind', skyphusion_ai_worker_stale_text() !== '', true);
+update_option('skyphusion_ai_worker', array_merge($worker_now, array('revision' => 0)), false);
+expect('an older revision reads as behind', skyphusion_ai_worker_stale(), true);
+update_option('skyphusion_ai_worker', array_merge($worker_now, array('model' => '@cf/other/model')), false);
+expect('another model reads as behind', skyphusion_ai_worker_stale(), true);
+update_option('skyphusion_ai_worker', $worker_now, false);
+// A browser sends no path in Origin. A subdirectory site keeps its path for the site calls.
+expect('the origin has no path', skyphusion_ai_worker_origin('https://Shop.Example/blog'), 'https://shop.example');
+expect('the origin keeps a port and drops the default one', array(skyphusion_ai_worker_origin('https://shop.example:8443/'), skyphusion_ai_worker_origin('https://shop.example:443/')), array('https://shop.example:8443', 'https://shop.example'));
 
 $worker_uninstall = (string) file_get_contents(dirname(__DIR__) . '/uninstall.php');
 expect('uninstall removes the worker option', strpos($worker_uninstall, 'skyphusion_ai_worker') !== false, true);

@@ -101,6 +101,10 @@ if (!class_exists('WP_Error')) {
             $this->code = $code;
             $this->message = $message;
         }
+        public function get_error_message()
+        {
+            return (string) $this->message;
+        }
     }
 }
 if (!function_exists('is_wp_error')) {
