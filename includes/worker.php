@@ -13,6 +13,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * Raise this when the Worker script or its bindings change. A live Worker with
+ * an older number is behind.
+ */
+const SKYPHUSION_AI_WORKER_REVISION = 1;
+
+/**
+ * Rate limit bindings. The two namespace ids must differ. The period is 10 or
+ * 60 seconds.
+ */
+const SKYPHUSION_AI_WORKER_CLIENT_NAMESPACE = '286001';
+const SKYPHUSION_AI_WORKER_CLIENT_LIMIT     = 10;
+const SKYPHUSION_AI_WORKER_GLOBAL_NAMESPACE = '286002';
+const SKYPHUSION_AI_WORKER_GLOBAL_LIMIT     = 30;
+const SKYPHUSION_AI_WORKER_RATE_PERIOD      = 60;
+
+/**
  * Option for the deployed Worker URL.
  *
  * @return string
@@ -235,10 +251,45 @@ function skyphusion_ai_worker_gateway_env() {
 }
 
 /**
- * True when a live Worker does not match the saved gateway settings.
+ * The model id the next deploy writes into the Worker.
  *
- * No saved address is not stale. A deploy from before this field
- * is stale only when a gateway id is now saved.
+ * @return string
+ */
+function skyphusion_ai_worker_model() {
+	if ( function_exists( 'skyphusion_ai_assistant_model' ) ) {
+		return (string) skyphusion_ai_assistant_model();
+	}
+	return '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+}
+
+/**
+ * The browser origin of the site: scheme, host and port, with no path.
+ *
+ * A browser sends no path in the Origin header, so a site in a subdirectory
+ * needs this form.
+ *
+ * @param string $url Site address.
+ * @return string Empty when the address has no scheme or host.
+ */
+function skyphusion_ai_worker_origin( $url ) {
+	$parts = function_exists( 'wp_parse_url' ) ? wp_parse_url( (string) $url ) : false;
+	if ( ! is_array( $parts ) || ! isset( $parts['scheme'], $parts['host'] ) ) {
+		return '';
+	}
+	$scheme = strtolower( (string) $parts['scheme'] );
+	$origin = $scheme . '://' . strtolower( (string) $parts['host'] );
+	$port   = isset( $parts['port'] ) ? (int) $parts['port'] : 0;
+	if ( 0 < $port && ! ( 'https' === $scheme && 443 === $port ) && ! ( 'http' === $scheme && 80 === $port ) ) {
+		$origin .= ':' . $port;
+	}
+	return $origin;
+}
+
+/**
+ * True when a live Worker does not match this site.
+ *
+ * No saved address is not stale. A deploy with no revision, or an older one,
+ * is stale. So is a saved model or gateway choice that differs.
  *
  * @return bool
  */
@@ -248,10 +299,13 @@ function skyphusion_ai_worker_stale() {
 	}
 	$saved = skyphusion_ai_worker_saved();
 	$now   = skyphusion_ai_worker_gateway_env();
-	if ( ! array_key_exists( 'gateway_id', $saved ) ) {
-		return '' !== $now['id'];
+	if ( ! isset( $saved['revision'] ) || SKYPHUSION_AI_WORKER_REVISION > (int) $saved['revision'] ) {
+		return true;
 	}
-	if ( (string) $saved['gateway_id'] !== $now['id'] ) {
+	if ( ! isset( $saved['model'] ) || skyphusion_ai_worker_model() !== (string) $saved['model'] ) {
+		return true;
+	}
+	if ( ! isset( $saved['gateway_id'] ) || (string) $saved['gateway_id'] !== $now['id'] ) {
 		return true;
 	}
 	if ( '' === $now['id'] ) {
@@ -272,7 +326,7 @@ function skyphusion_ai_worker_stale_text() {
 	if ( ! skyphusion_ai_worker_stale() ) {
 		return '';
 	}
-	return __( 'The live Worker is behind the saved gateway settings. Deploy the Worker again.', 'skyphusion-ai' );
+	return __( 'The live Worker is behind this site. Deploy the Worker again.', 'skyphusion-ai' );
 }
 
 /**
@@ -348,6 +402,24 @@ function skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site
 					'type' => 'plain_text',
 					'name' => 'GATEWAY_COLLECT',
 					'text' => $gateway_collect,
+				),
+				array(
+					'type'         => 'ratelimit',
+					'name'         => 'RL_CLIENT',
+					'namespace_id' => SKYPHUSION_AI_WORKER_CLIENT_NAMESPACE,
+					'simple'       => array(
+						'limit'  => SKYPHUSION_AI_WORKER_CLIENT_LIMIT,
+						'period' => SKYPHUSION_AI_WORKER_RATE_PERIOD,
+					),
+				),
+				array(
+					'type'         => 'ratelimit',
+					'name'         => 'RL_GLOBAL',
+					'namespace_id' => SKYPHUSION_AI_WORKER_GLOBAL_NAMESPACE,
+					'simple'       => array(
+						'limit'  => SKYPHUSION_AI_WORKER_GLOBAL_LIMIT,
+						'period' => SKYPHUSION_AI_WORKER_RATE_PERIOD,
+					),
 				),
 			),
 		)
@@ -436,8 +508,9 @@ function skyphusion_ai_worker_deploy() {
 	if ( '' === $script ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker script is missing.', 'skyphusion-ai' ) );
 	}
-	$origin = function_exists( 'home_url' ) ? (string) home_url( '/' ) : '';
-	$origin = rtrim( $origin, '/' );
+	$site   = function_exists( 'home_url' ) ? (string) home_url( '/' ) : '';
+	$site   = rtrim( $site, '/' );
+	$origin = skyphusion_ai_worker_origin( $site );
 	$index  = 'skyphusion-ai';
 	if ( function_exists( 'skyphusion_ai_embed_config' ) ) {
 		$embed = skyphusion_ai_embed_config();
@@ -449,10 +522,7 @@ function skyphusion_ai_worker_deploy() {
 	if ( '' === $secret ) {
 		$secret = bin2hex( random_bytes( 16 ) );
 	}
-	$model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-	if ( function_exists( 'skyphusion_ai_assistant_model' ) ) {
-		$model = skyphusion_ai_assistant_model();
-	}
+	$model       = skyphusion_ai_worker_model();
 	$gateway     = skyphusion_ai_worker_gateway_env();
 	$script_name = skyphusion_ai_worker_script_name();
 	$base        = 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $account );
@@ -460,7 +530,7 @@ function skyphusion_ai_worker_deploy() {
 		'PUT',
 		$base . '/workers/scripts/' . rawurlencode( $script_name ),
 		$token,
-		skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $origin, $secret, $gateway ),
+		skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site, $secret, $gateway ),
 		'multipart/form-data; boundary=skyphusionaiworker'
 	);
 	if ( is_wp_error( $uploaded ) ) {
@@ -513,6 +583,8 @@ function skyphusion_ai_worker_deploy() {
 			array(
 				'url'             => $url,
 				'secret'          => $secret,
+				'revision'        => SKYPHUSION_AI_WORKER_REVISION,
+				'model'           => $model,
 				'gateway_id'      => $gateway['id'],
 				'gateway_route'   => $gateway['route'],
 				'gateway_cache'   => $gateway['cache'],
@@ -560,7 +632,35 @@ function skyphusion_ai_worker_secret_matches( $given ) {
 }
 
 /**
+ * Cut a search text to the Worker question limit.
+ *
+ * The Worker counts JavaScript string length, where a character outside the
+ * basic plane counts as two.
+ *
+ * @param string $question Search text.
+ * @return string
+ */
+function skyphusion_ai_worker_question( $question ) {
+	$chars = preg_split( '//u', trim( (string) $question ), -1, PREG_SPLIT_NO_EMPTY );
+	if ( ! is_array( $chars ) ) {
+		return '';
+	}
+	$kept  = '';
+	$units = 0;
+	foreach ( $chars as $char ) {
+		$units += ( 4 === strlen( $char ) ) ? 2 : 1;
+		if ( 500 < $units ) {
+			break;
+		}
+		$kept .= $char;
+	}
+	return $kept;
+}
+
+/**
  * Ask the Worker for pages. One request. No generated answer.
+ *
+ * The Worker serves this call only with the site secret.
  *
  * @param string $question Search text.
  * @return array<int, array{title: string, url: string}>|array{state: string}
@@ -575,12 +675,13 @@ function skyphusion_ai_worker_retrieve( $question ) {
 		array(
 			'timeout' => 20,
 			'headers' => array(
-				'Content-Type' => 'application/json',
+				'Content-Type'        => 'application/json',
+				'x-skyphusion-worker' => skyphusion_ai_worker_secret(),
 			),
 			'body'    => wp_json_encode(
 				array(
 					'action'   => 'retrieve',
-					'question' => $question,
+					'question' => skyphusion_ai_worker_question( $question ),
 				)
 			),
 		)
@@ -780,6 +881,36 @@ function skyphusion_ai_worker_cli_deploy() {
 }
 
 /**
+ * Transient for the result of the last deploy button press.
+ *
+ * @return string
+ */
+function skyphusion_ai_worker_notice_key() {
+	$user = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+	return 'skyphusion_ai_worker_notice_' . $user;
+}
+
+/**
+ * Print the result of the last deploy button press, once.
+ *
+ * @return void
+ */
+function skyphusion_ai_worker_render_notice() {
+	if ( ! function_exists( 'get_transient' ) || ! function_exists( 'esc_attr' ) ) {
+		return;
+	}
+	$notice = get_transient( skyphusion_ai_worker_notice_key() );
+	if ( ! is_array( $notice ) || ! isset( $notice['message'] ) ) {
+		return;
+	}
+	if ( function_exists( 'delete_transient' ) ) {
+		delete_transient( skyphusion_ai_worker_notice_key() );
+	}
+	$class = ! empty( $notice['ok'] ) ? 'notice-success' : 'notice-error';
+	echo '<div class="notice ' . esc_attr( $class ) . '"><p>' . esc_html( (string) $notice['message'] ) . '</p></div>';
+}
+
+/**
  * Print the deploy control.
  *
  * @return void
@@ -794,6 +925,7 @@ function skyphusion_ai_worker_render() {
 	$url = skyphusion_ai_worker_url();
 	echo '<hr />';
 	echo '<h2>' . esc_html__( 'Assistant Worker', 'skyphusion-ai' ) . '</h2>';
+	skyphusion_ai_worker_render_notice();
 	echo '<p>' . esc_html__( 'Deploy the assistant onto your Cloudflare account. A blank address keeps the PHP call. The page does not show the token.', 'skyphusion-ai' ) . '</p>';
 	if ( '' === $url ) {
 		echo '<p>' . esc_html__( 'Not deployed.', 'skyphusion-ai' ) . '</p>';
@@ -826,7 +958,22 @@ function skyphusion_ai_worker_handle_deploy() {
 	if ( function_exists( 'check_admin_referer' ) ) {
 		check_admin_referer( 'skyphusion_ai_worker_deploy' );
 	}
-	skyphusion_ai_worker_deploy();
+	$result = skyphusion_ai_worker_deploy();
+	if ( is_wp_error( $result ) ) {
+		$notice = array(
+			'ok'      => false,
+			/* translators: %s: the reason the deploy failed. */
+			'message' => sprintf( __( 'The Worker deploy failed. %s', 'skyphusion-ai' ), $result->get_error_message() ),
+		);
+	} else {
+		$notice = array(
+			'ok'      => true,
+			'message' => __( 'The Worker is deployed.', 'skyphusion-ai' ),
+		);
+	}
+	if ( function_exists( 'set_transient' ) ) {
+		set_transient( skyphusion_ai_worker_notice_key(), $notice, 60 );
+	}
 	if ( function_exists( 'wp_safe_redirect' ) ) {
 		wp_safe_redirect( admin_url( 'options-general.php?page=cloudflare-ai-search' ) );
 		exit;
@@ -837,10 +984,11 @@ function skyphusion_ai_worker_handle_deploy() {
  * Edge form. The browser calls the Worker. PHP is not on that request.
  *
  * @param string $url   Worker URL.
- * @param string $model Model id.
+ * @param string $model Not printed. The Worker uses the deployed model.
  * @return string
  */
 function skyphusion_ai_worker_edge_html( $url, $model ) {
+	unset( $model );
 	$keep = 10;
 	if ( function_exists( 'skyphusion_ai_assistant_config' ) ) {
 		$config = skyphusion_ai_assistant_config();
@@ -854,10 +1002,10 @@ function skyphusion_ai_worker_edge_html( $url, $model ) {
 	if ( 10 < $keep ) {
 		$keep = 10;
 	}
-	$html  = '<form class="skyphusion-ai-assistant-edge" data-worker="' . esc_url( $url ) . '" data-model="' . esc_attr( $model ) . '" data-keep="' . esc_attr( (string) $keep ) . '">';
+	$html  = '<form class="skyphusion-ai-assistant-edge" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '">';
 	$html .= '<div class="skyphusion-ai-assistant-transcript"></div>';
 	$html .= '<p><label>' . esc_html__( 'Ask this site', 'skyphusion-ai' ) . ' ';
-	$html .= '<input type="text" name="skyphusion_ai_assistant_question" value="" /></label></p>';
+	$html .= '<input type="text" name="skyphusion_ai_assistant_question" value="" maxlength="500" /></label></p>';
 	$html .= '<button type="submit">' . esc_html__( 'Ask', 'skyphusion-ai' ) . '</button>';
 	$html .= '<pre class="skyphusion-ai-assistant-stream"></pre>';
 	$html .= '</form>';
@@ -871,7 +1019,11 @@ function skyphusion_ai_worker_edge_html( $url, $model ) {
  * The script is assets/js/assistant-edge.js. It loads in the footer, after
  * the form. The transcript stays on the page. The request sends the turns to
  * the Worker. The Worker summarizes a chat longer than ten turns. The script
- * does not store the chat and does not read an IP address.
+ * does not store the chat and does not read an IP address. The Worker does
+ * read the visitor IP address on each chat request. It gives that address
+ * (for IPv6, its first 64 bits) to Cloudflare Workers rate limiting on the
+ * site owner's account, as a counter key for 60 seconds. It does not write
+ * the address to storage or to a log.
  *
  * @return void
  */

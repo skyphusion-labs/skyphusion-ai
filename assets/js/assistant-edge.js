@@ -19,16 +19,28 @@
 			if (keep > 10) {
 				keep = 10;
 			}
+			// The Worker refuses input past its caps. A long chat stays inside
+			// them: the last 20 turns, each cut to size. The page shows it all.
+			var turns = form._turns.slice(-20).map(function (row) {
+				return { question: row.question.slice(0, 500), answer: row.answer.slice(0, 1500) };
+			});
 			fetch(form.getAttribute("data-worker"), {
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					question: asked,
-					model: form.getAttribute("data-model"),
-					turns: form._turns,
+					turns: turns,
 					keep: keep,
 				}),
 			}).then(function (response) {
+				if (!response.ok) {
+					// A refusal is not an answer. It is not kept as a turn.
+					return response.text().then(function (text) {
+						var note = document.createElement("p");
+						note.textContent = text;
+						transcript.appendChild(note);
+					});
+				}
 				var reader = response.body.getReader();
 				var decoder = new TextDecoder();
 				var pending = "";

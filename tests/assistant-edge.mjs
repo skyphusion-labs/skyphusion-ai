@@ -1,0 +1,122 @@
+// Runs assets/js/assistant-edge.js against a stand-in page, and sends what it
+// posts to the real Worker gate. Issue #286, threat model N1 and N2: the
+// browser trims a long chat so that the Worker does not refuse it.
+//
+// Run: node tests/assistant-edge.mjs   (the PHP suite runs it)
+// Prints "ok <label>" or "FAIL <label>"; exits 1 on any FAIL.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import worker from '../worker/index.js';
+
+let failures = 0;
+function check(label, actual, expected) {
+	if (JSON.stringify(actual) === JSON.stringify(expected)) {
+		console.log('ok assistant edge: ' + label);
+		return;
+	}
+	console.log('FAIL assistant edge: ' + label + '\n  actual: ' + JSON.stringify(actual) + '\n  expected: ' + JSON.stringify(expected));
+	failures++;
+}
+
+function element() {
+	return {
+		children: [],
+		textContent: '',
+		appendChild(child) {
+			this.children.push(child);
+		},
+	};
+}
+
+const input = element();
+const out = element();
+const transcript = element();
+let submit = null;
+const form = {
+	addEventListener: (name, handler) => { submit = handler; },
+	querySelector: (selector) => {
+		if (selector === 'input') {
+			return input;
+		}
+		return selector.indexOf('transcript') !== -1 ? transcript : out;
+	},
+	getAttribute: (name) => ({ 'data-worker': 'https://skyphusion-ai.example.workers.dev', 'data-keep': '10', 'data-model': 'x' })[name] || null,
+};
+
+const sent = [];
+const statuses = [];
+let reply = '';
+let refuse = false;
+const limiter = { limit: async () => ({ success: !refuse }) };
+const env = {
+	ALLOWED_ORIGIN: 'https://shop.example',
+	MODEL: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+	RL_CLIENT: limiter,
+	RL_GLOBAL: limiter,
+	AI: {
+		run: async (model, data) => {
+			if (data.stream) {
+				return new Response('data: ' + JSON.stringify({ response: reply }) + '\n\n').body;
+			}
+			return { response: 'Summary.' };
+		},
+	},
+};
+
+const sandbox = {
+	document: {
+		querySelectorAll: () => [form],
+		createElement: element,
+		createTextNode: element,
+	},
+	TextDecoder: TextDecoder,
+	fetch: async (url, init) => {
+		sent.push(JSON.parse(init.body));
+		const response = await worker.fetch(new Request(url, {
+			method: 'POST',
+			headers: {
+				...init.headers,
+				Origin: 'https://shop.example',
+				'CF-Connecting-IP': '203.0.113.7',
+				'Content-Length': String(new TextEncoder().encode(init.body).length),
+			},
+			body: init.body,
+		}), env);
+		statuses.push(response.status);
+		return response;
+	},
+};
+vm.runInNewContext(readFileSync(new URL('../assets/js/assistant-edge.js', import.meta.url), 'utf8'), sandbox);
+
+async function ask(question) {
+	const before = transcript.children.length;
+	input.value = question;
+	submit({ preventDefault() {} });
+	// The question line, then the answer or the refusal.
+	for (let wait = 0; wait < 500 && transcript.children.length < before + 2; wait++) {
+		await new Promise((resolve) => setTimeout(resolve, 2));
+	}
+}
+
+reply = 'a'.repeat(1501);
+await ask('q'.repeat(500));
+reply = 'short';
+for (let turn = 2; turn <= 22; turn++) {
+	await ask('question ' + turn);
+}
+
+check('the request names no model', Object.keys(sent[0]).sort(), ['keep', 'question', 'turns']);
+check('a 1501 character answer is sent as 1500', sent[1].turns[0].answer.length, 1500);
+check('the page shows the whole answer', transcript.children[1].textContent.length, 1501);
+check('20 turns are all sent', [sent[20].turns.length, sent[20].turns[0].question.length], [20, 500]);
+check('turn 21 drops turn 1', [sent[21].turns.length, sent[21].turns[0].question, sent[21].turns[19].question], [20, 'question 2', 'question 21']);
+check('the Worker accepts the whole long chat', [...new Set(statuses)], [200]);
+
+refuse = true;
+await ask('one more');
+check('a refusal is shown', transcript.children[transcript.children.length - 1].textContent, 'Too many questions. Wait one minute.');
+refuse = false;
+await ask('again');
+check('a refusal is not kept as a turn', sent[sent.length - 1].turns[19].question, 'question 22');
+
+process.exit(failures > 0 ? 1 : 0);

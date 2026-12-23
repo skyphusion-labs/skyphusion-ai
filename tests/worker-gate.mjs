@@ -1,0 +1,232 @@
+// Runs the Worker's fetch() gate against stand-in bindings. Issue #286, threat
+// model MUSTs N1 to N9 and SM-13, SM-22. The fakes prove the decision path
+// only. They do not prove what Cloudflare does with the bindings.
+//
+// Run: node tests/worker-gate.mjs   (the PHP suite runs it)
+// Prints "ok <label>" or "FAIL <label>"; exits 1 on any FAIL.
+import { readFileSync } from 'node:fs';
+import worker from '../worker/index.js';
+
+let failures = 0;
+function check(label, actual, expected) {
+	if (JSON.stringify(actual) === JSON.stringify(expected)) {
+		console.log('ok worker gate: ' + label);
+		return;
+	}
+	console.log('FAIL worker gate: ' + label + '\n  actual: ' + JSON.stringify(actual) + '\n  expected: ' + JSON.stringify(expected));
+	failures++;
+}
+
+const SITE = 'https://shop.example';
+const SECRET = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+function fakeEnv(overrides = {}, options = {}) {
+	const log = [];
+	const limiter = (name, success) => ({
+		limit: async ({ key }) => {
+			log.push({ kind: 'limit', name: name, key: key });
+			return { success: success };
+		},
+	});
+	const env = {
+		ALLOWED_ORIGIN: SITE,
+		MODEL: MODEL,
+		SITE_URL: SITE,
+		BACKFILL_SECRET: SECRET,
+		GATEWAY_ID: 'store',
+		RL_CLIENT: limiter('client', options.client !== false),
+		RL_GLOBAL: limiter('global', options.global !== false),
+		AI: {
+			run: async (model, input, extra) => {
+				log.push({ kind: 'ai', model: model, input: input, extra: extra });
+				if (input.text) {
+					return { data: [[1, 2]] };
+				}
+				if (input.stream) {
+					return new Response('data: {"response":"Yes."}\n\ndata: [DONE]\n\n').body;
+				}
+				if (options.summaryThrows) {
+					throw new Error('summary failed');
+				}
+				return { response: options.summary || 'Short summary.' };
+			},
+		},
+		VECTORIZE: {
+			query: async () => {
+				log.push({ kind: 'vectorize' });
+				return { matches: [{ metadata: { post_id: 1, title: 'Linen shirt', url: SITE + '/linen' } }] };
+			},
+		},
+		...overrides,
+	};
+	return { env, log };
+}
+
+// The test sends Content-Length itself. A browser and WordPress send it for a
+// string body.
+function request(body, options = {}) {
+	const text = typeof body === 'string' ? body : JSON.stringify(body);
+	const headers = {
+		Origin: SITE,
+		'CF-Connecting-IP': '203.0.113.7',
+		'Content-Length': String(new TextEncoder().encode(text).length),
+		...options.headers,
+	};
+	for (const name of Object.keys(headers)) {
+		if (headers[name] === null) {
+			delete headers[name];
+		}
+	}
+	const method = options.method || 'POST';
+	return new Request('https://skyphusion-ai.example.workers.dev/', {
+		method: method,
+		headers: headers,
+		body: method === 'POST' ? text : undefined,
+	});
+}
+
+async function send(body, options = {}, env = {}, fake = {}) {
+	const made = fakeEnv(env, fake);
+	const response = await worker.fetch(request(body, options), made.env);
+	const text = await response.text();
+	const ai = made.log.filter((row) => row.kind === 'ai');
+	return {
+		status: response.status,
+		text: text,
+		log: made.log,
+		ai: ai,
+		spent: ai.length + made.log.filter((row) => row.kind === 'vectorize').length,
+		keys: made.log.filter((row) => row.kind === 'limit').map((row) => row.key),
+	};
+}
+
+async function refused(label, result, status, text) {
+	check(label, [result.status, result.text, result.spent], [status, text, 0]);
+}
+
+const ask = { question: 'Is the shirt linen?' };
+const good = await send(ask);
+check('an honest question is answered', [good.status, good.text.indexOf('Yes.') !== -1, good.ai.length], [200, true, 2]);
+
+// SM-13 and N2: each rule, at its limit and one past it.
+const row = (q, a) => ({ question: q, answer: a });
+const rows = (count) => Array.from({ length: count }, () => row('q', 'a'));
+const EMPTY = 'The question is empty or too long.';
+const TURNS = 'The earlier turns are not valid.';
+const KEEP = 'The turn window is not valid.';
+
+check('a 500 character question is accepted', (await send({ question: 'q'.repeat(500) })).status, 200);
+check('the question limit counts after trim', (await send({ question: ' ' + 'q'.repeat(500) + ' ' })).status, 200);
+await refused('a 501 character question is refused', await send({ question: 'q'.repeat(501) }), 400, EMPTY);
+await refused('a blank question is refused', await send({ question: '   ' }), 400, EMPTY);
+await refused('a question that is not a string is refused', await send({ question: ['q'] }), 400, EMPTY);
+check('20 turns are accepted', (await send({ ...ask, turns: rows(20) })).status, 200);
+await refused('21 turns are refused', await send({ ...ask, turns: rows(21) }), 400, TURNS);
+await refused('turns that are not a list are refused', await send({ ...ask, turns: 'q' }), 400, TURNS);
+await refused('a row that is not an object is refused', await send({ ...ask, turns: ['q'] }), 400, TURNS);
+check('a 500 character turn question is accepted', (await send({ ...ask, turns: [row('q'.repeat(500), 'a')] })).status, 200);
+await refused('a 501 character turn question is refused', await send({ ...ask, turns: [row('q'.repeat(501), 'a')] }), 400, TURNS);
+check('a 1500 character turn answer is accepted', (await send({ ...ask, turns: [row('q', 'a'.repeat(1500))] })).status, 200);
+await refused('a 1501 character turn answer is refused', await send({ ...ask, turns: [row('q', 'a'.repeat(1501))] }), 400, TURNS);
+await refused('a turn answer that is not a string is refused', await send({ ...ask, turns: [{ question: 'q', answer: 1 }] }), 400, TURNS);
+check('keep 0 is accepted', (await send({ ...ask, keep: 0 })).status, 200);
+check('keep 10 is accepted', (await send({ ...ask, keep: 10 })).status, 200);
+await refused('keep 11 is refused', await send({ ...ask, keep: 11 }), 400, KEEP);
+await refused('keep -1 is refused', await send({ ...ask, keep: -1 }), 400, KEEP);
+await refused('keep as a string is refused', await send({ ...ask, keep: '10' }), 400, KEEP);
+await refused('an unknown action is refused', await send({ ...ask, action: 'run' }), 400, 'The action is not known.');
+check('an unknown extra field is ignored', (await send({ ...ask, extra: 1 })).status, 200);
+const marked = await send({ question: 'ZZMARK'.repeat(200) });
+check('a refusal holds no byte of the request', marked.text.indexOf('ZZMARK'), -1);
+await refused('a GET is refused', await send(ask, { method: 'GET' }), 405, 'Send a POST request.');
+
+// N3: body size.
+function sized(bytes) {
+	const empty = JSON.stringify({ question: 'q', pad: '' }).length;
+	return JSON.stringify({ question: 'q', pad: 'x'.repeat(bytes - empty) });
+}
+const LARGE = 'The request is too large.';
+const LENGTH = 'The request has no valid length.';
+const OBJECT = 'The request body is not a JSON object.';
+check('the fixture is exact', new TextEncoder().encode(sized(131072)).length, 131072);
+check('a 131072 byte body is accepted', (await send(sized(131072))).status, 200);
+await refused('a 131073 byte body is refused', await send(sized(131073)), 413, LARGE);
+await refused('a large body with a small declared length is refused', await send(sized(131073), { headers: { 'Content-Length': '10' } }), 413, LARGE);
+await refused('a large declared length is refused', await send(ask, { headers: { 'Content-Length': '131073' } }), 413, LARGE);
+await refused('a missing length is refused', await send(ask, { headers: { 'Content-Length': null } }), 411, LENGTH);
+for (const bad of ['1.5', '-1', 'ten', '']) {
+	await refused('the length "' + bad + '" is refused', await send(ask, { headers: { 'Content-Length': bad } }), 411, LENGTH);
+}
+for (const bad of ['[]', '"q"', 'null', '7', 'not json', '']) {
+	await refused('the body "' + bad + '" is refused', await send(bad), 400, OBJECT);
+}
+
+// N1: the caller does not choose the model.
+const chosen = await send({ ...ask, model: '@cf/openai/gpt-oss-120b' });
+check('a model in the request is ignored', chosen.ai.map((call) => call.model), ['@cf/baai/bge-large-en-v1.5', MODEL]);
+check('the request model does not reach the gateway tag', JSON.stringify(chosen.ai.map((call) => call.extra)).indexOf('gpt-oss'), -1);
+await refused('an empty MODEL is refused', await send(ask, {}, { MODEL: '' }), 503, 'The assistant has no model.');
+
+// N4 and SM-22: output ceilings and the largest request.
+const long = await send({ ...ask, turns: rows(20), keep: 10 }, {}, {}, { summary: 's'.repeat(400) + 'PAST' });
+check('the largest request makes one embedding call and two text calls', long.ai.map((call) => (call.input.text ? 'embed' : 'text')), ['embed', 'text', 'text']);
+check('the summary and the answer have output ceilings', long.ai.filter((call) => call.input.messages).map((call) => call.input.max_tokens), [120, 600]);
+const prompt = long.ai[2].input.messages[0].content;
+check('the summary is cut to 400 characters', [prompt.indexOf('s'.repeat(400)) !== -1, prompt.indexOf('PAST')], [true, -1]);
+const failed = await send({ ...ask, turns: rows(20), keep: 10 }, {}, {}, { summaryThrows: true });
+check('a failed summary call still answers', [failed.status, failed.text.indexOf('Yes.') !== -1, failed.ai[2].input.messages[0].content.indexOf('Earlier talk:')], [200, true, -1]);
+
+// N5: rate limits.
+const RATE = 'Too many questions. Wait one minute.';
+const overClient = await send(ask, {}, {}, { client: false });
+await refused('a client over its limit gets 429', overClient, 429, RATE);
+check('a client over its limit does not use the global limit', overClient.keys, ['skyphusion-ai:client:203.0.113.7']);
+await refused('the global limit gives 429', await send(ask, {}, {}, { global: false }), 429, RATE);
+check('both limits are checked before any model call', good.log.slice(0, 3).map((entry) => entry.kind), ['limit', 'limit', 'ai']);
+check('the two keys are a client key and a constant', good.keys, ['skyphusion-ai:client:203.0.113.7', 'skyphusion-ai:global']);
+
+async function keyFor(address) {
+	const result = await send(ask, { headers: { 'CF-Connecting-IP': address } });
+	return result.keys[0];
+}
+const block = await keyFor('2001:db8:1:2::1');
+check('an IPv6 key is the first 64 bits', block, 'skyphusion-ai:client:2001:db8:1:2/64');
+check('one /64 gives one key', [await keyFor('2001:db8:1:2:ffff:ffff:ffff:ffff'), await keyFor('2001:0DB8:0001:0002:0:0:0:9')], [block, block]);
+check('another /64 gives another key', await keyFor('2001:db8:1:3::1'), 'skyphusion-ai:client:2001:db8:1:3/64');
+check('an IPv4-mapped address keys on the IPv4 address', await keyFor('::ffff:198.51.100.4'), 'skyphusion-ai:client:198.51.100.4');
+const NOCLIENT = 'The request has no client address.';
+await refused('an absent address header is refused', await send(ask, { headers: { 'CF-Connecting-IP': null, 'X-Forwarded-For': '203.0.113.9' } }), 403, NOCLIENT);
+await refused('a broken IPv6 address is refused', await send(ask, { headers: { 'CF-Connecting-IP': '1::2::3' } }), 403, NOCLIENT);
+
+// N6: no limiter, no answer.
+const NOLIMITER = 'The assistant is not available.';
+await refused('no limiter bindings is 503', await send(ask, {}, { RL_CLIENT: undefined, RL_GLOBAL: undefined }), 503, NOLIMITER);
+await refused('no client limiter is 503', await send(ask, {}, { RL_CLIENT: undefined }), 503, NOLIMITER);
+await refused('no global limiter is 503', await send(ask, {}, { RL_GLOBAL: undefined }), 503, NOLIMITER);
+const throwing = { limit: async () => { throw new Error('limiter down'); } };
+await refused('a limiter that throws is 503', await send(ask, {}, { RL_GLOBAL: throwing }), 503, NOLIMITER);
+
+// N7: retrieve needs the site secret, and no Origin.
+const SITEONLY = 'This call is for the site only.';
+const retrieve = { action: 'retrieve', question: 'linen' };
+await refused('retrieve with no secret is refused', await send(retrieve), 403, SITEONLY);
+await refused('retrieve with a wrong secret is refused', await send(retrieve, { headers: { 'x-skyphusion-worker': 'b'.repeat(32) } }), 403, SITEONLY);
+await refused('retrieve with an empty saved secret is refused', await send(retrieve, { headers: { 'x-skyphusion-worker': SECRET } }, { BACKFILL_SECRET: '' }), 403, SITEONLY);
+const listed = await send(retrieve, { headers: { Origin: null, 'x-skyphusion-worker': SECRET } }, { RL_CLIENT: undefined, RL_GLOBAL: undefined });
+check('retrieve with the secret and no Origin gives the pages', [listed.status, JSON.parse(listed.text).pages], [200, [{ title: 'Linen shirt', url: SITE + '/linen' }]]);
+check('retrieve makes no text call', listed.ai.length, 1);
+
+// N8: the Origin compare.
+const ORIGIN = 'This site is not allowed.';
+await refused('an empty ALLOWED_ORIGIN refuses the chat', await send(ask, {}, { ALLOWED_ORIGIN: '' }), 403, ORIGIN);
+await refused('an empty ALLOWED_ORIGIN refuses a request with no Origin', await send(ask, { headers: { Origin: null } }, { ALLOWED_ORIGIN: '' }), 403, ORIGIN);
+await refused('another Origin is refused', await send(ask, { headers: { Origin: 'https://other.example' } }), 403, ORIGIN);
+
+// N9: nothing is logged, and the address goes to the limiter only.
+const source = readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
+check('the script writes no log line', source.indexOf('console.'), -1);
+check('the gateway user tag is empty', good.ai.map((call) => call.extra.gateway.metadata.user), ['', '']);
+check('the address reaches no AI call', JSON.stringify(good.ai).indexOf('203.0.113.7'), -1);
+
+process.exit(failures > 0 ? 1 : 0);

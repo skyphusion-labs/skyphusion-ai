@@ -86,3 +86,16 @@ expect(
     strpos('pinned to snippet build 9.9.9.', 'build ' . SKYPHUSION_AI_SNIPPET) !== false,
     false
 );
+
+// Issue #286. The Worker reads the visitor address, so the Workers block must
+// say so, and must not let the rate limit pass as a spend cap.
+$es_worker = (string) file_get_contents($es_root . '/worker/index.js');
+$es_block_start = strpos($es_section, '= Cloudflare Workers =');
+$es_block = $es_block_start === false ? '' : substr($es_section, $es_block_start);
+expect('the Worker reads the visitor address', strpos($es_worker, 'CF-Connecting-IP') !== false, true);
+expect('the Workers block names the IP address', strpos($es_block, 'IP address') !== false, true);
+expect('the Workers block names rate limiting', strpos($es_block, 'rate limiting') !== false, true);
+expect('the Workers block says the rate limit is not a spend cap', strpos($es_block, 'The rate limit is not a spend cap') !== false, true);
+$es_doc = (string) file_get_contents($es_root . '/docs/worker.md');
+expect('the Worker doc says the rate limit is not a spend cap', strpos($es_doc, 'The rate limit is not a spend cap.') !== false, true);
+

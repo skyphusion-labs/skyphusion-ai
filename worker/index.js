@@ -4,12 +4,206 @@
  * It does not call Skyphusion.
  * A chat of more than ten turns sends one short summary of the older turns.
  * The summary is one text call. The page still shows every turn.
- * This file does not store the chat and does not read an IP address.
+ * This file does not store the chat.
+ * On each chat request it reads the visitor IP address (CF-Connecting-IP).
+ * For IPv6 it keeps the first 64 bits only. It gives that value to Workers
+ * rate limiting on this account, as a counter key for 60 seconds. It does not
+ * write the address to storage or to a log. It does not send the address to
+ * the site, to the model, to the gateway tag or to Skyphusion.
+ * The rate limit is not a spend cap.
  * A saved gateway id is passed on each model call.
  * A blank gateway id leaves the call on the AI binding.
  * Vectorize stays on the Vectorize binding.
  */
 const EMBED_MODEL = '@cf/baai/bge-large-en-v1.5';
+
+// Ceilings. No request field, saved setting or binding text changes them.
+// One request makes at most one embedding call and two text calls.
+const MAX_BODY_BYTES = 131072;
+const MAX_QUESTION = 500;
+const MAX_TURNS = 20;
+const MAX_TURN_QUESTION = 500;
+const MAX_TURN_ANSWER = 1500;
+const MAX_KEEP = 10;
+const ANSWER_MAX_TOKENS = 600;
+const SUMMARY_MAX_TOKENS = 120;
+const SUMMARY_MAX_CHARS = 400;
+const RATE_KEY = 'skyphusion-ai';
+
+// Every refusal is one of these. None holds a byte from the request.
+const REFUSALS = Object.freeze({
+	method: [405, 'Send a POST request.'],
+	length: [411, 'The request has no valid length.'],
+	size: [413, 'The request is too large.'],
+	body: [400, 'The request body is not a JSON object.'],
+	action: [400, 'The action is not known.'],
+	question: [400, 'The question is empty or too long.'],
+	turns: [400, 'The earlier turns are not valid.'],
+	keep: [400, 'The turn window is not valid.'],
+	secret: [403, 'This call is for the site only.'],
+	origin: [403, 'This site is not allowed.'],
+	client: [403, 'The request has no client address.'],
+	rate: [429, 'Too many questions. Wait one minute.'],
+	model: [503, 'The assistant has no model.'],
+	limiter: [503, 'The assistant is not available.'],
+});
+
+function skyphusionAiRefuse(name, headers) {
+	const refusal = REFUSALS[name];
+	return new Response(refusal[1], { status: refusal[0], headers: headers });
+}
+
+// The declared length is checked first. It is caller text, so the read also
+// stops at the cap.
+async function skyphusionAiBody(request) {
+	const length = request.headers.get('Content-Length') || '';
+	if (!/^[0-9]+$/.test(length)) {
+		return { refusal: 'length' };
+	}
+	if (Number(length) > MAX_BODY_BYTES) {
+		return { refusal: 'size' };
+	}
+	const chunks = [];
+	let total = 0;
+	if (request.body) {
+		const reader = request.body.getReader();
+		while (true) {
+			const chunk = await reader.read();
+			if (chunk.done) {
+				break;
+			}
+			total += chunk.value.byteLength;
+			if (total > MAX_BODY_BYTES) {
+				await reader.cancel();
+				return { refusal: 'size' };
+			}
+			chunks.push(chunk.value);
+		}
+	}
+	const bytes = new Uint8Array(total);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.byteLength;
+	}
+	let payload = null;
+	try {
+		payload = JSON.parse(new TextDecoder().decode(bytes));
+	} catch (error) {
+		payload = null;
+	}
+	if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+		return { refusal: 'body' };
+	}
+	return { payload: payload };
+}
+
+function skyphusionAiText(value, max) {
+	return typeof value === 'string' && value.length <= max;
+}
+
+// Name of the first broken rule, or an empty string. Nothing is cut or repaired.
+function skyphusionAiInvalid(payload) {
+	if (typeof payload.question !== 'string') {
+		return 'question';
+	}
+	const asked = payload.question.trim();
+	if (!asked || asked.length > MAX_QUESTION) {
+		return 'question';
+	}
+	const turns = payload.turns;
+	if (turns !== undefined) {
+		if (!Array.isArray(turns) || turns.length > MAX_TURNS) {
+			return 'turns';
+		}
+		for (const row of turns) {
+			if (!row || typeof row !== 'object' || !skyphusionAiText(row.question, MAX_TURN_QUESTION) || !skyphusionAiText(row.answer, MAX_TURN_ANSWER)) {
+				return 'turns';
+			}
+		}
+	}
+	const keep = payload.keep;
+	if (keep !== undefined && !(Number.isInteger(keep) && keep >= 0 && keep <= MAX_KEEP)) {
+		return 'keep';
+	}
+	return '';
+}
+
+// Constant time over two digests of equal length.
+async function skyphusionAiSecretMatches(env, given) {
+	const secret = String(env.BACKFILL_SECRET || '');
+	const value = String(given || '');
+	if (!secret || !value) {
+		return false;
+	}
+	const encoder = new TextEncoder();
+	const left = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(secret)));
+	const right = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+	let difference = 0;
+	for (let index = 0; index < left.length; index++) {
+		difference |= left[index] ^ right[index];
+	}
+	return difference === 0;
+}
+
+// An IPv4 address is the key as it is. One caller commonly holds a whole IPv6
+// /64, so an IPv6 key is the first four groups. An empty string means no key.
+function skyphusionAiClientKey(address) {
+	const value = String(address || '').trim().toLowerCase();
+	const prefix = RATE_KEY + ':client:';
+	if (!value) {
+		return '';
+	}
+	if (value.indexOf(':') === -1) {
+		return prefix + value;
+	}
+	const mapped = value.match(/^::ffff:((?:[0-9]{1,3}\.){3}[0-9]{1,3})$/);
+	if (mapped) {
+		return prefix + mapped[1];
+	}
+	const halves = value.split('::');
+	if (halves.length > 2) {
+		return '';
+	}
+	const head = halves[0] ? halves[0].split(':') : [];
+	const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+	const last = tail.length ? tail : head;
+	if (last.length && last[last.length - 1].indexOf('.') !== -1) {
+		last.splice(last.length - 1, 1, '0', '0');
+	}
+	const missing = 8 - head.length - tail.length;
+	if (halves.length === 1 ? missing !== 0 : missing < 1) {
+		return '';
+	}
+	const groups = head.concat(new Array(missing).fill('0'), tail);
+	if (!groups.every(function (group) { return /^[0-9a-f]{1,4}$/.test(group); })) {
+		return '';
+	}
+	return prefix + groups.slice(0, 4).map(function (group) { return parseInt(group, 16).toString(16); }).join(':') + '/64';
+}
+
+// No limiter, no answer. The client limit is first, so one caller who is over
+// it does not use up the limit for all callers.
+async function skyphusionAiLimit(env, clientKey) {
+	const client = env.RL_CLIENT;
+	const all = env.RL_GLOBAL;
+	if (!client || typeof client.limit !== 'function' || !all || typeof all.limit !== 'function') {
+		return 'limiter';
+	}
+	try {
+		const one = await client.limit({ key: clientKey });
+		if (!one || one.success !== true) {
+			return 'rate';
+		}
+		const every = await all.limit({ key: RATE_KEY + ':global' });
+		if (!every || every.success !== true) {
+			return 'rate';
+		}
+	} catch (error) {
+		return 'limiter';
+	}
+	return '';
+}
 
 function skyphusionAiTextModel(env, model) {
 	const id = String(env.GATEWAY_ID || '').trim();
@@ -65,28 +259,50 @@ export default {
 			return new Response(null, { status: 204, headers: headers });
 		}
 		if (request.method !== 'POST') {
-			return new Response('Send a POST request.', { status: 405, headers: headers });
+			return skyphusionAiRefuse('method', headers);
 		}
-		const origin = request.headers.get('Origin') || '';
-		if (env.ALLOWED_ORIGIN && origin !== env.ALLOWED_ORIGIN) {
-			return new Response('This site is not allowed.', { status: 403, headers: headers });
+		const read = await skyphusionAiBody(request);
+		if (read.refusal) {
+			return skyphusionAiRefuse(read.refusal, headers);
 		}
-		let payload = {};
-		try {
-			payload = await request.json();
-		} catch (error) {
-			payload = {};
+		const payload = read.payload;
+		if (payload.action !== undefined && payload.action !== 'retrieve') {
+			return skyphusionAiRefuse('action', headers);
 		}
-		const question = String(payload.question || '').trim();
-		if (!question) {
-			return new Response('The question is empty.', { status: 400, headers: headers });
+		const retrieve = payload.action === 'retrieve';
+		if (retrieve) {
+			// The site calls this from PHP, with no Origin header. The secret is the proof.
+			if (!(await skyphusionAiSecretMatches(env, request.headers.get('x-skyphusion-worker')))) {
+				return skyphusionAiRefuse('secret', headers);
+			}
+		} else if (!env.ALLOWED_ORIGIN || (request.headers.get('Origin') || '') !== env.ALLOWED_ORIGIN) {
+			// This stops other web pages in a browser. It does not stop a caller
+			// outside a browser, which can send any Origin header.
+			return skyphusionAiRefuse('origin', headers);
+		}
+		const invalid = skyphusionAiInvalid(payload);
+		if (invalid) {
+			return skyphusionAiRefuse(invalid, headers);
+		}
+		const question = payload.question.trim();
+		if (retrieve) {
+			headers.set('content-type', 'application/json; charset=utf-8');
+			return new Response(JSON.stringify({ pages: await skyphusionAiPages(env, question) }), { headers: headers });
+		}
+		// The caller does not choose the model. A model field is ignored.
+		const model = String(env.MODEL || '').trim();
+		if (!model) {
+			return skyphusionAiRefuse('model', headers);
+		}
+		const clientKey = skyphusionAiClientKey(request.headers.get('CF-Connecting-IP'));
+		if (!clientKey) {
+			return skyphusionAiRefuse('client', headers);
+		}
+		const limited = await skyphusionAiLimit(env, clientKey);
+		if (limited) {
+			return skyphusionAiRefuse(limited, headers);
 		}
 		const pages = await skyphusionAiPages(env, question);
-		if (payload.action === 'retrieve') {
-			headers.set('content-type', 'application/json; charset=utf-8');
-			return new Response(JSON.stringify({ pages: pages }), { headers: headers });
-		}
-		const model = String(payload.model || env.MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
 		const earlier = await skyphusionAiEarlier(env, model, payload.turns, payload.keep);
 		let prompt = skyphusionAiPrompt(question, pages);
 		if (earlier) {
@@ -96,6 +312,7 @@ export default {
 		const aiStream = await skyphusionAiRun(env, runModel, {
 			messages: [{ role: 'user', content: prompt }],
 			stream: true,
+			max_tokens: ANSWER_MAX_TOKENS,
 		}, 'text', 'assistant', model);
 		headers.set('content-type', 'text/event-stream; charset=utf-8');
 		headers.set('cache-control', 'no-cache');
@@ -244,21 +461,6 @@ function skyphusionAiCite(meta) {
 	return page;
 }
 
-function skyphusionAiKeep(value) {
-	let keep = Number(value);
-	if (!Number.isFinite(keep)) {
-		keep = 10;
-	}
-	keep = Math.floor(keep);
-	if (keep < 0) {
-		keep = 0;
-	}
-	if (keep > 10) {
-		keep = 10;
-	}
-	return keep;
-}
-
 function skyphusionAiPairs(turns) {
 	const pairs = [];
 	const rows = Array.isArray(turns) ? turns : [];
@@ -290,7 +492,7 @@ function skyphusionAiReplyText(result) {
 }
 
 async function skyphusionAiEarlier(env, model, turns, keepValue) {
-	const keep = skyphusionAiKeep(keepValue);
+	const keep = keepValue === undefined ? MAX_KEEP : keepValue;
 	if (keep < 1) {
 		return '';
 	}
@@ -302,13 +504,19 @@ async function skyphusionAiEarlier(env, model, turns, keepValue) {
 	const latest = pairs.slice(-keep);
 	let block = '';
 	if (env.AI && older.length) {
-		const summary = await skyphusionAiRun(env, skyphusionAiTextModel(env, model), {
-			messages: [{
-				role: 'user',
-				content: 'Summarize these earlier turns in one short block.\n' + older.join('\n'),
-			}],
-		}, 'text', 'assistant', model);
-		block = skyphusionAiReplyText(summary);
+		// A failed summary call leaves the block out. The answer continues.
+		try {
+			const summary = await skyphusionAiRun(env, skyphusionAiTextModel(env, model), {
+				messages: [{
+					role: 'user',
+					content: 'Summarize these earlier turns in one short block.\n' + older.join('\n'),
+				}],
+				max_tokens: SUMMARY_MAX_TOKENS,
+			}, 'text', 'assistant', model);
+			block = skyphusionAiReplyText(summary).slice(0, SUMMARY_MAX_CHARS);
+		} catch (error) {
+			block = '';
+		}
 	}
 	const tail = latest.join('\n');
 	if (!block) {

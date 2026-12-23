@@ -25,7 +25,7 @@ The Worker summarizes the older turns in one short block.
 That summary is one text call.
 The page still shows every turn.
 The Worker does not store the chat.
-The Worker does not store an IP address.
+The Worker reads the visitor IP address. See Visitor IP address.
 Member search asks for the page list only.
 It does not ask for a generated answer.
 A logged-out visitor does not call the Worker.
@@ -61,8 +61,71 @@ A cache value of 0 skips the cache.
 A missing choice adds no cache field.
 Text calls store the request body only when Log prompts is on.
 Embedding calls do not store the request body.
-A later gateway change does not update a live Worker.
+A later gateway or model change does not update a live Worker.
 The settings screen says when that Worker is behind.
 Deploy the Worker again to send the new values.
 A blank gateway id clears the gateway option on that deploy.
 The docs for the binding are at https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/
+
+## Limits
+
+The Worker refuses a request that is past a limit.
+It does not cut or repair the request.
+The question holds at most 500 characters.
+A chat request holds at most 20 earlier turns.
+An earlier question holds at most 500 characters.
+An earlier answer holds at most 1500 characters.
+The request body holds at most 131072 bytes.
+The browser sends the last 20 turns and cuts each one to these limits.
+The page still shows every turn in full.
+The answer holds at most 600 tokens.
+The summary holds at most 120 tokens and 400 characters.
+The caller cannot choose the model.
+The Worker uses the model that the last deploy saved.
+
+## Rate limit
+
+Each client can ask 10 questions in 60 seconds.
+All clients together can ask 30 questions in 60 seconds.
+A client is one IPv4 address, or the first 64 bits of an IPv6 address.
+The Worker answers with status 429 past a limit.
+If the limiter is not available, the Worker does not answer.
+Cloudflare counts per location, and the counts are approximate.
+The Worker is outside the daily neuron budget of the plugin.
+The rate limit is not a spend cap.
+It lowers the number of requests only.
+If you need a spend ceiling, use AI Gateway with its own limits on the Worker.
+The deploy sends the saved gateway id, so save one before you deploy.
+Then add a [policy](https://developers.cloudflare.com/ai-gateway/features/policies/) on that gateway.
+The public search box has its own settings.
+See [Search results](../README.md#search-results).
+
+## Member search and the site secret
+
+The Worker gives the page list only to a request that holds the site secret.
+Your site sends that secret.
+The chat accepts only requests that name your site as their origin.
+This stops other web pages in a browser.
+It does not stop a caller outside a browser, which can send any origin.
+
+## Visitor IP address
+
+The Worker reads the visitor IP address on each chat request.
+It gives the address to Workers rate limiting on your own Cloudflare account.
+For IPv6, it gives the first 64 bits only.
+The address is the key of a counter. The counter covers 60 seconds.
+The Worker does not write the address to storage or to a log.
+It does not send the address to your site, to the model, to the gateway tag, or to Skyphusion.
+The purpose is to limit the number of requests.
+You can turn on Cloudflare Worker logs on your account.
+That is your choice. The plugin does not control those logs.
+
+## Upgrade and removal
+
+A plugin update does not change a deployed Worker.
+The old script stays in use until you deploy again.
+The settings screen says when the live Worker is behind.
+To remove the Worker, open the Cloudflare dashboard.
+Open Workers and Pages, select `skyphusion-ai`, then delete it in its settings.
+The hourly trigger goes with the Worker.
+
