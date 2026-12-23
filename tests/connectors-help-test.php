@@ -91,3 +91,15 @@ expect(
 		|| strpos( $settings_php, '$connectors_available ? admin_url( "options-connectors.php" )' ) !== false,
 	true
 );
+
+// Issue #282: the settings note under Search results links a README section that exists.
+expect(
+    'the Search results note links the README section',
+    strpos((string) file_get_contents(dirname(__DIR__) . '/includes/settings.php'), "skyphusion-ai#search-results'") !== false,
+    true
+);
+expect(
+    'and the README has that section',
+    1 === substr_count((string) file_get_contents(dirname(__DIR__) . '/README.md'), "\n### Search results\n"),
+    true
+);

@@ -556,6 +556,8 @@ function skyphusion_ai_field_lead_search() {
 	$settings = skyphusion_ai_settings();
 	echo '<label><input type="checkbox" name="skyphusion_ai_settings[lead_search]" value="1" ' . checked( $settings['lead_search'], true, false ) . ' /> ' . esc_html__( 'Show an AI Search answer above WordPress and WooCommerce search results', 'skyphusion-ai' ) . '</label>';
 	echo '<p class="description">' . esc_html__( 'Off until you turn it on. A failed request stays off the page. The cart and checkout stay quiet when that option is on.', 'skyphusion-ai' ) . '</p>';
+	echo '<p class="description">' . esc_html__( 'This needs chat on the AI Search public endpoint. Anyone who has the address can use that chat on your account.', 'skyphusion-ai' ) . ' ';
+	echo '<a href="' . esc_url( 'https://github.com/skyphusion-labs/skyphusion-ai#search-results' ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Read the risk and the limits to set', 'skyphusion-ai' ) . '</a></p>';
 }
 
 function skyphusion_ai_add_menu() {
