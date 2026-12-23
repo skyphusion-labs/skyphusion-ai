@@ -101,6 +101,10 @@ if (!class_exists('WP_Error')) {
             $this->code = $code;
             $this->message = $message;
         }
+        public function get_error_code()
+        {
+            return $this->code;
+        }
         public function get_error_message()
         {
             return (string) $this->message;
@@ -144,6 +148,10 @@ if (!function_exists('update_option')) {
     {
         if (!isset($GLOBALS['cfais_options']) || !is_array($GLOBALS['cfais_options'])) {
             $GLOBALS['cfais_options'] = array();
+        }
+        // A test names one option to stand in for a failed write.
+        if (isset($GLOBALS['cfais_option_write_fails']) && $GLOBALS['cfais_option_write_fails'] === $name) {
+            return false;
         }
         $GLOBALS['cfais_options'][$name] = $value;
         return true;
@@ -189,6 +197,9 @@ if (!function_exists('wp_remote_retrieve_response_code')) {
 if (!function_exists('wp_remote_retrieve_body')) {
     function wp_remote_retrieve_body($response)
     {
+        if (!empty($GLOBALS['cfais_body_from_request'])) {
+            return (string) call_user_func($GLOBALS['cfais_body_from_request'], (string) $GLOBALS['cfais_last_request']['args']['body']);
+        }
         if (isset($GLOBALS['cfais_bodies']) && is_array($GLOBALS['cfais_bodies']) && array() !== $GLOBALS['cfais_bodies']) {
             return (string) array_shift($GLOBALS['cfais_bodies']);
         }

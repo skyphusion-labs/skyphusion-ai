@@ -66,6 +66,26 @@ $GLOBALS['cfais_settings']['account_id'] = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 $GLOBALS['cfais_settings']['gateway_id'] = '';
 $GLOBALS['cfais_status'] = 200;
 $GLOBALS['cfais_calls'] = 0;
+// The stand-in for the WordPress core lock.
+if (!class_exists('WP_Upgrader')) {
+    class WP_Upgrader
+    {
+        public static function create_lock($name, $timeout = null)
+        {
+            if (!empty($GLOBALS['cfais_locks'][$name])) {
+                return false;
+            }
+            $GLOBALS['cfais_locks'][$name] = $timeout;
+            return true;
+        }
+        public static function release_lock($name)
+        {
+            unset($GLOBALS['cfais_locks'][$name]);
+            return true;
+        }
+    }
+}
+$GLOBALS['cfais_locks'] = array();
 $GLOBALS['cfais_bodies'] = array('{"success":false,"errors":[{"message":"Authentication error"}]}');
 $worker_failed = skyphusion_ai_worker_deploy();
 expect('a failed deploy is an error', is_wp_error($worker_failed), true);
@@ -418,6 +438,62 @@ expect('a failed schedule call is an error', is_wp_error($worker_late), true);
 expect('the new secret is stored anyway', skyphusion_ai_worker_secret() !== $worker_second && '' !== skyphusion_ai_worker_secret(), true);
 expect('the old secret no longer matches', skyphusion_ai_worker_secret_matches($worker_second), false);
 expect('the address stays after the failed call', skyphusion_ai_worker_url(), 'https://skyphusion-ai.example-sub.workers.dev');
+
+// Issue #305. A second deploy while one is running makes no call.
+$worker_kept = get_option('skyphusion_ai_worker', array());
+$GLOBALS['cfais_locks'] = array('skyphusion_ai_worker_deploy' => 600);
+$GLOBALS['cfais_calls'] = 0;
+$worker_busy = skyphusion_ai_worker_deploy();
+expect('a deploy during a deploy is an error', is_wp_error($worker_busy) && strpos($worker_busy->message, 'already running') !== false, true);
+expect('a deploy during a deploy makes no call', $GLOBALS['cfais_calls'], 0);
+expect('a refused deploy leaves the other lock in place', isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']), true);
+$GLOBALS['cfais_locks'] = array();
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+$worker_again = skyphusion_ai_worker_deploy();
+expect('a finished deploy releases the lock', array(is_wp_error($worker_again), $GLOBALS['cfais_locks']), array(false, array()));
+$GLOBALS['cfais_bodies'] = array($worker_refused);
+skyphusion_ai_worker_deploy();
+expect('a failed deploy releases the lock', $GLOBALS['cfais_locks'], array());
+// A secret that does not save is a failed deploy, and no later call is made.
+$worker_before = get_option('skyphusion_ai_worker', array());
+$GLOBALS['cfais_option_write_fails'] = 'skyphusion_ai_worker';
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+$GLOBALS['cfais_calls'] = 0;
+$worker_unsaved = skyphusion_ai_worker_deploy();
+unset($GLOBALS['cfais_option_write_fails']);
+expect('a failed save is a failed deploy', is_wp_error($worker_unsaved) && strpos($worker_unsaved->message, 'could not save') !== false, true);
+expect('a failed save stops after the upload', $GLOBALS['cfais_calls'], 1);
+expect('a failed save releases the lock', $GLOBALS['cfais_locks'], array());
+// The same deploy twice saves the same record except the secret.
+expect('a repeat deploy is not read as a failed save', skyphusion_ai_worker_save(get_option('skyphusion_ai_worker', array())), true);
+// A lost reply says what may have happened. A refusal keeps its own text.
+foreach (array('a transport error' => array(true, 200), 'a server error' => array(false, 502)) as $worker_case => $worker_how) {
+    $GLOBALS['cfais_transport_error'] = $worker_how[0];
+    $GLOBALS['cfais_status'] = $worker_how[1];
+    $GLOBALS['cfais_bodies'] = array($worker_refused);
+    $worker_lost = skyphusion_ai_worker_deploy();
+    expect($worker_case . ' on the upload says the reply was lost', is_wp_error($worker_lost) && strpos($worker_lost->message, 'reply from Cloudflare was lost') !== false, true);
+    $GLOBALS['cfais_transport_error'] = false;
+    $GLOBALS['cfais_status'] = 200;
+}
+$GLOBALS['cfais_bodies'] = array($worker_refused);
+expect('a refusal keeps the Cloudflare text', skyphusion_ai_worker_deploy()->message, 'Refused');
+// A success reply that cannot be read is a lost reply too.
+$GLOBALS['cfais_bodies'] = array('<html>Gateway</html>');
+$worker_lost = skyphusion_ai_worker_deploy();
+expect('an unreadable 2xx reply says the reply was lost', is_wp_error($worker_lost) && strpos($worker_lost->message, 'reply from Cloudflare was lost') !== false, true);
+// A Cloudflare error text that repeats the new secret is stripped.
+$worker_echoed = '';
+$GLOBALS['cfais_body_from_request'] = static function ($sent) use (&$worker_echoed) {
+    preg_match('/"name":"BACKFILL_SECRET","text":"([0-9a-f]{32})"/', $sent, $found);
+    $worker_echoed = isset($found[1]) ? $found[1] : '';
+    return json_encode(array('success' => false, 'errors' => array(array('message' => 'Bad binding ' . $worker_echoed))));
+};
+$worker_told = skyphusion_ai_worker_deploy();
+unset($GLOBALS['cfais_body_from_request']);
+expect('the echo test saw the new secret', strlen($worker_echoed), 32);
+expect('the new secret is stripped from the error text', $worker_told->message, 'Bad binding ');
+update_option('skyphusion_ai_worker', $worker_kept, false);
 
 $worker_uninstall = (string) file_get_contents(dirname(__DIR__) . '/uninstall.php');
 expect('uninstall removes the worker option', strpos($worker_uninstall, 'skyphusion_ai_worker') !== false, true);

@@ -465,7 +465,7 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type )
 		)
 	);
 	if ( is_wp_error( $response ) ) {
-		return new WP_Error( 'skyphusion_ai_worker', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
+		return new WP_Error( 'skyphusion_ai_worker_lost', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
 	}
 	$raw     = (string) wp_remote_retrieve_body( $response );
 	$decoded = json_decode( $raw, true );
@@ -476,7 +476,11 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type )
 			$message = (string) $decoded['errors'][0]['message'];
 		}
 		$message = str_replace( $token, '', $message );
-		return new WP_Error( 'skyphusion_ai_worker', $message );
+		// A server error, or a success reply that cannot be read, does not say
+		// whether the change was made.
+		$unread = 200 <= $status && $status < 300 && ! is_array( $decoded );
+		$code   = 500 <= $status || $unread ? 'skyphusion_ai_worker_lost' : 'skyphusion_ai_worker';
+		return new WP_Error( $code, $message );
 	}
 	return $decoded;
 }
@@ -487,6 +491,41 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type )
  * @return array{url: string}|WP_Error
  */
 function skyphusion_ai_worker_deploy() {
+	// Each deploy makes its own secret. Two at once can leave the site and the
+	// Worker with different ones, so only one runs.
+	if ( ! skyphusion_ai_worker_lock() ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'A Worker deploy is already running, or the lock could not be taken. Wait ten minutes at most, then deploy again.', 'skyphusion-ai' ) );
+	}
+	try {
+		return skyphusion_ai_worker_deploy_locked();
+	} finally {
+		WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
+	}
+}
+
+/**
+ * Take the deploy lock. WordPress takes it with one atomic insert, and a lock
+ * older than ten minutes is from a request that died.
+ *
+ * @return bool
+ */
+function skyphusion_ai_worker_lock() {
+	if ( ! class_exists( 'WP_Upgrader' ) ) {
+		$file = ( defined( 'ABSPATH' ) ? ABSPATH : '' ) . 'wp-admin/includes/class-wp-upgrader.php';
+		if ( ! is_readable( $file ) ) {
+			return false;
+		}
+		require_once $file;
+	}
+	return (bool) WP_Upgrader::create_lock( 'skyphusion_ai_worker_deploy', 600 );
+}
+
+/**
+ * The deploy. Call skyphusion_ai_worker_deploy(), which holds the lock.
+ *
+ * @return array<string, mixed>|WP_Error
+ */
+function skyphusion_ai_worker_deploy_locked() {
 	$credentials = array(
 		'account_id' => '',
 		'token'      => '',
@@ -532,10 +571,16 @@ function skyphusion_ai_worker_deploy() {
 		'multipart/form-data; boundary=skyphusionaiworker'
 	);
 	if ( is_wp_error( $uploaded ) ) {
-		return $uploaded;
+		if ( 'skyphusion_ai_worker_lost' === $uploaded->get_error_code() ) {
+			return new WP_Error( 'skyphusion_ai_worker', __( 'The reply from Cloudflare was lost. The Worker may hold a new secret while this site keeps the old one. Deploy the Worker again.', 'skyphusion-ai' ) );
+		}
+		// The upload holds the new secret, so an error text could repeat it.
+		return new WP_Error( $uploaded->get_error_code(), str_replace( $secret, '', $uploaded->get_error_message() ) );
 	}
 	// The live Worker holds the new secret now. Save it before a later call can fail.
-	skyphusion_ai_worker_save_secret( $secret );
+	if ( ! skyphusion_ai_worker_save( array_merge( skyphusion_ai_worker_saved(), array( 'secret' => $secret ) ) ) ) {
+		return skyphusion_ai_worker_save_error();
+	}
 	$sub = skyphusion_ai_worker_api( 'GET', $base . '/workers/subdomain', $token, '', 'application/json' );
 	if ( is_wp_error( $sub ) ) {
 		return $sub;
@@ -577,21 +622,20 @@ function skyphusion_ai_worker_deploy() {
 	if ( '' === $url ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'Cloudflare did not return a workers.dev name.', 'skyphusion-ai' ) );
 	}
-	if ( function_exists( 'update_option' ) ) {
-		update_option(
-			skyphusion_ai_worker_option_name(),
-			array(
-				'url'             => $url,
-				'secret'          => $secret,
-				'revision'        => SKYPHUSION_AI_WORKER_REVISION,
-				'model'           => $model,
-				'gateway_id'      => $gateway['id'],
-				'gateway_route'   => $gateway['route'],
-				'gateway_cache'   => $gateway['cache'],
-				'gateway_collect' => $gateway['collect'],
-			),
-			false
-		);
+	$saved = skyphusion_ai_worker_save(
+		array(
+			'url'             => $url,
+			'secret'          => $secret,
+			'revision'        => SKYPHUSION_AI_WORKER_REVISION,
+			'model'           => $model,
+			'gateway_id'      => $gateway['id'],
+			'gateway_route'   => $gateway['route'],
+			'gateway_cache'   => $gateway['cache'],
+			'gateway_collect' => $gateway['collect'],
+		)
+	);
+	if ( ! $saved ) {
+		return skyphusion_ai_worker_save_error();
 	}
 	return array( 'url' => skyphusion_ai_worker_url() );
 }
@@ -617,18 +661,38 @@ function skyphusion_ai_worker_secret() {
 }
 
 /**
- * Save the secret that the live Worker holds. Other saved values stay.
+ * Save the deploy record and read it back.
  *
- * @param string $secret 32 hex characters.
- * @return void
+ * The result of update_option() is not enough: it is false for a failed write
+ * and for a value that did not change.
+ *
+ * @param array<string, mixed> $record Values to keep.
+ * @return bool False when the stored record is not this one.
  */
-function skyphusion_ai_worker_save_secret( $secret ) {
-	if ( ! function_exists( 'update_option' ) ) {
-		return;
+function skyphusion_ai_worker_save( array $record ) {
+	if ( ! function_exists( 'update_option' ) || ! function_exists( 'get_option' ) ) {
+		return false;
 	}
-	$saved           = skyphusion_ai_worker_saved();
-	$saved['secret'] = (string) $secret;
-	update_option( skyphusion_ai_worker_option_name(), $saved, false );
+	update_option( skyphusion_ai_worker_option_name(), $record, false );
+	$stored = get_option( skyphusion_ai_worker_option_name(), array() );
+	if ( ! is_array( $stored ) ) {
+		return false;
+	}
+	foreach ( $record as $key => $value ) {
+		if ( ! array_key_exists( $key, $stored ) || $stored[ $key ] !== $value ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * The error for a record that did not save.
+ *
+ * @return WP_Error
+ */
+function skyphusion_ai_worker_save_error() {
+	return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker was uploaded, but this site could not save the result. Deploy the Worker again.', 'skyphusion-ai' ) );
 }
 
 /**
