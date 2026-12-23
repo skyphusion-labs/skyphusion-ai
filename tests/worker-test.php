@@ -437,6 +437,7 @@ $worker_late = skyphusion_ai_worker_deploy();
 expect('a failed schedule call is an error', is_wp_error($worker_late), true);
 expect('the new secret is stored anyway', skyphusion_ai_worker_secret() !== $worker_second && '' !== skyphusion_ai_worker_secret(), true);
 expect('the old secret no longer matches', skyphusion_ai_worker_secret_matches($worker_second), false);
+expect('a partial deploy saves the account id', get_option('skyphusion_ai_worker')['account_id'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 expect('the address stays after the failed call', skyphusion_ai_worker_url(), 'https://skyphusion-ai.example-sub.workers.dev');
 
 // Issue #305. A second deploy while one is running makes no call.
@@ -572,6 +573,25 @@ $worker_result = $worker_remove(array($worker_ours, $worker_gone));
 expect('a removal during a deploy makes no call', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 0));
 expect('a removal during a deploy keeps the lock', isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']), true);
 $GLOBALS['cfais_locks'] = array();
+
+// The account the Worker was deployed to.
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+skyphusion_ai_worker_deploy();
+expect('a deploy saves the account id', get_option('skyphusion_ai_worker')['account_id'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+$worker_other_account = str_repeat('b', 32);
+$worker_elsewhere = $worker_record + array('account_id' => $worker_other_account);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
+$GLOBALS['cfais_calls'] = 0;
+$worker_result = skyphusion_ai_worker_remove();
+expect('another account is an error that names it', is_wp_error($worker_result) && strpos($worker_result->message, $worker_other_account) !== false, true);
+expect('another account gets no call', $GLOBALS['cfais_calls'], 0);
+expect('another account keeps the record', get_option('skyphusion_ai_worker', array()), $worker_elsewhere);
+expect('another account releases the lock', $GLOBALS['cfais_locks'], array());
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record + array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
+expect('the saved account is removed from', skyphusion_ai_worker_remove(), true);
 
 // The button: the same capability and nonce rules as the deploy.
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;

@@ -592,7 +592,11 @@ function skyphusion_ai_worker_deploy_locked() {
 		return new WP_Error( $uploaded->get_error_code(), str_replace( $secret, '', $uploaded->get_error_message() ) );
 	}
 	// The live Worker holds the new secret now. Save it before a later call can fail.
-	if ( ! skyphusion_ai_worker_save( array_merge( skyphusion_ai_worker_saved(), array( 'secret' => $secret ) ) ) ) {
+	$live = array(
+		'account_id' => $account,
+		'secret'     => $secret,
+	);
+	if ( ! skyphusion_ai_worker_save( array_merge( skyphusion_ai_worker_saved(), $live ) ) ) {
 		return skyphusion_ai_worker_save_error();
 	}
 	$sub = skyphusion_ai_worker_api( 'GET', $base . '/workers/subdomain', $token, '', 'application/json' );
@@ -639,6 +643,7 @@ function skyphusion_ai_worker_deploy_locked() {
 	$saved = skyphusion_ai_worker_save(
 		array(
 			'url'             => $url,
+			'account_id'      => $account,
 			'secret'          => $secret,
 			'revision'        => SKYPHUSION_AI_WORKER_REVISION,
 			'model'           => $model,
@@ -685,6 +690,14 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 	$credentials = skyphusion_ai_worker_credentials();
 	if ( array() === $credentials ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'Add the Cloudflare account before removing the Worker.', 'skyphusion-ai' ) );
+	}
+	// The Worker is on the account that deployed it. A record from an older
+	// version has no account id, so the current one is used.
+	$saved   = skyphusion_ai_worker_saved();
+	$account = isset( $saved['account_id'] ) ? (string) $saved['account_id'] : '';
+	if ( '' !== $account && 0 !== strcasecmp( $account, $credentials['account_id'] ) ) {
+		/* translators: %s: a Cloudflare account id. */
+		return new WP_Error( 'skyphusion_ai_worker', sprintf( __( 'The Worker was deployed to Cloudflare account %s. Set that account id and a token for it, then remove the Worker. It was not removed.', 'skyphusion-ai' ), $account ) );
 	}
 	$token    = $credentials['token'];
 	$script   = 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $credentials['account_id'] ) . '/workers/scripts/' . rawurlencode( skyphusion_ai_worker_script_name() );

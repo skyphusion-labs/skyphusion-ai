@@ -140,6 +140,12 @@ The settings screen says when the live Worker is behind.
 To remove the Worker, select Remove the Worker on the settings screen.
 You can also run `wp skyphusion-ai worker remove`.
 Both actions call the same function.
+The deploy saves the Cloudflare account id.
+If your current account id is different, the removal stops and names the account to use.
+A deploy by an older version saved no account id.
+The removal then uses your current account.
+It cannot detect that the Worker is on another account.
+Check that account in the dashboard if you changed your account id.
 The plugin reads the site address saved in the Worker first.
 It does not delete a Worker that serves another site.
 Two sites on one Cloudflare account use the same Worker name.
