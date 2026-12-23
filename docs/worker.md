@@ -105,7 +105,12 @@ See [Search results](../README.md#search-results).
 The Worker gives the page list only to a request that holds the site secret.
 Your site sends that secret.
 Cloudflare stores it as a secret binding.
-Each deploy makes a new secret. The old one stops working.
+Each upload that Cloudflare accepts carries a new secret.
+Your site saves it, and the old one stops working.
+If the reply from Cloudflare is lost, the Worker may hold the new secret.
+Your site then keeps the old one and still accepts it.
+Member search and the hourly task stop until you deploy again.
+Only one deploy runs at a time.
 A Worker that an older plugin version deployed keeps the secret as plain text.
 Deploy again to replace it.
 The chat accepts only requests that name your site as their origin.
