@@ -1125,7 +1125,7 @@ function skyphusion_ai_worker_backfill_offer() {
 		$title = isset( $candidate['title'] ) ? (string) $candidate['title'] : '';
 		$page  = '';
 		if ( 'description' === $kind && function_exists( 'skyphusion_ai_backfill_plain' ) ) {
-			$raw  = isset( $candidate['content'] ) ? (string) $candidate['content'] : '';
+			$raw  = isset( $candidate['content'] ) ? (string) $candidate['content'] : ( function_exists( 'skyphusion_ai_backfill_page_text' ) ? skyphusion_ai_backfill_page_text( $post_id ) : '' );
 			$page = skyphusion_ai_backfill_plain( $raw );
 			if ( function_exists( 'skyphusion_ai_backfill_plain_length' ) && function_exists( 'skyphusion_ai_backfill_content_floor' ) ) {
 				if ( skyphusion_ai_backfill_plain_length( $page ) < skyphusion_ai_backfill_content_floor() ) {
