@@ -3198,15 +3198,15 @@ function skyphusion_ai_embed_hidden_query( $wpdb ) {
 	if ( isset( $wpdb->posts ) && function_exists( 'get_post_types' ) && function_exists( 'is_post_type_viewable' ) ) {
 		$types = array_values( array_filter( get_post_types(), 'is_post_type_viewable' ) );
 	}
-	$keys = array( skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key() );
+	$keys = array( skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key(), skyphusion_ai_embed_places_key() );
 	if ( array() === $types ) {
-		return $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s)", $keys[0], $keys[1] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s)", $keys[0], $keys[1], $keys[2] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 	$marks = implode( ', ', array_fill( 0, count( $types ), '%s' ) );
 	$sql   = "SELECT DISTINCT m.post_id FROM {$wpdb->postmeta} AS m"
 		. " LEFT JOIN {$wpdb->posts} AS p ON p.ID = m.post_id"
 		. " LEFT JOIN {$wpdb->posts} AS above ON above.ID = p.post_parent"
-		. ' WHERE m.meta_key IN (%s, %s) AND ( p.ID IS NULL'
+		. ' WHERE m.meta_key IN (%s, %s, %s) AND ( p.ID IS NULL'
 		. " OR p.post_password <> '' OR ( p.post_status <> 'publish' AND NOT ( p.post_status = 'inherit' AND p.post_type = 'attachment' ) )"
 		. " OR ( p.post_type = 'attachment' AND above.ID IS NOT NULL AND ( above.post_password <> '' OR above.post_status <> 'publish' ) )"
 		. " OR p.post_type NOT IN ({$marks}) )";
@@ -3237,7 +3237,7 @@ function skyphusion_ai_embed_hidden_ids() {
 	$seen   = 0;
 	foreach ( $found as $id ) {
 		$id = (int) $id;
-		if ( ( '' !== skyphusion_ai_embed_hash_get( $id ) || 0 < skyphusion_ai_embed_part_count( $id ) ) && ! skyphusion_ai_embed_is_public( $id ) ) {
+		if ( array() !== skyphusion_ai_embed_places( $id ) && ! skyphusion_ai_embed_is_public( $id ) ) {
 			$hidden[] = $id;
 		}
 		++$seen;
@@ -3484,7 +3484,7 @@ function skyphusion_ai_embed_sync_images( $post ) {
 		if ( ! is_array( $child ) || ! isset( $child['ID'], $child['post_parent'] ) || (int) $child['post_parent'] !== $parent ) {
 			continue;
 		}
-		if ( '' !== skyphusion_ai_embed_hash_get( (int) $child['ID'] ) || 0 < skyphusion_ai_embed_part_count( (int) $child['ID'] ) ) {
+		if ( array() !== skyphusion_ai_embed_places( (int) $child['ID'] ) ) {
 			if ( 0 === $left ) {
 				skyphusion_ai_embed_removal_pending( (int) $child['ID'], skyphusion_ai_embed_part_count( (int) $child['ID'] ) );
 				continue;
@@ -4194,7 +4194,8 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		if ( '' === skyphusion_ai_embed_hash_get( $post_id ) ) {
 			continue;
 		}
-		foreach ( skyphusion_ai_embed_passage_ids( $post_id, skyphusion_ai_embed_part_count( $post_id ) ) as $vector_id ) {
+		$held = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, skyphusion_ai_embed_account(), (string) $config['index'] ) );
+		foreach ( skyphusion_ai_embed_passage_ids( $post_id, $held ) as $vector_id ) {
 			$ids[]                = $vector_id;
 			$owners[ $vector_id ] = $post_id;
 		}
@@ -4295,10 +4296,19 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
 	foreach ( array_keys( $copied ) as $post_id ) {
 		// The read found the post in the current index, so that place is known too.
-		$hash  = skyphusion_ai_embed_hash_get( $post_id );
-		$count = skyphusion_ai_embed_part_count( $post_id );
-		skyphusion_ai_embed_place_accepted( $post_id, $account, (string) $config['index'], $count, $hash );
-		skyphusion_ai_embed_place_accepted( $post_id, $account, $target, $count, $hash );
+		// Each place keeps the hash of the text that it holds, not the last one stored elsewhere.
+		$current = (string) $config['index'];
+		$places  = skyphusion_ai_embed_places( $post_id );
+		$at      = skyphusion_ai_embed_place_at( $places, $account, $current );
+		if ( 0 > $at ) {
+			$at = skyphusion_ai_embed_unknown_at( $places );
+		}
+		$hash  = 0 > $at ? '' : $places[ $at ]['hash'];
+		$count = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, $account, $current ) );
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $count, $hash );
+		// A target that may hold more passages is stored again, which trims it.
+		$there = skyphusion_ai_embed_place_count( $post_id, $account, $target );
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $target, max( $count, $there ), $there > $count ? '' : $hash );
 	}
 	return array(
 		'state' => 'copied',
@@ -4383,7 +4393,8 @@ function skyphusion_ai_embed_cli_status( $assoc_args ) {
 		WP_CLI::log( 'embed_unremoved_here=' . (string) $unfinished['here'] );
 		WP_CLI::log( 'embed_unremoved_other=' . (string) array_sum( $unfinished['other'] ) );
 		foreach ( $unfinished['other'] as $account => $count ) {
-			WP_CLI::log( 'embed_unremoved_account=' . $account . ':' . (string) $count );
+			$shown = skyphusion_ai_provider_account_id( $account );
+			WP_CLI::log( 'embed_unremoved_account=' . ( '' === $shown ? 'invalid' : $shown ) . ':' . (string) $count );
 		}
 		WP_CLI::log( 'embed_unremoved_unknown=' . (string) $unfinished['unknown'] );
 		WP_CLI::log( 'embed_unremoved_not_in_index=' . (string) $unfinished['absent'] );

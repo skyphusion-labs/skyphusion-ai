@@ -57,6 +57,7 @@ function add_action($hook, $callback, $priority = 10, $accepted_args = 1)
 }
 function add_filter($hook, $callback, $priority = 10, $accepted_args = 1)
 {
+    $GLOBALS['hooks_filters'][$hook][] = array($callback, $accepted_args);
 }
 function hooks_fire($hook, ...$args)
 {
@@ -175,6 +176,21 @@ hooks_expect(
     ),
     array(true, false)
 );
+
+hooks_expect(
+    'hooks: the protected meta filter is attached with three arguments',
+    $GLOBALS['hooks_filters']['is_protected_meta'] ?? array(),
+    array(array('skyphusion_ai_embed_protected_meta', 3))
+);
+$hooks_protected = array();
+foreach (array('skyphusion_ai_embed_hash', 'skyphusion_ai_embed_parts', 'skyphusion_ai_embed_failed', '_skyphusion_ai_embed_places', 'other') as $hooks_key) {
+    $hooks_value = false;
+    foreach (($GLOBALS['hooks_filters']['is_protected_meta'] ?? array()) as $hooks_filter) {
+        $hooks_value = $hooks_filter[0]($hooks_value, $hooks_key, 'post');
+    }
+    $hooks_protected[] = $hooks_value;
+}
+hooks_expect('hooks: the filter protects the four keys only', $hooks_protected, array(true, true, true, true, false));
 
 // A published post already in the index, in no excluded category.
 $GLOBALS['hooks_options']['skyphusion_ai_vectorize'] = array(

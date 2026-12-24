@@ -67,6 +67,10 @@ function skyphusion_ai_embed_place_key( $account, $index ) {
 /**
  * The stored places meta of one post, checked. Empty when there is none.
  *
+ * A row whose account or index does not fit its grammar is not used as a
+ * place. Its passage count joins the "place not known" entry, so a later
+ * save keeps the fact that the post had a stored entry.
+ *
  * @param int $post_id Post id.
  * @return array<int, array<string, mixed>>
  */
@@ -79,17 +83,29 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 		return array();
 	}
 	$places = array();
+	$bad    = array();
 	foreach ( $saved as $place ) {
 		if ( ! is_array( $place ) || ! isset( $place['account'], $place['index'], $place['count'], $place['hash'] ) ) {
 			continue;
 		}
+		$account = (string) $place['account'];
+		$index   = (string) $place['index'];
+		if ( '' === $account ) {
+			$index = '';
+		} elseif ( skyphusion_ai_provider_account_id( $account ) !== $account || skyphusion_ai_embed_index_name( $index ) !== $index ) {
+			$bad[] = max( 1, (int) $place['count'] );
+			continue;
+		}
 		$places[] = array(
-			'account' => (string) $place['account'],
-			'index'   => (string) $place['index'],
+			'account' => $account,
+			'index'   => $index,
 			'count'   => max( 1, (int) $place['count'] ),
 			'hash'    => (string) $place['hash'],
 			'absent'  => isset( $place['absent'] ) && is_array( $place['absent'] ) ? array_values( $place['absent'] ) : array(),
 		);
+	}
+	foreach ( $bad as $count ) {
+		$places = skyphusion_ai_embed_with_unknown( $places, array( 'count' => $count ) );
 	}
 	return $places;
 }
@@ -251,7 +267,7 @@ function skyphusion_ai_embed_stored_here( $post_id, $hash ) {
 	if ( 0 > $at || in_array( skyphusion_ai_embed_place_key( $account, $index ), $places[ $at ]['absent'], true ) ) {
 		return '';
 	}
-	return skyphusion_ai_embed_hash_get( $post_id ) === $hash ? 'unknown' : '';
+	return $places[ $at ]['hash'] === $hash ? 'unknown' : '';
 }
 
 /**

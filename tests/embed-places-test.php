@@ -40,6 +40,12 @@ $GLOBALS['pl_answer'] = static function () {
     if ('garbage' === $fail) {
         return '{"success":true,"result":{"vectors":[7]}}';
     }
+    if ('noresult' === $fail) {
+        return '{"success":true}';
+    }
+    if ('nullresult' === $fail) {
+        return '{"success":true,"result":null}';
+    }
     if ('upsert' === $suffix) {
         foreach (explode("\n", trim($sent)) as $line) {
             $row = json_decode($line, true);
@@ -229,7 +235,7 @@ expect('N25 the account that stored it removes it', pl_held('a:skyphusion-ai'), 
 expect('N25 and nothing is kept', array(skyphusion_ai_embed_pending_removals(), pl_places(5), skyphusion_ai_embed_hash_get(5)), array(array(), array(), ''));
 
 // N26 and the failed read: an unread record of a hidden post stops a deploy.
-foreach (array('refused', 'garbage') as $pl_how) {
+foreach (array('refused', 'garbage', 'noresult', 'nullresult') as $pl_how) {
     pl_fresh();
     pl_legacy(6);
     $GLOBALS['cfais_posts_by_id'][6]['post_status'] = 'private';
@@ -287,9 +293,95 @@ skyphusion_ai_embed_hash_set(10, 'h');
 pl_write(10, 1);
 pl_hide(10);
 skyphusion_ai_embed_retry_removals();
-expect('N28 a bad index name sends no request', $GLOBALS['pl_log'], array());
+expect('N28 a bad index name is never in a request', $GLOBALS['pl_log'], array('POST a:skyphusion-ai get_by_ids'));
+expect('and the record is kept as place not known', array(pl_places(10), skyphusion_ai_embed_unfinished()['absent']), array(array(), 1));
+$GLOBALS['pl_log'] = array();
 expect('SM-18 a record that names another account sends no request', array(skyphusion_ai_embed_delete_ids(array('p10'), $pl_b, 'skyphusion-ai', 'token'), $GLOBALS['pl_log']), array('held', array()));
 expect('SM-18 a bad index name sends no request', array(skyphusion_ai_embed_delete_ids(array('p10'), $pl_a, '../x', 'token'), $GLOBALS['pl_log']), array('held', array()));
+
+// A row that fails the grammar is not a place, and a later save does not erase the trace of it.
+pl_fresh();
+update_post_meta(22, skyphusion_ai_embed_places_key(), array(
+    array('account' => 'zzz', 'index' => 'skyphusion-ai', 'count' => 3, 'hash' => 'h'),
+    array('account' => $pl_a, 'index' => '../x', 'count' => 2, 'hash' => 'h'),
+    array('account' => $pl_b, 'index' => 'other-index', 'count' => 1, 'hash' => 'h'),
+));
+expect('bad rows become one place not known', pl_places(22), array(':' . ':3', 'b:other-index:1'));
+skyphusion_ai_embed_hash_set(22, '');
+expect('and the next save keeps it', array(count(get_post_meta(22, skyphusion_ai_embed_places_key(), true)), pl_places(22)), array(2, array(':' . ':3', 'b:other-index:1')));
+
+// The command prints an account id or a fixed word.
+pl_fresh();
+pl_write(23, 1);
+$GLOBALS['cfais_posts_by_id'][23]['post_status'] = 'private';
+skyphusion_ai_embed_pending_write(23, "zzz\nembed_embedded=9", 'skyphusion-ai', 1);
+$pl_lines = pl_cli('status');
+expect('a bad account id is printed as a fixed word', array(in_array('embed_unremoved_account=invalid:1', $pl_lines, true), strpos(implode('|', $pl_lines), 'zzz')), array(true, false));
+
+// The deploy check reads the place record, with or without a hash and a part count.
+class Pl_Selecting_Db extends Cfais_Meta_Db
+{
+    private $keys = array();
+    public function prepare($query, ...$args)
+    {
+        $this->keys = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
+        return parent::prepare($query, ...$args);
+    }
+    public function get_col($query)
+    {
+        if (strpos($query, 'FROM wp_options') !== false) {
+            return parent::get_col($query);
+        }
+        $found = array();
+        foreach ($GLOBALS['cfais_embed_meta'] as $id => $meta) {
+            if (array_intersect(array_keys($meta), $this->keys)) {
+                $found[] = (string) $id;
+            }
+        }
+        return $found;
+    }
+}
+function pl_only_places($id)
+{
+    expect('only the place record is left: ' . $id, array_keys($GLOBALS['cfais_embed_meta'][$id]), array('_skyphusion_ai_embed_places'));
+    $GLOBALS['cfais_posts_by_id'][$id]['post_status'] = 'private';
+    $GLOBALS['wpdb'] = new Pl_Selecting_Db();
+    expect('the deploy check removes it: ' . $id, array(strpos(skyphusion_ai_embed_remove_hidden(skyphusion_ai_embed_config()), 'the plugin removed them') !== false, pl_held('a:skyphusion-ai')), array(true, array()));
+}
+pl_fresh();
+pl_legacy(24);
+delete_post_meta(24, skyphusion_ai_embed_part_key());
+skyphusion_ai_embed_resolve(array(24));
+skyphusion_ai_embed_hash_set(24, '');
+pl_only_places(24);
+// The request ends after the place is written and before the hash and part count.
+pl_fresh();
+pl_write(25, 1);
+$GLOBALS['pl_index']['a:skyphusion-ai']['p25'] = array('id' => 'p25');
+skyphusion_ai_embed_place_accepted(25, $pl_a, 'skyphusion-ai', 1, 'h');
+pl_only_places(25);
+
+// A 0.9.1 record keeps its own text hash when another place gets newer text.
+pl_fresh();
+pl_legacy(26);
+pl_account('b');
+expect('the newer text is stored in B', pl_store(26, 1, 'B'), 'embedded');
+pl_account('a');
+$GLOBALS['pl_log'] = array();
+expect('one save in A stores it there again', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][26])['state'], pl_sent('upsert')), array('embedded', array('POST a:skyphusion-ai upsert')));
+
+// A move keeps the hash and count of the place that it copies.
+pl_fresh();
+pl_store(27, 3);
+$pl_text = skyphusion_ai_embed_places_stored(27)[0];
+pl_account('b');
+pl_store(27, 1, 'B');
+pl_account('a');
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][27]), $pl_created);
+$pl_after = skyphusion_ai_embed_places_stored(27);
+expect('the move keeps the count of the copied place', pl_places(27), array('a:new-index:3', 'a:skyphusion-ai:3', 'b:skyphusion-ai:1'));
+expect('and its hash, at both ends', array($pl_after[0]['hash'], $pl_after[2]['hash']), array($pl_text['hash'], $pl_text['hash']));
 
 // N29: each earlier place is kept, with its count, until its removal is done.
 pl_fresh();

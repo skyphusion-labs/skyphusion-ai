@@ -15,6 +15,7 @@ Status also prints where the stored entries are.
 `embed_unremoved_here=` counts the hidden or deleted posts that wait for removal from the saved account.
 `embed_unremoved_other=` counts those that wait for another account.
 `embed_unremoved_account=ID:N` gives each such account id and its count.
+The ID is `invalid` when the stored value is not an account id.
 Save that account again to remove them.
 `embed_unremoved_unknown=` counts those with no known place.
 `embed_unremoved_not_in_index=` counts the ones that a read did not find in the index in use now.
