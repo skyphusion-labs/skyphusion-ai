@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.1
+Stable tag: 0.9.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -298,6 +298,29 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.2 =
+
+* After you update: deploy the assistant Worker again, clear your page cache, and then press Run or run `wp skyphusion-ai embed run`. Run before you use Reset, because a run records where the entries are. A live Worker keeps its old code until you deploy.
+* Until the new deploy, the site does not use the old Worker. It answers on its own, inside the daily neuron budget.
+* The settings screen asks you to rebuild the index. A rebuild embeds every included post again and spends Workers AI neurons. Until the rebuild, a page whose address is over 200 characters is missing from search, related pages and the assistant.
+* Each stored entry holds the key of its site, and a site shows only its own entries. Give each site its own index name. An index of the same name is used only when it fits the model and is empty or known as this site's.
+* A copy of a site, such as a staging copy, on the same Cloudflare account can replace or remove entries of the original. Use another account, or clear the account ID and the token on the copy.
+* The Worker answers a chat only for its own site.
+* A deploy does not replace the Worker of another site. You can choose to replace it. If another site replaced your Worker, select Forget this Worker.
+* A Site Address with letters that are not ASCII now works when PHP has the intl extension. A deploy stops for an address that the Worker cannot check.
+* If your site is served on https but its Site Address starts with http, correct the Site Address before you deploy. The deploy stops when the live Worker uses https. A first deploy with http works only on http pages.
+* When a deploy gets no clear answer, the settings screen keeps a warning until a good deploy or a removal.
+* The Worker makes its request limit key from an IP address only.
+* The plugin records the account and the index of each stored entry, and removes an entry from that place. A removal that does not finish is tried again.
+* After you change the account or the index, the next run stores the posts again. That spends Workers AI neurons, within the daily embeddings limit.
+* Private posts are stored only when the plugin finds no assistant Worker that can read the index. The API token needs the Workers Scripts, Read permission. Without it, new and changed private posts are not stored.
+* An upload of an image sends nothing. A run stores new images. An edited or deleted image is checked again or removed.
+* A deleted index or turned off embeddings stops a WP-CLI run.
+* The plugin suggests privacy policy text while an assistant Worker is saved.
+* For scripts: an embeddings request with no reply now returns the error code `cloudflare_ai_embeddings_unreached`. The message is the same.
+* For scripts: a run can end with `embed_state=failed` and `embed_failed_in_run=`. New lines are `embed_private=`, `embed_private_in_index=`, `embed_skipped=`, `embed_place_unknown=` and `embed_unremoved_*`. See docs/embed-cli.md.
+* Development: the release deploy test no longer depends on the git settings of the person who runs it.
+
 = 0.9.1 =
 
 * After you update: if you deployed the assistant Worker, deploy it again or remove it. An update does not change a live Worker. If your site uses a full-page cache, clear it.
@@ -473,3 +496,8 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 = 0.1.0 =
 * Settings screen, WP-CLI command, search box, keyboard search, and optional chat button.
+
+== Upgrade Notice ==
+
+= 0.9.2 =
+Deploy the Worker again, clear the page cache, press Run (and Run before Reset). Until then the site answers on its own. Give each site its own index name. A rebuild notice shows; a rebuild spends neurons. Private posts need the token permission Workers Scripts, Read.
