@@ -254,6 +254,10 @@ $GLOBALS['wpdb']->ids = array('6');
 expect('N26 a delete stops this deploy', strpos(skyphusion_ai_embed_remove_hidden(skyphusion_ai_embed_config()), 'the plugin removed them') !== false, true);
 expect('N26 and the next check finds nothing', array(pl_held('a:skyphusion-ai'), skyphusion_ai_embed_remove_hidden(skyphusion_ai_embed_config()), skyphusion_ai_embed_pending_refusal()), array(array(), '', ''));
 
+// A bridge reply with no vector list is a failed read. An empty list is not.
+expect('a bridge reply with no list gets no result', isset(skyphusion_ai_vectorize_bridge_envelope('getByIds', array('ok' => true))['result']), false);
+expect('a bridge reply with an empty list keeps it', skyphusion_ai_vectorize_bridge_envelope('getByIds', array('ok' => true, 'vectors' => array()))['result'], array());
+
 // N27: a store goes to the saved account and the current index, whatever the record says.
 pl_fresh();
 skyphusion_ai_embed_place_accepted(8, $pl_b, 'other-index', 1, 'old');

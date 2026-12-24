@@ -1288,7 +1288,7 @@ function skyphusion_ai_vectorize_bridge_envelope( $op, $reply ) {
 		);
 	}
 	if ( 'getByIds' === $op ) {
-		$vectors = array();
+		$vectors = null;
 		if ( isset( $reply['vectors'] ) && is_array( $reply['vectors'] ) ) {
 			$vectors = $reply['vectors'];
 		} elseif ( isset( $reply['result'] ) && is_array( $reply['result'] ) ) {
@@ -1297,6 +1297,10 @@ function skyphusion_ai_vectorize_bridge_envelope( $op, $reply ) {
 			} else {
 				$vectors = $reply['result'];
 			}
+		}
+		// A reply with no vector list gets no result, so it is not read as "not found".
+		if ( null === $vectors ) {
+			return array( 'success' => true );
 		}
 		return array(
 			'success' => true,
