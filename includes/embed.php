@@ -856,7 +856,7 @@ function skyphusion_ai_embed_estimate_tally( $posts, $config ) {
 		}
 		$post_id = isset( $post['ID'] ) ? (int) $post['ID'] : 0;
 		// While the index is behind, a rebuild sends every post, so the count does too.
-		if ( ! $behind && skyphusion_ai_embed_hash_get( $post_id ) === hash( 'sha256', $text ) ) {
+		if ( ! $behind && '' !== skyphusion_ai_embed_stored_here( $post_id, hash( 'sha256', $text ) ) ) {
 			continue;
 		}
 		$pieces = skyphusion_ai_embed_passages( $text );
@@ -938,6 +938,14 @@ function skyphusion_ai_embed_hash_set( $post_id, $hash ) {
 	if ( '' === $hash ) {
 		if ( function_exists( 'delete_post_meta' ) ) {
 			delete_post_meta( (int) $post_id, skyphusion_ai_embed_hash_key() );
+		}
+		// The text at each place must be stored again too.
+		$places = skyphusion_ai_embed_places_stored( $post_id );
+		if ( array() !== $places ) {
+			foreach ( array_keys( $places ) as $at ) {
+				$places[ $at ]['hash'] = '';
+			}
+			skyphusion_ai_embed_places_save( $post_id, $places );
 		}
 		return;
 	}
@@ -1280,7 +1288,7 @@ function skyphusion_ai_vectorize_bridge_envelope( $op, $reply ) {
 		);
 	}
 	if ( 'getByIds' === $op ) {
-		$vectors = array();
+		$vectors = null;
 		if ( isset( $reply['vectors'] ) && is_array( $reply['vectors'] ) ) {
 			$vectors = $reply['vectors'];
 		} elseif ( isset( $reply['result'] ) && is_array( $reply['result'] ) ) {
@@ -1289,6 +1297,10 @@ function skyphusion_ai_vectorize_bridge_envelope( $op, $reply ) {
 			} else {
 				$vectors = $reply['result'];
 			}
+		}
+		// A reply with no vector list gets no result, so it is not read as "not found".
+		if ( null === $vectors ) {
+			return array( 'success' => true );
 		}
 		return array(
 			'success' => true,
@@ -1733,38 +1745,115 @@ function skyphusion_ai_embed_term_line( $post ) {
 }
 
 /**
- * Remove one vector and forget its hash.
+ * Remove every entry of one post that can be removed now.
  *
- * @param int                   $post_id     Post id.
- * @param array<string, mixed>  $config      Saved choices.
- * @param array<string, string> $credentials Account id and token.
- * @return array{state: string}
+ * A place in the saved account is deleted. A place in another account, and
+ * a 0.9.1 entry that is not in this index, move to the kept removals, which
+ * stay after the post is deleted. A request that fails leaves the record.
+ *
+ * @param int                       $post_id     Post id.
+ * @param array<string, mixed>      $config      Saved choices.
+ * @param array<string, string>     $credentials Account id and token.
+ * @param array<string, mixed>|null $row         One kept removal with no account, or null.
+ * @return array<string, mixed> State removed, kept (nothing failed, but not all is removed), or blocked.
  */
-function skyphusion_ai_embed_remove( $post_id, $config, $credentials ) {
-	$account = (string) $credentials['account_id'];
+function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = null ) {
+	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
 	$index   = (string) $config['index'];
-	$count   = max(
-		skyphusion_ai_embed_pending_count( $post_id, $account, $index ),
-		skyphusion_ai_embed_pending_count( $post_id, '', $index ),
-		skyphusion_ai_embed_part_count( $post_id )
-	);
-	$result  = skyphusion_ai_embed_delete_passages( $post_id, $count, $account, $index, $credentials['token'] );
-	if ( 'removed' !== $result && 'missing' !== $result ) {
-		skyphusion_ai_embed_removal_pending( $post_id, $count );
-		return array(
-			'state'     => 'blocked',
-			'unreached' => 'unreached' === $result,
+	$key     = skyphusion_ai_embed_place_key( $account, $index );
+	$name    = skyphusion_ai_embed_pending_name( $post_id, '', $index );
+	if ( isset( $row['name'] ) ) {
+		$name = (string) $row['name'];
+	}
+	$places    = skyphusion_ai_embed_places( $post_id );
+	$before    = $places;
+	$recorded  = array() !== $places;
+	$places    = skyphusion_ai_embed_with_unknown( $places, skyphusion_ai_embed_pending_read( $name ) );
+	$kept_here = skyphusion_ai_embed_pending_count( $post_id, $account, $index );
+	if ( 0 > skyphusion_ai_embed_place_at( $places, $account, $index ) && ( 0 < $kept_here || array() === $places ) ) {
+		$places[] = array(
+			'account' => $account,
+			'index'   => $index,
+			'count'   => max( 1, $kept_here ),
+			'hash'    => '',
+			'absent'  => array(),
 		);
 	}
+	$blocked   = false;
+	$unreached = false;
+	$kept      = false;
+	$deleted   = false;
+	foreach ( $places as $at => $place ) {
+		if ( '' === $place['account'] ) {
+			if ( '' === $account ) {
+				skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name );
+				$blocked = true;
+				continue;
+			}
+			$held = array();
+			if ( ! in_array( $key, $place['absent'], true ) ) {
+				$held = skyphusion_ai_embed_read_ids( array( skyphusion_ai_embed_vector_id( $post_id ) ), $account, $index, $credentials['token'] );
+			}
+			$result = '';
+			if ( is_wp_error( $held ) ) {
+				$result    = 'failed';
+				$unreached = $unreached || skyphusion_ai_embed_unreached( $held );
+			} elseif ( array() !== $held ) {
+				$result = skyphusion_ai_embed_delete_passages( $post_id, $place['count'], $account, $index, $credentials['token'] );
+			}
+			if ( 'removed' === $result || 'missing' === $result ) {
+				skyphusion_ai_embed_removal_forget( $name );
+				$deleted = true;
+				unset( $places[ $at ] );
+				continue;
+			}
+			if ( '' === $result ) {
+				$place['absent'] = array_values( array_unique( array_merge( $place['absent'], array( $key ) ) ) );
+				skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name );
+				$kept = true;
+				unset( $places[ $at ] );
+				continue;
+			}
+			$unreached = $unreached || 'unreached' === $result;
+			$blocked   = true;
+			skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name );
+			continue;
+		}
+		$count  = max( $place['count'], skyphusion_ai_embed_pending_count( $post_id, $place['account'], $place['index'] ) );
+		$result = skyphusion_ai_embed_delete_passages( $post_id, $count, $place['account'], $place['index'], $credentials['token'] );
+		if ( 'removed' === $result || 'missing' === $result ) {
+			skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, $place['account'], $place['index'] ) );
+			$deleted = true;
+			unset( $places[ $at ] );
+			continue;
+		}
+		skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $count );
+		// A request that was not sent does not fail. The row waits for its account.
+		if ( 'held' === $result && '' !== $account ) {
+			$kept = true;
+			unset( $places[ $at ] );
+			continue;
+		}
+		$unreached = $unreached || 'unreached' === $result;
+		$blocked   = true;
+	}
+	if ( $deleted ) {
+		skyphusion_ai_embed_removal_stamp();
+	}
+	if ( $blocked ) {
+		// A removal that changed no place writes no place.
+		if ( $recorded && $places !== $before ) {
+			skyphusion_ai_embed_places_save( $post_id, $places );
+		}
+		return array(
+			'state'     => 'blocked',
+			'unreached' => $unreached,
+		);
+	}
+	skyphusion_ai_embed_places_save( $post_id, array() );
 	skyphusion_ai_embed_hash_set( $post_id, '' );
 	skyphusion_ai_embed_part_set( $post_id, 0 );
-	skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, $account, $index ) );
-	// A row with no account is not cleared because this account lacks the index.
-	if ( 'removed' === $result ) {
-		skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, '', $index ) );
-	}
-	skyphusion_ai_embed_removal_stamp();
-	return array( 'state' => 'removed' );
+	return array( 'state' => $kept ? 'kept' : 'removed' );
 }
 
 /**
@@ -1772,14 +1861,35 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials ) {
  *
  * @param int    $post_id Post id.
  * @param int    $count   Stored passage count.
- * @param string $account Account id.
- * @param string $index   Index name.
+ * @param string $account Recorded account id.
+ * @param string $index   Recorded index name.
  * @param string $token   API token.
- * @return string removed, missing (no such index), refused, or unreached.
+ * @return string removed, missing (no such index), refused, unreached, or held (not sent).
  */
 function skyphusion_ai_embed_delete_passages( $post_id, $count, $account, $index, $token ) {
-	$url    = skyphusion_ai_vectorize_url( $account, $index, 'delete_by_ids' );
-	$body   = wp_json_encode( array( 'ids' => skyphusion_ai_embed_passage_ids( $post_id, $count ) ) );
+	return skyphusion_ai_embed_delete_ids( skyphusion_ai_embed_passage_ids( $post_id, $count ), $account, $index, $token );
+}
+
+/**
+ * The one vector delete of the plugin.
+ *
+ * The request goes to the saved account in use now. A record only decides
+ * whether it is sent: not for another account, and not for an index name
+ * that fails the name rule.
+ *
+ * @param array<int, string> $ids     Vector ids, made from the post id.
+ * @param string             $account Recorded account id.
+ * @param string             $index   Recorded index name.
+ * @param string             $token   API token.
+ * @return string removed, missing (no such index), refused, unreached, or held (not sent).
+ */
+function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token ) {
+	$saved = skyphusion_ai_embed_account();
+	if ( '' === $saved || $saved !== $account || '' === skyphusion_ai_embed_index_name( $index ) ) {
+		return 'held';
+	}
+	$url    = skyphusion_ai_vectorize_url( $saved, $index, 'delete_by_ids' );
+	$body   = wp_json_encode( array( 'ids' => array_values( $ids ) ) );
 	$result = skyphusion_ai_vectorize_request( 'POST', $url, $token, (string) $body, 'application/json' );
 	if ( ! is_wp_error( $result ) ) {
 		return 'removed';
@@ -1787,7 +1897,7 @@ function skyphusion_ai_embed_delete_passages( $post_id, $count, $account, $index
 	if ( skyphusion_ai_embed_unreached( $result ) ) {
 		return 'unreached';
 	}
-	return skyphusion_ai_embed_index_missing( $account, $index, $token ) ? 'missing' : 'refused';
+	return skyphusion_ai_embed_index_missing( $saved, $index, $token ) ? 'missing' : 'refused';
 }
 
 /**
@@ -1853,7 +1963,7 @@ function skyphusion_ai_embed_pending_prefix() {
  * @return string
  */
 function skyphusion_ai_embed_pending_name( $post_id, $account, $index ) {
-	return skyphusion_ai_embed_pending_prefix() . (int) $post_id . '_' . substr( md5( $account . '|' . $index ), 0, 12 );
+	return skyphusion_ai_embed_pending_prefix() . (int) $post_id . '_' . skyphusion_ai_embed_place_key( $account, $index );
 }
 
 /**
@@ -1915,15 +2025,18 @@ function skyphusion_ai_embed_pending_removals() {
 			'count'   => max( 1, (int) $row['count'] ),
 			'account' => (string) $row['account'],
 			'index'   => (string) $row['index'],
+			'absent'  => isset( $row['absent'] ) && is_array( $row['absent'] ) ? $row['absent'] : array(),
 		);
 	}
 	return $pending;
 }
 
 /**
- * True when a kept removal belongs to the account and index in use now.
+ * True when a kept removal can be worked on with the account and index in
+ * use now.
  *
- * An unknown account counts as the current one.
+ * A row with no account is one until a read shows that it is not here. An
+ * unknown current account counts as the recorded one.
  *
  * @param array<string, mixed> $row     One kept removal.
  * @param string               $account Current account id.
@@ -1931,7 +2044,10 @@ function skyphusion_ai_embed_pending_removals() {
  * @return bool
  */
 function skyphusion_ai_embed_pending_is_here( $row, $account, $index ) {
-	return $row['index'] === $index && ( '' === $row['account'] || '' === $account || $row['account'] === $account );
+	if ( '' === $row['account'] ) {
+		return ! in_array( skyphusion_ai_embed_place_key( $account, $index ), $row['absent'], true );
+	}
+	return $row['index'] === $index && ( '' === $account || $row['account'] === $account );
 }
 
 /**
@@ -1956,26 +2072,58 @@ function skyphusion_ai_embed_pending_here() {
 }
 
 /**
- * Keep one removal to try again, and queue the next try.
- *
- * The account and index in use now are kept with it.
+ * Keep the removal of one post to try again, one row for each place, and
+ * queue the next try.
  *
  * @param int $post_id Post id.
  * @param int $count   Stored passage count.
  * @return void
  */
 function skyphusion_ai_embed_removal_pending( $post_id, $count ) {
+	$account = skyphusion_ai_embed_account();
+	$index   = (string) skyphusion_ai_embed_config()['index'];
+	$places  = skyphusion_ai_embed_places( $post_id );
+	if ( array() === $places ) {
+		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count );
+		return;
+	}
+	foreach ( $places as $place ) {
+		if ( '' === $place['account'] ) {
+			skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'] );
+		} else {
+			skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $place['count'] );
+		}
+	}
+}
+
+/**
+ * Write one kept removal and queue the next try.
+ *
+ * @param int                $post_id Post id.
+ * @param string             $account Account id of the place, or empty when it is not known.
+ * @param string             $index   Index name.
+ * @param int                $count   Passage count.
+ * @param array<int, string> $absent  Places where a read did not find an unknown entry.
+ * @param string             $name    Option name, or empty for the usual one.
+ * @return void
+ */
+function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, $absent = array(), $name = '' ) {
 	if ( ! function_exists( 'update_option' ) ) {
 		return;
 	}
-	$account = (string) skyphusion_ai_embed_credentials()['account_id'];
-	$index   = (string) skyphusion_ai_embed_config()['index'];
-	$row     = array(
-		'count'   => max( 1, (int) $count, skyphusion_ai_embed_pending_count( $post_id, $account, $index ) ),
+	if ( '' === $name ) {
+		$name = skyphusion_ai_embed_pending_name( $post_id, $account, $index );
+	}
+	$old = skyphusion_ai_embed_pending_read( $name );
+	$row = array(
+		'count'   => max( 1, (int) $count, isset( $old['count'] ) ? (int) $old['count'] : 0 ),
 		'account' => $account,
 		'index'   => $index,
 	);
-	update_option( skyphusion_ai_embed_pending_name( $post_id, $account, $index ), $row, false );
+	if ( '' === $account && array() !== $absent ) {
+		$row['absent'] = array_values( $absent );
+	}
+	update_option( $name, $row, false );
 	if ( function_exists( 'skyphusion_ai_embed_schedule' ) ) {
 		skyphusion_ai_embed_schedule( 'removal' );
 	}
@@ -1994,26 +2142,25 @@ function skyphusion_ai_embed_removal_forget( $name ) {
 }
 
 /**
- * Forget the kept removals of a post for the account and index in use now.
+ * Forget the kept removal of a post for the account and index in use now.
  *
  * @param int $post_id Post id.
  * @return void
  */
 function skyphusion_ai_embed_removal_done( $post_id ) {
-	$account = (string) skyphusion_ai_embed_credentials()['account_id'];
+	$account = skyphusion_ai_embed_account();
 	$index   = (string) skyphusion_ai_embed_config()['index'];
 	skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, $account, $index ) );
-	skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, '', $index ) );
 }
 
 /**
  * Try kept removals again, at most 20 in one run.
  *
- * Removals for the current account and index run first. A post that belongs
- * in that index again is then stored again, which also drops the passages it
- * no longer has. Removals for another account or index are sent there last. A
- * request with no reply ends the run. A refused entry does not stop the
- * entries after it.
+ * Only rows of the saved account are sent. Removals for the current index
+ * run first. A post that belongs in that index again is then stored again,
+ * which also drops the passages it no longer has. Removals for another index
+ * of this account are sent last. A request with no reply ends the run. A
+ * refused entry does not stop the entries after it.
  *
  * @return void
  */
@@ -2024,7 +2171,7 @@ function skyphusion_ai_embed_retry_removals() {
 	}
 	$config      = skyphusion_ai_embed_config();
 	$credentials = skyphusion_ai_embed_credentials();
-	$account     = (string) $credentials['account_id'];
+	$account     = skyphusion_ai_embed_account();
 	if ( empty( $config['created'] ) || '' === $account || '' === $credentials['token'] ) {
 		return;
 	}
@@ -2033,7 +2180,10 @@ function skyphusion_ai_embed_retry_removals() {
 	$other  = array();
 	foreach ( $pending as $row ) {
 		if ( ! skyphusion_ai_embed_pending_is_here( $row, $account, (string) $config['index'] ) ) {
-			$other[] = $row;
+			// Another account waits. An unknown row not found here waits too.
+			if ( $row['account'] === $account ) {
+				$other[] = $row;
+			}
 			continue;
 		}
 		$post = skyphusion_ai_embed_load( $row['post_id'] );
@@ -2045,7 +2195,7 @@ function skyphusion_ai_embed_retry_removals() {
 			return;
 		}
 		--$left;
-		$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials );
+		$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials, '' === $row['account'] ? $row : null );
 		if ( ! empty( $removed['unreached'] ) ) {
 			return;
 		}
@@ -2055,6 +2205,9 @@ function skyphusion_ai_embed_retry_removals() {
 			return;
 		}
 		--$left;
+		if ( '' === $row['account'] ) {
+			skyphusion_ai_embed_adopt_unknown( $row['post_id'], $row['name'] );
+		}
 		$stored = skyphusion_ai_embed_sync_post( $post );
 		if ( ! empty( $stored['unreached'] ) ) {
 			return;
@@ -2066,23 +2219,18 @@ function skyphusion_ai_embed_retry_removals() {
 			skyphusion_ai_embed_removal_forget( $row['name'] );
 		}
 	}
-	$bridge = skyphusion_ai_cf_bridge_on();
 	foreach ( $other as $row ) {
-		// The bridge is bound to one account, so it cannot reach another.
-		if ( $bridge && $row['account'] !== $account ) {
-			continue;
-		}
 		if ( 0 === $left ) {
 			return;
 		}
 		--$left;
-		$target = '' === $row['account'] ? $account : $row['account'];
-		$result = skyphusion_ai_embed_delete_passages( $row['post_id'], $row['count'], $target, $row['index'], $credentials['token'] );
+		$result = skyphusion_ai_embed_delete_passages( $row['post_id'], $row['count'], $row['account'], $row['index'], $credentials['token'] );
 		if ( 'unreached' === $result ) {
 			return;
 		}
-		if ( 'removed' === $result || ( 'missing' === $result && '' !== $row['account'] ) ) {
+		if ( 'removed' === $result || 'missing' === $result ) {
 			skyphusion_ai_embed_removal_forget( $row['name'] );
+			skyphusion_ai_embed_place_drop( $row['post_id'], $row['account'], $row['index'] );
 		}
 	}
 }
@@ -2199,10 +2347,24 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	$included = skyphusion_ai_embed_included( $post, $config ) && '' !== $text;
 	$hash     = '' === $text ? '' : hash( 'sha256', $text );
 	$stored   = skyphusion_ai_embed_hash_get( $post_id );
-	if ( $included && $hash === $stored ) {
-		skyphusion_ai_embed_removal_done( $post_id );
-		skyphusion_ai_embed_fail_set( $post_id, false );
-		return array( 'state' => 'unchanged' );
+	$account  = skyphusion_ai_embed_account();
+	$current  = (string) $config['index'];
+	if ( $included ) {
+		skyphusion_ai_embed_adopt_unknown( $post_id, skyphusion_ai_embed_pending_name( $post_id, '', $current ) );
+		$here = skyphusion_ai_embed_stored_here( $post_id, $hash );
+		if ( '' !== $here ) {
+			skyphusion_ai_embed_removal_done( $post_id );
+			skyphusion_ai_embed_fail_set( $post_id, false );
+			if ( 'known' === $here && '' !== $account ) {
+				// The hash and part count describe the current place.
+				skyphusion_ai_embed_hash_set( $post_id, $hash );
+				$held = skyphusion_ai_embed_place_count( $post_id, $account, $current );
+				if ( 0 < $held ) {
+					skyphusion_ai_embed_part_set( $post_id, $held );
+				}
+			}
+			return array( 'state' => 'unchanged' );
+		}
 	}
 	$model = '@cf/baai/bge-large-en-v1.5';
 	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
@@ -2214,19 +2376,19 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	}
 	$credentials = skyphusion_ai_embed_credentials();
 	if ( '' === $credentials['account_id'] || '' === $credentials['token'] ) {
-		if ( ! $included && ( '' !== $stored || 0 < skyphusion_ai_embed_part_count( $post_id ) ) ) {
+		if ( ! $included && array() !== skyphusion_ai_embed_places( $post_id ) ) {
 			skyphusion_ai_embed_removal_pending( $post_id, skyphusion_ai_embed_part_count( $post_id ) );
 		}
 		return array( 'state' => 'blocked' );
 	}
 	if ( ! $included ) {
 		// A rebuild clears every hash first. Parts above zero mean vectors are still in the index (#234).
-		if ( '' === $stored && 1 > skyphusion_ai_embed_part_count( $post_id ) ) {
+		if ( '' === $stored && array() === skyphusion_ai_embed_places( $post_id ) ) {
 			skyphusion_ai_embed_fail_set( $post_id, false );
 			return array( 'state' => 'removed' );
 		}
 		$removed = skyphusion_ai_embed_remove( $post_id, $config, $credentials );
-		if ( 'removed' === $removed['state'] ) {
+		if ( 'blocked' !== $removed['state'] ) {
 			skyphusion_ai_embed_fail_set( $post_id, false );
 		}
 		return $removed;
@@ -2244,6 +2406,15 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	$passages = skyphusion_ai_embed_passages( $text );
 	if ( array() === $passages ) {
 		return array( 'state' => 'blocked' );
+	}
+	// A 0.9.1 record is read before a store covers it.
+	$read = skyphusion_ai_embed_resolve( array( $post_id ) );
+	if ( is_wp_error( $read ) ) {
+		skyphusion_ai_embed_fail_set( $post_id, true );
+		return array(
+			'state'     => 'blocked',
+			'unreached' => skyphusion_ai_embed_unreached( $read ),
+		);
 	}
 	$vectors = skyphusion_ai_embed_passage_vectors( $passages );
 	if ( is_wp_error( $vectors ) || ! is_array( $vectors ) || count( $vectors ) !== count( $passages ) ) {
@@ -2275,7 +2446,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		}
 		$lines[] = $encoded;
 	}
-	$old   = skyphusion_ai_embed_part_count( $post_id );
+	$old   = skyphusion_ai_embed_place_count( $post_id, $account, $current );
 	$saved = skyphusion_ai_embed_upsert_lines( $config, $credentials, $lines );
 	if ( is_wp_error( $saved ) ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
@@ -2285,31 +2456,27 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		);
 	}
 	$new_count = count( $passages );
+	// Until the extra passages are deleted, this place may hold the higher count.
+	skyphusion_ai_embed_place_accepted( $post_id, $account, $current, max( $old, $new_count ), $hash );
 	if ( $new_count < $old ) {
-		$drop  = array();
-		$index = $new_count;
-		while ( $old > $index ) {
-			$drop[] = skyphusion_ai_embed_passage_id( $post_id, $index );
-			++$index;
+		$drop = array();
+		$part = $new_count;
+		while ( $old > $part ) {
+			$drop[] = skyphusion_ai_embed_passage_id( $post_id, $part );
+			++$part;
 		}
-		$delete_url = skyphusion_ai_vectorize_url( $credentials['account_id'], (string) $config['index'], 'delete_by_ids' );
-		$deleted    = skyphusion_ai_vectorize_request(
-			'POST',
-			$delete_url,
-			$credentials['token'],
-			(string) wp_json_encode( array( 'ids' => $drop ) ),
-			'application/json'
-		);
-		if ( is_wp_error( $deleted ) ) {
+		$deleted = skyphusion_ai_embed_delete_ids( $drop, $account, $current, $credentials['token'] );
+		if ( 'removed' !== $deleted ) {
 			// Without the hash, the next try stores the post and drops the old passages again.
 			skyphusion_ai_embed_hash_set( $post_id, '' );
-			skyphusion_ai_embed_removal_pending( $post_id, $old );
+			skyphusion_ai_embed_pending_write( $post_id, $account, $current, $old );
 			skyphusion_ai_embed_fail_set( $post_id, true );
 			return array(
 				'state'     => 'blocked',
-				'unreached' => skyphusion_ai_embed_unreached( $deleted ),
+				'unreached' => 'unreached' === $deleted,
 			);
 		}
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $new_count, $hash );
 		// Old text of a public post is not hidden, so a deploy need not wait for it.
 		if ( ! skyphusion_ai_embed_is_public( $post_id ) ) {
 			skyphusion_ai_embed_removal_stamp();
@@ -2717,6 +2884,20 @@ function skyphusion_ai_embed_handle_count() {
 }
 
 /**
+ * Ids of the posts that have a place record.
+ *
+ * @return array<int, int>
+ */
+function skyphusion_ai_embed_recorded_ids() {
+	global $wpdb;
+	if ( ! isset( $wpdb->postmeta ) || ! method_exists( $wpdb, 'get_col' ) ) {
+		return array();
+	}
+	$found = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", skyphusion_ai_embed_places_key() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	return array_map( 'intval', (array) $found );
+}
+
+/**
  * Delete the index only when the admin asked.
  *
  * @param bool $confirmed True only after the admin asked.
@@ -2737,11 +2918,15 @@ function skyphusion_ai_embed_delete_index( $confirmed ) {
 	$config['enabled'] = 0;
 	$config['model']   = '';
 	update_option( skyphusion_ai_embed_option_name(), $config, false );
-	// Only the rows for the deleted index are finished.
+	// Only the rows and places of exactly this account and index are finished.
+	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
 	foreach ( (array) skyphusion_ai_embed_pending_removals() as $row ) {
-		if ( $row['account'] === $credentials['account_id'] && $row['index'] === $config['index'] ) {
+		if ( '' !== $account && $row['account'] === $account && $row['index'] === $config['index'] ) {
 			skyphusion_ai_embed_removal_forget( $row['name'] );
 		}
+	}
+	foreach ( skyphusion_ai_embed_recorded_ids() as $post_id ) {
+		skyphusion_ai_embed_place_drop( $post_id, $account, (string) $config['index'] );
 	}
 	return array( 'state' => 'deleted' );
 }
@@ -3013,15 +3198,15 @@ function skyphusion_ai_embed_hidden_query( $wpdb ) {
 	if ( isset( $wpdb->posts ) && function_exists( 'get_post_types' ) && function_exists( 'is_post_type_viewable' ) ) {
 		$types = array_values( array_filter( get_post_types(), 'is_post_type_viewable' ) );
 	}
-	$keys = array( skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key() );
+	$keys = array( skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key(), skyphusion_ai_embed_places_key() );
 	if ( array() === $types ) {
-		return $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s)", $keys[0], $keys[1] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s)", $keys[0], $keys[1], $keys[2] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 	$marks = implode( ', ', array_fill( 0, count( $types ), '%s' ) );
 	$sql   = "SELECT DISTINCT m.post_id FROM {$wpdb->postmeta} AS m"
 		. " LEFT JOIN {$wpdb->posts} AS p ON p.ID = m.post_id"
 		. " LEFT JOIN {$wpdb->posts} AS above ON above.ID = p.post_parent"
-		. ' WHERE m.meta_key IN (%s, %s) AND ( p.ID IS NULL'
+		. ' WHERE m.meta_key IN (%s, %s, %s) AND ( p.ID IS NULL'
 		. " OR p.post_password <> '' OR ( p.post_status <> 'publish' AND NOT ( p.post_status = 'inherit' AND p.post_type = 'attachment' ) )"
 		. " OR ( p.post_type = 'attachment' AND above.ID IS NOT NULL AND ( above.post_password <> '' OR above.post_status <> 'publish' ) )"
 		. " OR p.post_type NOT IN ({$marks}) )";
@@ -3052,7 +3237,7 @@ function skyphusion_ai_embed_hidden_ids() {
 	$seen   = 0;
 	foreach ( $found as $id ) {
 		$id = (int) $id;
-		if ( ( '' !== skyphusion_ai_embed_hash_get( $id ) || 0 < skyphusion_ai_embed_part_count( $id ) ) && ! skyphusion_ai_embed_is_public( $id ) ) {
+		if ( array() !== skyphusion_ai_embed_places( $id ) && ! skyphusion_ai_embed_is_public( $id ) ) {
 			$hidden[] = $id;
 		}
 		++$seen;
@@ -3136,11 +3321,17 @@ function skyphusion_ai_embed_remove_hidden( $config ) {
 	if ( '' === $credentials['account_id'] || '' === $credentials['token'] ) {
 		return $failed;
 	}
+	$deleted = false;
 	foreach ( $hidden as $id ) {
 		$removed = skyphusion_ai_embed_remove( $id, $config, $credentials );
-		if ( 'removed' !== $removed['state'] ) {
+		if ( 'blocked' === $removed['state'] ) {
 			return $failed;
 		}
+		$deleted = $deleted || 'removed' === $removed['state'];
+	}
+	// Entries that are not in this index do not stop a deploy.
+	if ( ! $deleted ) {
+		return '';
 	}
 	return __( 'The Worker was not deployed. Hidden posts were still in the index, and the plugin removed them. Wait a few minutes, then deploy again.', 'skyphusion-ai' );
 }
@@ -3293,7 +3484,7 @@ function skyphusion_ai_embed_sync_images( $post ) {
 		if ( ! is_array( $child ) || ! isset( $child['ID'], $child['post_parent'] ) || (int) $child['post_parent'] !== $parent ) {
 			continue;
 		}
-		if ( '' !== skyphusion_ai_embed_hash_get( (int) $child['ID'] ) || 0 < skyphusion_ai_embed_part_count( (int) $child['ID'] ) ) {
+		if ( array() !== skyphusion_ai_embed_places( (int) $child['ID'] ) ) {
 			if ( 0 === $left ) {
 				skyphusion_ai_embed_removal_pending( (int) $child['ID'], skyphusion_ai_embed_part_count( (int) $child['ID'] ) );
 				continue;
@@ -3403,6 +3594,7 @@ function skyphusion_ai_embed_render() {
 	echo '<p>' . esc_html__( 'The count reads the posts in small steps, so a large store does not slow this screen. Count again after you change the choices below.', 'skyphusion-ai' ) . '</p>';
 	echo '<p>' . esc_html__( 'Password-protected posts stay out. The embeddings limit does not stop the other tools.', 'skyphusion-ai' ) . '</p>';
 	skyphusion_ai_embed_render_progress();
+	skyphusion_ai_embed_render_unfinished();
 	if ( ! empty( $config['created'] ) ) {
 		echo '<p>' . esc_html__( 'The index exists. A saved post is sent again only when its text changes.', 'skyphusion-ai' ) . '</p>';
 	}
@@ -3638,6 +3830,7 @@ function skyphusion_ai_embed_tally( $posts, $config ) {
 	$embedded = 0;
 	$waiting  = 0;
 	$failed   = 0;
+	$unknown  = 0;
 	$fields   = array();
 	if ( isset( $config['fields'] ) && is_array( $config['fields'] ) ) {
 		$fields = $config['fields'];
@@ -3655,17 +3848,20 @@ function skyphusion_ai_embed_tally( $posts, $config ) {
 			++$failed;
 			continue;
 		}
-		$hash = hash( 'sha256', $text );
-		if ( skyphusion_ai_embed_hash_get( $post_id ) === $hash ) {
+		$here = skyphusion_ai_embed_stored_here( $post_id, hash( 'sha256', $text ) );
+		if ( 'known' === $here ) {
 			++$embedded;
-			continue;
+		} elseif ( 'unknown' === $here ) {
+			++$unknown;
+		} else {
+			++$waiting;
 		}
-		++$waiting;
 	}
 	return array(
 		'embedded' => $embedded,
 		'waiting'  => $waiting,
 		'failed'   => $failed,
+		'unknown'  => $unknown,
 	);
 }
 
@@ -3674,13 +3870,14 @@ function skyphusion_ai_embed_tally( $posts, $config ) {
  *
  * @param array<string, mixed> $config Saved choices.
  * @param int                  $batch  Batch size, or zero for the saved size.
- * @return array{embedded: int, waiting: int, failed: int, batches: int}
+ * @return array{embedded: int, waiting: int, failed: int, unknown: int, batches: int}
  */
 function skyphusion_ai_embed_tally_all( $config, $batch = 0 ) {
 	$sum            = array(
 		'embedded' => 0,
 		'waiting'  => 0,
 		'failed'   => 0,
+		'unknown'  => 0,
 	);
 	$walk           = skyphusion_ai_embed_each_batch(
 		function ( $rows ) use ( &$sum, $config ) {
@@ -3809,8 +4006,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		$post_id = isset( $post['ID'] ) ? (int) $post['ID'] : 0;
 		$text    = skyphusion_ai_embed_text( $post, $fields );
 		$keep    = skyphusion_ai_embed_included( $post, $config ) && '' !== $text;
-		$stored  = skyphusion_ai_embed_hash_get( $post_id );
-		if ( $keep || ( '' === $stored && 1 > skyphusion_ai_embed_part_count( $post_id ) ) ) {
+		if ( $keep || array() === skyphusion_ai_embed_places( $post_id ) ) {
 			continue;
 		}
 		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials );
@@ -3989,6 +4185,7 @@ function skyphusion_ai_embed_move_check( $destination ) {
 function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	$config = skyphusion_ai_embed_config();
 	$ids    = array();
+	$owners = array();
 	foreach ( $posts as $post ) {
 		if ( ! is_array( $post ) ) {
 			continue;
@@ -3997,8 +4194,10 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		if ( '' === skyphusion_ai_embed_hash_get( $post_id ) ) {
 			continue;
 		}
-		foreach ( skyphusion_ai_embed_passage_ids( $post_id, skyphusion_ai_embed_part_count( $post_id ) ) as $vector_id ) {
-			$ids[] = $vector_id;
+		$held = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, skyphusion_ai_embed_account(), (string) $config['index'] ) );
+		foreach ( skyphusion_ai_embed_passage_ids( $post_id, $held ) as $vector_id ) {
+			$ids[]                = $vector_id;
+			$owners[ $vector_id ] = $post_id;
 		}
 	}
 	if ( array() === $ids ) {
@@ -4041,7 +4240,8 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	} elseif ( isset( $read['result']['vectors'] ) && is_array( $read['result']['vectors'] ) ) {
 		$rows = $read['result']['vectors'];
 	}
-	$lines = array();
+	$lines  = array();
+	$copied = array();
 	foreach ( $rows as $row ) {
 		if ( ! is_array( $row ) || ! isset( $row['id'] ) || ! isset( $row['values'] ) || ! is_array( $row['values'] ) ) {
 			continue;
@@ -4068,6 +4268,9 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		$encoded = wp_json_encode( $line );
 		if ( is_string( $encoded ) ) {
 			$lines[] = $encoded;
+			if ( isset( $owners[ $line['id'] ] ) ) {
+				$copied[ $owners[ $line['id'] ] ] = true;
+			}
 		}
 	}
 	if ( array() === $lines ) {
@@ -4089,6 +4292,23 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 			'state' => 'blocked',
 			'moved' => 0,
 		);
+	}
+	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
+	foreach ( array_keys( $copied ) as $post_id ) {
+		// The read found the post in the current index, so that place is known too.
+		// Each place keeps the hash of the text that it holds, not the last one stored elsewhere.
+		$current = (string) $config['index'];
+		$places  = skyphusion_ai_embed_places( $post_id );
+		$at      = skyphusion_ai_embed_place_at( $places, $account, $current );
+		if ( 0 > $at ) {
+			$at = skyphusion_ai_embed_unknown_at( $places );
+		}
+		$hash  = 0 > $at ? '' : $places[ $at ]['hash'];
+		$count = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, $account, $current ) );
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $count, $hash );
+		// A target that may hold more passages is stored again, which trims it.
+		$there = skyphusion_ai_embed_place_count( $post_id, $account, $target );
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $target, max( $count, $there ), $there > $count ? '' : $hash );
 	}
 	return array(
 		'state' => 'copied',
@@ -4165,6 +4385,20 @@ function skyphusion_ai_embed_cli_status( $assoc_args ) {
 	WP_CLI::log( 'embed_embedded=' . (string) $tally['embedded'] );
 	WP_CLI::log( 'embed_waiting=' . (string) $tally['waiting'] );
 	WP_CLI::log( 'embed_failed=' . (string) $tally['failed'] );
+	WP_CLI::log( 'embed_place_unknown=' . (string) $tally['unknown'] );
+	$unfinished = skyphusion_ai_embed_unfinished();
+	if ( null === $unfinished ) {
+		WP_CLI::log( 'embed_unremoved=unread' );
+	} else {
+		WP_CLI::log( 'embed_unremoved_here=' . (string) $unfinished['here'] );
+		WP_CLI::log( 'embed_unremoved_other=' . (string) array_sum( $unfinished['other'] ) );
+		foreach ( $unfinished['other'] as $account => $count ) {
+			$shown = skyphusion_ai_provider_account_id( $account );
+			WP_CLI::log( 'embed_unremoved_account=' . ( '' === $shown ? 'invalid' : $shown ) . ':' . (string) $count );
+		}
+		WP_CLI::log( 'embed_unremoved_unknown=' . (string) $unfinished['unknown'] );
+		WP_CLI::log( 'embed_unremoved_not_in_index=' . (string) $unfinished['absent'] );
+	}
 	WP_CLI::log( 'embed_batches=' . (string) $tally['batches'] );
 	if ( ! isset( $assoc_args['store'] ) ) {
 		return;
@@ -4366,5 +4600,6 @@ add_action( 'admin_post_skyphusion_ai_embed_rebuild', 'skyphusion_ai_embed_handl
 add_action( 'admin_post_skyphusion_ai_embed_delete', 'skyphusion_ai_embed_handle_delete' );
 add_action( 'wp_ajax_skyphusion_ai_embed_count', 'skyphusion_ai_embed_handle_count' );
 
+require_once __DIR__ . '/embed-places.php';
 require_once __DIR__ . '/embed-step.php';
 require_once __DIR__ . '/related.php';

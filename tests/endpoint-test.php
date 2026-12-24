@@ -158,6 +158,7 @@ require __DIR__ . '/search-ability-test.php';
 require __DIR__ . '/abilities-test.php';
 require __DIR__ . '/llms-test.php';
 require __DIR__ . '/reader-visibility-test.php';
+require __DIR__ . '/embed-places-test.php';
 require __DIR__ . '/admin-screen-test.php';
 // LAST on purpose. cold-path-test.php sets CLOUDFLARE_API_KEY and restores
 // it; running it last means no earlier file can read the value it sets.

@@ -430,6 +430,9 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 	$ids   = skyphusion_ai_embed_ids();
 	$todo  = skyphusion_ai_embed_next_ids( $ids, (int) $cursor['after'], $size );
 	$posts = skyphusion_ai_embed_load_page( $todo );
+	// Records from 0.9.1 get their place from one read for each 20 posts. A
+	// failed read writes nothing, and the store of that post reads again.
+	skyphusion_ai_embed_resolve( $todo );
 	foreach ( $todo as $id ) {
 		if ( isset( $posts[ $id ] ) ) {
 			$done  = call_user_func( $sync, $posts[ $id ] );

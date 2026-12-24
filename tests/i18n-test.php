@@ -170,6 +170,7 @@ foreach (array_merge(array_keys($i18n_floors), array(
     'includes/routes.php',
     'includes/search-stock.php',
     'includes/embed.php',
+    'includes/embed-places.php',
     'includes/related.php',
     'includes/insights.php',
     'includes/assistant.php',
