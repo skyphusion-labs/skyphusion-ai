@@ -163,6 +163,16 @@ The plugin reads the address again after the upload.
 It tells you when another site deployed at the same time.
 These checks stop a mistake. They do not stop a person who has a token for the account.
 
+## http and https
+
+The Worker accepts the chat only from pages with the same scheme as your Site Address.
+If the Site Address starts with http, the chat works only on http pages.
+The deploy says this when it succeeds.
+
+A deploy does not move a live Worker from https to http.
+It stops and uploads nothing. Change the Site Address to https in Settings, General, then deploy again.
+If you want http, remove the Worker first, then deploy.
+
 ## A deploy that is not confirmed
 
 The reply from Cloudflare to an upload can be lost. A request can also stop during the upload.

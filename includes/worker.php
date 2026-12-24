@@ -715,6 +715,12 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	if ( null !== $stop ) {
 		return $stop;
 	}
+	// An http origin would refuse each request from the https pages of this site,
+	// and the hourly call would send the secret without encryption.
+	$plain = 0 === strpos( $origin, 'http:' );
+	if ( $plain && 'https' === $live['scheme'] ) {
+		return new WP_Error( 'skyphusion_ai_worker_downgrade', __( 'The Worker was not deployed. The live Worker uses https, but the Site Address starts with http. Change the Site Address to https in Settings, General, then deploy again.', 'skyphusion-ai' ) );
+	}
 	// A request can die during the upload. The flag and the account id must be
 	// saved before it, so that the site still knows about a Worker.
 	$record  = skyphusion_ai_worker_saved();
@@ -821,7 +827,10 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 		return skyphusion_ai_worker_save_error();
 	}
 	skyphusion_ai_worker_clear_pending();
-	return array( 'url' => skyphusion_ai_worker_url() );
+	return array(
+		'url'  => skyphusion_ai_worker_url(),
+		'note' => $plain ? __( 'The chat works only on http pages, because the Site Address starts with http.', 'skyphusion-ai' ) : '',
+	);
 }
 
 /**
@@ -1036,13 +1045,15 @@ function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
 			return array(
 				'state'   => 'missing',
 				'address' => '',
+				'scheme'  => '',
 			);
 		}
 		return $settings;
 	}
-	$theirs  = skyphusion_ai_worker_live_key( isset( $settings['result']['bindings'] ) ? $settings['result']['bindings'] : array() );
-	$address = skyphusion_ai_worker_shown_address( $theirs );
-	$state   = 'other';
+	$bindings = isset( $settings['result']['bindings'] ) ? $settings['result']['bindings'] : array();
+	$theirs   = skyphusion_ai_worker_live_key( $bindings );
+	$address  = skyphusion_ai_worker_shown_address( $theirs );
+	$state    = 'other';
 	if ( '' === $theirs ) {
 		$state = 'unknown';
 	} elseif ( skyphusion_ai_worker_site_key( skyphusion_ai_worker_site_url() ) === $theirs ) {
@@ -1051,9 +1062,17 @@ function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
 		// An address that cannot be shown whole cannot be chosen.
 		$state = 'unknown';
 	}
+	// The key has no scheme, because http and https are one site.
+	$scheme = '';
+	foreach ( 'same' === $state ? $bindings : array() as $binding ) {
+		if ( isset( $binding['name'], $binding['text'] ) && 'SITE_URL' === $binding['name'] ) {
+			$scheme = strtolower( (string) wp_parse_url( $binding['text'], PHP_URL_SCHEME ) );
+		}
+	}
 	return array(
 		'state'   => $state,
 		'address' => 'unknown' === $state ? '' : $address,
+		'scheme'  => $scheme,
 	);
 }
 
@@ -1607,7 +1626,7 @@ function skyphusion_ai_worker_cli_deploy( $args = array(), $assoc_args = array()
 		return;
 	}
 	if ( class_exists( 'WP_CLI' ) ) {
-		WP_CLI::success( $result['url'] );
+		WP_CLI::success( trim( $result['url'] . ' ' . $result['note'] ) );
 	}
 }
 
@@ -1919,7 +1938,7 @@ function skyphusion_ai_worker_deploy_answer( $result ) {
 	} else {
 		$notice = array(
 			'ok'      => true,
-			'message' => __( 'The Worker is deployed.', 'skyphusion-ai' ),
+			'message' => trim( __( 'The Worker is deployed.', 'skyphusion-ai' ) . ' ' . $result['note'] ),
 		);
 	}
 	if ( function_exists( 'set_transient' ) ) {

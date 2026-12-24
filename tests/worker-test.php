@@ -494,8 +494,12 @@ $worker_origin_sent = static function ($request_home, callable $run) use (&$work
 $GLOBALS['cfais_options']['home'] = 'http://shop.example';
 $worker_could = $GLOBALS['cfais_can'] ?? array();
 $GLOBALS['cfais_can']['manage_options'] = true;
+// The live Worker is this site over http.
+$worker_https_bodies = $worker_ok_bodies;
+$worker_ok_bodies[0] = $worker_ok_bodies[5] = $worker_binding('http://shop.example');
 expect('the settings button sends the saved scheme', $worker_origin_sent('https://shop.example', 'skyphusion_ai_worker_handle_deploy'), 'http://shop.example');
 expect('WP-CLI sends the same bytes', $worker_origin_sent('http://shop.example', 'skyphusion_ai_worker_cli_deploy'), 'http://shop.example');
+$worker_ok_bodies = $worker_https_bodies;
 unset($GLOBALS['cfais_options']['home']);
 $GLOBALS['cfais_can'] = $worker_could;
 delete_transient(skyphusion_ai_worker_notice_key());
@@ -1041,6 +1045,63 @@ foreach (array('no binding' => $worker_unknown['no binding'], 'two bindings' => 
 }
 // Issue #326. This host with another scheme is not this site.
 $worker_stopped('this host with the ftp scheme', $worker_run(array_merge(array($worker_binding('ftp://shop.example')), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
+// A redeploy does not move a live https Worker to http.
+$worker_http_note = 'The chat works only on http pages, because the Site Address starts with http.';
+$worker_https_live = $worker_binding('https://shop.example');
+$worker_http_live = $worker_binding('http://shop.example');
+$worker_could = $GLOBALS['cfais_can'] ?? array();
+$GLOBALS['cfais_can']['manage_options'] = true;
+$GLOBALS['cfais_options']['home'] = 'http://shop.example';
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
+foreach (array('http://shop.example', 'https://shop.example') as $worker_request) {
+    $GLOBALS['cfais_home'] = $worker_request;
+    $worker_case = 'https to http, request ' . $worker_request;
+    $worker_stopped($worker_case, $worker_run(array_merge(array($worker_https_live), $worker_upload)), 'skyphusion_ai_worker_downgrade');
+    expect($worker_case . ': no flag', isset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending']), false);
+    $worker_stopped($worker_case . ' with a choice', $worker_run(array_merge(array($worker_https_live), $worker_upload), 'shop.example'), 'skyphusion_ai_worker_downgrade');
+    $GLOBALS['cfais_bodies'] = array_merge(array($worker_https_live), $worker_upload);
+    $GLOBALS['cfais_calls'] = 0;
+    skyphusion_ai_worker_handle_deploy();
+    $worker_notice = get_transient(skyphusion_ai_worker_notice_key());
+    expect($worker_case . ': the button refuses', array($GLOBALS['cfais_calls'], $worker_notice['ok'] ?? null, strpos($worker_notice['message'] ?? '', 'The live Worker uses https') !== false), array(1, false, true));
+    $GLOBALS['cfais_bodies'] = array_merge(array($worker_https_live), $worker_upload);
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_cli_error'] = '';
+    skyphusion_ai_worker_cli_deploy();
+    expect($worker_case . ': WP-CLI refuses', array($GLOBALS['cfais_calls'], strpos($GLOBALS['cfais_cli_error'], 'Change the Site Address to https') !== false), array(1, true));
+}
+unset($GLOBALS['cfais_home']);
+$worker_http_bodies = $worker_ok_bodies;
+$worker_http_bodies[0] = $worker_http_bodies[5] = $worker_http_live;
+$worker_result = $worker_run($worker_http_bodies);
+expect('http to http deploys with the sentence', $worker_result['note'] ?? null, $worker_http_note);
+$worker_none_bodies = $worker_http_bodies;
+$worker_none_bodies[0] = $worker_none;
+$worker_result = $worker_run($worker_none_bodies, '', array(404));
+expect('no live Worker and http deploys with the sentence', $worker_result['note'] ?? null, $worker_http_note);
+$GLOBALS['cfais_bodies'] = $worker_none_bodies;
+$GLOBALS['cfais_statuses'] = array(404);
+skyphusion_ai_worker_handle_deploy();
+$GLOBALS['cfais_statuses'] = array();
+expect('the screen text adds the sentence', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker is deployed. ' . $worker_http_note);
+$GLOBALS['cfais_bodies'] = $worker_http_bodies;
+$GLOBALS['cfais_cli_success'] = '';
+skyphusion_ai_worker_cli_deploy();
+expect('the terminal text adds the sentence', $GLOBALS['cfais_cli_success'], 'https://skyphusion-ai.example-sub.workers.dev ' . $worker_http_note);
+// The saved https address moves a live http Worker up, on any request.
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
+$GLOBALS['cfais_home'] = 'http://shop.example';
+$worker_up_bodies = $worker_ok_bodies;
+$worker_up_bodies[0] = $worker_http_live;
+$worker_result = $worker_run($worker_up_bodies);
+expect('http to https deploys with no sentence', $worker_result['note'] ?? null, '');
+$GLOBALS['cfais_bodies'] = $worker_up_bodies;
+skyphusion_ai_worker_handle_deploy();
+expect('a saved https address adds no sentence', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker is deployed.');
+unset($GLOBALS['cfais_options']['home'], $GLOBALS['cfais_home']);
+$GLOBALS['cfais_can'] = $worker_could;
+delete_transient(skyphusion_ai_worker_notice_key());
+
 // N3. No script deploys. Each other reply stops.
 $worker_result = $worker_run(array_merge(array($worker_none), $worker_upload), '', array(404));
 expect('a missing script deploys', is_wp_error($worker_result), false);
