@@ -45,6 +45,11 @@ if (!function_exists('delete_option')) {
     // Same body as reset-test.php, which loads later and would otherwise lose.
     function delete_option($name)
     {
+        if (($GLOBALS['cfais_option_delete_fails'] ?? '') === $name) {
+            return false;
+        }
+        // Whether the Worker lock was held at the time of this delete.
+        $GLOBALS['cfais_deleted_locked'][$name] = isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']);
         unset($GLOBALS['cfais_options'][$name]);
         if ('skyphusion_ai_settings' === $name) {
             $GLOBALS['cfais_stored'] = array();

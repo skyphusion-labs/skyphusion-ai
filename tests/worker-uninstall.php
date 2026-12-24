@@ -1,0 +1,152 @@
+<?php
+/**
+ * Run uninstall.php as WordPress does: no plugin loaded, only core functions.
+ * Issue #294. The first argument names the case. The result is one JSON line.
+ */
+
+$case = $argv[1] ?? 'ours';
+define('ABSPATH', sys_get_temp_dir() . '/');
+define('WP_UNINSTALL_PLUGIN', 'skyphusion-ai/uninstall.php');
+define('WP_CLI', true);
+if ('no_credentials' !== $case) {
+    putenv('CLOUDFLARE_API_KEY=uninstall-stand-in-token');
+    putenv('CLOUDFLARE_ACCOUNT_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+} else {
+    putenv('CLOUDFLARE_API_KEY');
+    putenv('CLOUDFLARE_ACCOUNT_ID');
+}
+
+$GLOBALS['calls'] = array();
+$GLOBALS['commands'] = array();
+$GLOBALS['options'] = array(
+    'skyphusion_ai_settings' => array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+    'skyphusion_ai_worker' => array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+    'skyphusion_ai_worker_deploy.lock' => 1,
+);
+
+class WP_Error
+{
+    public function __construct(private string $code = '', public string $message = '')
+    {
+    }
+    public function get_error_code()
+    {
+        return $this->code;
+    }
+    public function get_error_message()
+    {
+        return $this->message;
+    }
+}
+class WP_CLI
+{
+    public static function add_command($name, $callback)
+    {
+        $GLOBALS['commands'][] = $name;
+    }
+}
+class WP_Upgrader
+{
+    public static function create_lock($name, $timeout = null)
+    {
+        return true;
+    }
+    public static function release_lock($name)
+    {
+        return true;
+    }
+}
+class Uninstall_Wpdb
+{
+    public $options = 'wp_options';
+    public function esc_like($text)
+    {
+        return $text;
+    }
+    public function prepare($query, ...$args)
+    {
+        return $query;
+    }
+    public function get_col($query)
+    {
+        return array();
+    }
+}
+$GLOBALS['wpdb'] = new Uninstall_Wpdb();
+
+foreach (array('add_action', 'add_filter', 'remove_action', 'remove_filter', 'add_shortcode', 'register_activation_hook', 'register_deactivation_hook', 'wp_clear_scheduled_hook', 'delete_transient') as $name) {
+    eval('function ' . $name . '() { return true; }');
+}
+function plugin_basename($file)
+{
+    return basename(dirname($file)) . '/' . basename($file);
+}
+function __($text, $domain = '')
+{
+    return $text;
+}
+function get_option($name, $default = false)
+{
+    return array_key_exists($name, $GLOBALS['options']) ? $GLOBALS['options'][$name] : $default;
+}
+function delete_option($name)
+{
+    unset($GLOBALS['options'][$name]);
+    return true;
+}
+function home_url($path = '')
+{
+    return 'https://shop.example' . $path;
+}
+function wp_parse_url($url, $component = -1)
+{
+    return parse_url($url, $component);
+}
+function is_wp_error($value)
+{
+    return $value instanceof WP_Error;
+}
+function wp_remote_request($url, $args = array())
+{
+    global $case;
+    $GLOBALS['calls'][] = array(
+        'method' => $args['method'],
+        'url' => $url,
+        'timeout' => $args['timeout'],
+        'settings_saved' => isset($GLOBALS['options']['skyphusion_ai_settings']),
+    );
+    if ('unreachable' === $case) {
+        return new WP_Error('http_request_failed', 'timed out');
+    }
+    if ('throws' === $case) {
+        throw new RuntimeException('transport');
+    }
+    $site = 'other_site' === $case ? 'https://other.example' : 'https://shop.example';
+    return array('body' => json_encode(array(
+        'success' => true,
+        'result' => array('bindings' => array(array('type' => 'plain_text', 'name' => 'SITE_URL', 'text' => $site))),
+    )));
+}
+function wp_remote_retrieve_body($response)
+{
+    return $response['body'];
+}
+function wp_remote_retrieve_response_code($response)
+{
+    return 200;
+}
+
+if ('loaded' === $case) {
+    function skyphusion_ai_settings()
+    {
+        return array();
+    }
+}
+
+require dirname(__DIR__) . '/uninstall.php';
+
+echo json_encode(array(
+    'calls' => $GLOBALS['calls'],
+    'commands' => $GLOBALS['commands'],
+    'options' => array_keys($GLOBALS['options']),
+));

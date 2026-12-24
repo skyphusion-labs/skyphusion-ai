@@ -26,7 +26,7 @@ The search box is Cloudflare's own snippet. The page does not contain an API tok
 
 The license is GPL-2.0-or-later. The plugin needs WordPress 6.4 and PHP 8.0. The AI Client provider registers on WordPress 7.0 and later. It needs the text and image generation interfaces to be present. Search and the embeddings helper still run without those interfaces.
 
-Deactivating the plugin clears its WordPress cron jobs and keeps its settings and embedding progress. Reactivating resumes an active embedding pass. Deleting the plugin clears its local settings, job state, and database cache. Cache entries held only by an external object cache expire on its own schedule. Existing post text, post metadata, Connectors credentials, Vectorize data, and deployed Workers stay in place. On multisite, this cleanup applies to the current site. A network-wide cleanup needs a separate per-site operation.
+Deactivating the plugin clears its WordPress cron jobs and keeps its settings and embedding progress. Reactivating resumes an active embedding pass. Deleting the plugin clears its local settings, job state, and database cache. Cache entries held only by an external object cache expire on its own schedule. Existing post text, post metadata, Connectors credentials and Vectorize data stay in place. Deleting the plugin tries once to remove the assistant Worker, and the Worker stays when that try fails. See [docs/worker.md](docs/worker.md). A plugin update, a reset or a changed setting does not change a live Worker. On multisite, this cleanup applies to the current site. A network-wide cleanup needs a separate per-site operation.
 
 ## Connect a site
 
