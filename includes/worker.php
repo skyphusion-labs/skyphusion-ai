@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Raise this when the Worker script or its bindings change. A live Worker with
  * an older number is behind.
  */
-const SKYPHUSION_AI_WORKER_REVISION = 1;
+const SKYPHUSION_AI_WORKER_REVISION = 2;
 
 /**
  * Rate limit bindings. The two namespace ids must differ. The period is 10 or
@@ -274,21 +274,26 @@ function skyphusion_ai_worker_url_parts( $url ) {
 		return array();
 	}
 	$url   = (string) $url;
-	$ascii = (string) preg_replace_callback(
-		'/[\x80-\xFF]/',
-		static function ( $found ) {
-			return sprintf( '%%%02X', ord( $found[0] ) );
-		},
-		$url
-	);
+	$ascii = $url;
+	// The percent sign is encoded too, so that text which was already there stays.
+	$encoded = 1 === preg_match( '/[\x80-\xFF]/', $url );
+	if ( $encoded ) {
+		$ascii = (string) preg_replace_callback(
+			'/[%\x80-\xFF]/',
+			static function ( $found ) {
+				return sprintf( '%%%02X', ord( $found[0] ) );
+			},
+			$url
+		);
+	}
 	$parts = wp_parse_url( $ascii );
 	if ( ! is_array( $parts ) ) {
 		return array();
 	}
 	foreach ( array( 'host', 'path' ) as $name ) {
-		if ( $ascii !== $url && isset( $parts[ $name ] ) ) {
+		if ( $encoded && isset( $parts[ $name ] ) ) {
 			$parts[ $name ] = (string) preg_replace_callback(
-				'/%([89A-F][0-9A-F])/',
+				'/%([0-9A-F]{2})/',
 				static function ( $found ) {
 					return chr( (int) hexdec( $found[1] ) );
 				},
@@ -335,14 +340,43 @@ function skyphusion_ai_worker_origin( $url ) {
 	$scheme = strtolower( (string) $parts['scheme'] );
 	$host   = skyphusion_ai_worker_ascii_host( (string) $parts['host'] );
 	$port   = isset( $parts['port'] ) ? (int) $parts['port'] : null;
-	if ( '' === $host || 0 === $port ) {
+	// The IDN step can make a colon or a slash, which gives another address.
+	$name = '#\A(?:(?:[a-z0-9_-]+\.)*[a-z0-9_-]+\.?|\[[0-9a-f:.]+\])\z#';
+	if ( 1 !== preg_match( $name, $host ) || 0 === $port ) {
 		return '';
 	}
 	$origin = $scheme . '://' . $host;
 	if ( null !== $port && ! ( 'https' === $scheme && 443 === $port ) && ! ( 'http' === $scheme && 80 === $port ) ) {
 		$origin .= ':' . $port;
 	}
-	return $origin;
+	return skyphusion_ai_worker_origin_ok( $origin ) ? $origin : '';
+}
+
+/**
+ * The origin with the host as it is, for a server that cannot convert it.
+ *
+ * Only a site key uses this, so that the site can still know and remove its own
+ * Worker. A deploy does not use it. The host keeps its own bytes, so it is
+ * never equal to an ASCII host.
+ *
+ * @param string $url A web address.
+ * @return string Empty unless idn_to_ascii() is missing and only the letters of the host are in the way.
+ */
+function skyphusion_ai_worker_raw_origin( $url ) {
+	if ( function_exists( 'idn_to_ascii' ) ) {
+		return '';
+	}
+	$parts = skyphusion_ai_worker_url_parts( $url );
+	if ( ! isset( $parts['host'] ) || 1 !== preg_match( '/[\x80-\xFF]/', (string) $parts['host'] ) ) {
+		return '';
+	}
+	// With ASCII letters in place of the others, all other checks must pass.
+	$stand = skyphusion_ai_worker_origin( (string) preg_replace( '/[\x80-\xFF]+/', 'z', (string) $url ) );
+	if ( '' === $stand ) {
+		return '';
+	}
+	$port = 1 === preg_match( '/:[0-9]+\z/', $stand, $found ) ? $found[0] : '';
+	return substr( $stand, 0, strpos( $stand, '://' ) + 3 ) . strtolower( (string) $parts['host'] ) . $port;
 }
 
 /**
@@ -371,7 +405,11 @@ function skyphusion_ai_worker_site_url() {
 	}
 	$saved  = function_exists( 'get_option' ) ? (string) get_option( 'home', '' ) : '';
 	$scheme = strtolower( (string) wp_parse_url( $saved, PHP_URL_SCHEME ) );
-	return rtrim( (string) home_url( '/', 'http' === $scheme || 'https' === $scheme ? $scheme : null ), '/' );
+	// With no scheme given, WordPress takes the scheme of the request.
+	if ( 'http' !== $scheme && 'https' !== $scheme ) {
+		return '';
+	}
+	return rtrim( (string) home_url( '/', $scheme ), '/' );
 }
 
 /**
@@ -1184,6 +1222,9 @@ function skyphusion_ai_worker_credentials() {
  */
 function skyphusion_ai_worker_site_key( $url ) {
 	$origin = skyphusion_ai_worker_origin( $url );
+	if ( '' === $origin ) {
+		$origin = skyphusion_ai_worker_raw_origin( $url );
+	}
 	if ( '' === $origin ) {
 		return '';
 	}

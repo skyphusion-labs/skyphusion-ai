@@ -199,6 +199,24 @@ const NOCLIENT = 'The request has no client address.';
 await refused('an absent address header is refused', await send(ask, { headers: { 'CF-Connecting-IP': null, 'X-Forwarded-For': '203.0.113.9' } }), 403, NOCLIENT);
 await refused('a broken IPv6 address is refused', await send(ask, { headers: { 'CF-Connecting-IP': '1::2::3' } }), 403, NOCLIENT);
 
+// Issue #303. Only an IP address is a rate limit key.
+const notAddresses = [
+	'abc', '203.0.113.7, 10.0.0.1', '1.2.3.4::', '999.1.1.1', '256.0.0.1', '01.2.3.4', '1.2.3', '1.2.3.4.5', '203.0.113.7:443',
+	'[::1]', '[2001:db8::1]:443', 'fe80::1%eth0', '2001:db8::1, ::2', '2001 :db8::1', '2001:db8', 'g::1', ':::', ':1:2:3:4:5:6:7',
+	'1:2:3:4:5:6:7:8:9', '1:2:3:4:5:6:7::8', '1.2.3.4::1', '::1.2.3.4:1', '1:2:3:4:5:1.2.3.4', '2001:db8::999.1.1.1', '::ffff:01.2.3.4',
+	'0000:0000:0000:0000:0000:ffff:255.255.255.2550',
+];
+for (const bad of notAddresses) {
+	const result = await send(ask, { headers: { 'CF-Connecting-IP': bad } });
+	check('the address "' + bad + '" is refused with no limiter or model call', [result.status, result.keys.length, result.spent], [403, 0, 0]);
+}
+for (const mapped of ['::ffff:198.51.100.4', '::FFFF:198.51.100.4', '::ffff:c633:6404', '0:0:0:0:0:ffff:198.51.100.4', '0000:0000:0000:0000:0000:FFFF:C633:6404']) {
+	check('the mapped address ' + mapped + ' keys on the IPv4 address', await keyFor(mapped), 'skyphusion-ai:client:198.51.100.4');
+}
+check('a dotted end that is not mapped keys on the block', await keyFor('::198.51.100.4'), 'skyphusion-ai:client:0:0:0:0/64');
+check('the longest address is a key', await keyFor('ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255'), 'skyphusion-ai:client:ffff:ffff:ffff:ffff/64');
+check('the highest IPv4 address is a key', await keyFor('255.255.255.255'), 'skyphusion-ai:client:255.255.255.255');
+
 // N6: no limiter, no answer.
 const NOLIMITER = 'The assistant is not available.';
 await refused('no limiter bindings is 503', await send(ask, {}, { RL_CLIENT: undefined, RL_GLOBAL: undefined }), 503, NOLIMITER);

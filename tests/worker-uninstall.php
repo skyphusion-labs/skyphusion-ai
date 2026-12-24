@@ -100,6 +100,11 @@ function __($text, $domain = '')
 }
 function get_option($name, $default = false)
 {
+    // WordPress always has the saved Site Address. The uninstall keeps it.
+    if ('home' === $name) {
+        global $own;
+        return $own;
+    }
     return array_key_exists($name, $GLOBALS['options']) ? $GLOBALS['options'][$name] : $default;
 }
 function delete_option($name)
@@ -107,9 +112,13 @@ function delete_option($name)
     unset($GLOBALS['options'][$name]);
     return true;
 }
+// The nointl cases run with idn_to_ascii disabled, on a host that is not ASCII.
+$own = str_starts_with($case, 'nointl') ? "https://b\xc3\xbccher.example" : 'https://shop.example';
+
 function home_url($path = '')
 {
-    return 'https://shop.example' . $path;
+    global $own;
+    return $own . $path;
 }
 function wp_parse_url($url, $component = -1)
 {
@@ -121,7 +130,7 @@ function is_wp_error($value)
 }
 function wp_remote_request($url, $args = array())
 {
-    global $case;
+    global $case, $own;
     $GLOBALS['calls'][] = array(
         'method' => $args['method'],
         'url' => $url,
@@ -134,7 +143,10 @@ function wp_remote_request($url, $args = array())
     if ('throws' === $case) {
         throw new RuntimeException('transport');
     }
-    $site = 'other_site' === $case ? 'https://other.example' : 'https://shop.example';
+    $site = 'other_site' === $case ? 'https://other.example' : $own;
+    if ('nointl_other' === $case) {
+        $site = "https://k\xc3\xb6ln.example";
+    }
     return array('body' => json_encode(array(
         'success' => true,
         'result' => array('bindings' => array(array('type' => 'plain_text', 'name' => 'SITE_URL', 'text' => $site))),
@@ -158,8 +170,26 @@ if ('loaded' === $case) {
 
 require dirname(__DIR__) . '/uninstall.php';
 
-echo json_encode(array(
+$result = array(
     'calls' => $GLOBALS['calls'],
     'commands' => $GLOBALS['commands'],
     'options' => array_keys($GLOBALS['options']),
-));
+);
+if (str_starts_with($case, 'nointl')) {
+    $result['has_idn'] = function_exists('idn_to_ascii');
+    $live = skyphusion_ai_worker_live('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'uninstall-stand-in-token');
+    $result['state'] = $live['state'];
+    $GLOBALS['calls'] = array();
+    $deploy = skyphusion_ai_worker_deploy();
+    $result['origin'] = skyphusion_ai_worker_origin(skyphusion_ai_worker_site_url());
+    $result['deploy'] = array(is_wp_error($deploy) ? $deploy->get_error_message() : 'deployed', array_column($GLOBALS['calls'], 'method'));
+    $result['keys'] = array(
+        'ascii' => skyphusion_ai_worker_site_key('https://a.example/x'),
+        'solidus' => bin2hex(skyphusion_ai_worker_site_key("https://a.example\xef\xbc\x8fx")),
+        'colon' => skyphusion_ai_worker_site_key("https://a.example\xef\xbc\x9a8443") === skyphusion_ai_worker_site_key('https://a.example:8443'),
+        'port' => bin2hex(skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example:8443/blog/")),
+        'space' => skyphusion_ai_worker_site_key("https://b\xc3\xbc cher.example"),
+        'zero_port' => skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example:0"),
+    );
+}
+echo json_encode($result);

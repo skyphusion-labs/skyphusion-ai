@@ -88,6 +88,9 @@ The Worker uses the model that the last deploy saved.
 Each client can ask 10 questions in 60 seconds.
 All clients together can ask 30 questions in 60 seconds.
 A client is one IPv4 address, or the first 64 bits of an IPv6 address.
+An IPv4-mapped IPv6 address, in any spelling, counts as its IPv4 address.
+The Worker answers with status 403 when the client address is not an IP address.
+A Worker from an older version has older rules. Deploy again when the settings screen says that it is behind.
 The Worker answers with status 429 past a limit.
 If the limiter is not available, the Worker does not answer.
 Cloudflare counts per location, and the counts are approximate.
@@ -123,6 +126,7 @@ The origin is the scheme, the host and the port of the Site Address in Settings,
 The chat works only on that address, with its exact scheme and host.
 A site that also answers on a second host, such as `www`, needs a redirect to the saved host.
 A host with letters that are not ASCII is saved in its `xn--` form. That step needs the PHP `intl` extension.
+Without it, the plugin does not deploy for such a host. It can still remove the Worker of this site.
 The deploy stops when the Site Address does not give an origin that the Worker can check.
 Deploy again after you change the Site Address.
 This stops other web pages in a browser.
@@ -172,6 +176,12 @@ The deploy says this when it succeeds.
 A deploy does not move a live Worker from https to http.
 It stops and uploads nothing. Change the Site Address to https in Settings, General, then deploy again.
 If you want http, remove the Worker first, then deploy.
+
+This stop covers a live Worker of this site only.
+When you choose to replace the Worker of another address, the deploy goes on.
+It says that the chat works only on http pages.
+
+If the saved Site Address does not start with http or https, the plugin does not deploy.
 
 ## A deploy that is not confirmed
 

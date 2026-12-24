@@ -149,17 +149,14 @@ async function skyphusionAiSecretMatches(env, given) {
 // An IPv4 address is the key as it is. One caller commonly holds a whole IPv6
 // /64, so an IPv6 key is the first four groups. An empty string means no key.
 function skyphusionAiClientKey(address) {
-	const value = String(address || '').trim().toLowerCase();
+	const value = String(address || '').toLowerCase();
 	const prefix = RATE_KEY + ':client:';
-	if (!value) {
-		return '';
-	}
-	if (value.indexOf(':') === -1) {
+	const ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
+	if (ipv4.test(value)) {
 		return prefix + value;
 	}
-	const mapped = value.match(/^::ffff:((?:[0-9]{1,3}\.){3}[0-9]{1,3})$/);
-	if (mapped) {
-		return prefix + mapped[1];
+	if (value.length > 45 || value.indexOf(':') === -1 || !/^[0-9a-f:.]+$/.test(value)) {
+		return '';
 	}
 	const halves = value.split('::');
 	if (halves.length > 2) {
@@ -167,9 +164,11 @@ function skyphusionAiClientKey(address) {
 	}
 	const head = halves[0] ? halves[0].split(':') : [];
 	const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
-	const last = tail.length ? tail : head;
-	if (last.length && last[last.length - 1].indexOf('.') !== -1) {
-		last.splice(last.length - 1, 1, '0', '0');
+	// A dotted group is only the last 32 bits of the address.
+	const end = halves.length === 2 ? tail : head;
+	if (end.length && ipv4.test(end[end.length - 1])) {
+		const bytes = end.pop().split('.').map(Number);
+		end.push((bytes[0] * 256 + bytes[1]).toString(16), (bytes[2] * 256 + bytes[3]).toString(16));
 	}
 	const missing = 8 - head.length - tail.length;
 	if (halves.length === 1 ? missing !== 0 : missing < 1) {
@@ -179,7 +178,12 @@ function skyphusionAiClientKey(address) {
 	if (!groups.every(function (group) { return /^[0-9a-f]{1,4}$/.test(group); })) {
 		return '';
 	}
-	return prefix + groups.slice(0, 4).map(function (group) { return parseInt(group, 16).toString(16); }).join(':') + '/64';
+	const numbers = groups.map(function (group) { return parseInt(group, 16); });
+	// ::ffff:0:0/96 is an IPv4 address in every spelling.
+	if (numbers.slice(0, 5).every(function (number) { return number === 0; }) && numbers[5] === 0xffff) {
+		return prefix + [numbers[6] >> 8, numbers[6] & 255, numbers[7] >> 8, numbers[7] & 255].join('.');
+	}
+	return prefix + numbers.slice(0, 4).map(function (number) { return number.toString(16); }).join(':') + '/64';
 }
 
 // No limiter, no answer. The client limit is first, so one caller who is over
