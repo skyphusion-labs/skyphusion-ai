@@ -280,6 +280,7 @@ $GLOBALS['cfai_stock_test_filters'] = $vis_saved_filters;
 $vis_db->ids = array('101', '102', '103', '104', '105');
 foreach (array(101, 102, 103, 104) as $vis_id) {
     skyphusion_ai_embed_hash_set($vis_id, 'stored');
+    embed_place($vis_id);
 }
 $GLOBALS['cfais_status'] = 500;
 $GLOBALS['cfais_bodies'] = array('{"success":false}');
@@ -299,6 +300,7 @@ expect('no deploy when the index records cannot be read', strpos(vis_refusal(), 
 
 // A removal does not wait for the embeddings model to match.
 skyphusion_ai_embed_hash_set(102, 'stored');
+embed_place(102);
 $vis_config = get_option('skyphusion_ai_vectorize', array());
 $vis_config['model'] = 'another-model';
 update_option('skyphusion_ai_vectorize', $vis_config, false);
@@ -361,6 +363,7 @@ $vis_pass = static function () {
 $GLOBALS['cfais_posts_by_id'][107] = embed_post(107, 'Deleted soon', 'Body');
 skyphusion_ai_embed_hash_set(107, 'stored');
 skyphusion_ai_embed_part_set(107, 3);
+embed_place(107);
 $vis_fail();
 skyphusion_ai_embed_on_delete(107);
 // The site deletes the post and its records next.
@@ -393,6 +396,7 @@ vis_set_pending(array());
 $GLOBALS['cfais_posts_by_id'][109] = embed_post(109, 'Trashed', 'Body', array('post_status' => 'trash'));
 skyphusion_ai_embed_hash_set(109, 'stored');
 skyphusion_ai_embed_part_set(109, 1);
+embed_place(109);
 $vis_key = getenv('CLOUDFLARE_API_KEY');
 $vis_settings = $GLOBALS['cfais_settings'] ?? null;
 putenv('CLOUDFLARE_API_KEY');
@@ -405,6 +409,7 @@ $GLOBALS['cfais_settings'] = $vis_settings;
 $GLOBALS['cfais_posts_by_id'][109]['post_status'] = 'publish';
 $vis_text = skyphusion_ai_embed_text($GLOBALS['cfais_posts_by_id'][109], skyphusion_ai_embed_config()['fields']);
 skyphusion_ai_embed_hash_set(109, hash('sha256', $vis_text));
+embed_place(109);
 $vis_pass();
 skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][109]);
 expect('a post that belongs again drops the kept removal', vis_pending(), array());
@@ -414,6 +419,7 @@ expect('and is not removed from the index', $GLOBALS['cfais_calls'], 0);
 $GLOBALS['cfais_posts_by_id'][110] = embed_post(110, 'Shorter', 'Body');
 skyphusion_ai_embed_hash_set(110, 'older');
 skyphusion_ai_embed_part_set(110, 4);
+embed_place(110);
 $GLOBALS['cfais_status'] = 200;
 $GLOBALS['cfais_bodies'] = array('{"result":{"data":[[0.25,0.5]]}}', '{"result":{"data":[[0.25,0.5]]}}', '{"success":true,"result":{}}', '{"success":false}');
 $vis_sync = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][110]);
@@ -501,7 +507,12 @@ foreach ($vis_moves as $vis_what => $vis_move) {
     $GLOBALS['cfais_request_urls'] = array();
     $vis_reply(403, 10000);
     skyphusion_ai_embed_retry_removals();
-    expect('the retry goes to the old ' . $vis_what, strpos($GLOBALS['cfais_request_urls'][0] ?? '', $vis_old_account . '/vectorize/v2/indexes/skyphusion-ai/delete_by_ids') !== false, true);
+    if ('account' === $vis_what) {
+        // A delete for another account is never sent. It waits for that account.
+        expect('a removal for another account sends no request', $GLOBALS['cfais_request_urls'], array());
+    } else {
+        expect('the retry goes to the old index', strpos($GLOBALS['cfais_request_urls'][0] ?? '', $vis_old_account . '/vectorize/v2/indexes/skyphusion-ai/delete_by_ids') !== false, true);
+    }
     expect('the old removal stays after a change of ' . $vis_what, array_keys(vis_pending()), array(302));
     expect('it does not stop a deploy for the new ' . $vis_what, skyphusion_ai_embed_pending_refusal(), '');
     putenv('CLOUDFLARE_API_KEY=' . $vis_old_key);
@@ -537,6 +548,7 @@ foreach (array('cfais_transport_error' => 'the embedding', 'cfais_request_dead' 
     foreach (array(110, 118) as $vis_id) {
         skyphusion_ai_embed_hash_set($vis_id, '');
         skyphusion_ai_embed_part_set($vis_id, 1);
+        embed_place($vis_id);
     }
     $GLOBALS['cfais_status'] = 200;
     $GLOBALS['cfais_bodies'] = array_fill(0, 12, '{"success":true,"result":{"data":[[0.25,0.5]]}}');
@@ -561,6 +573,7 @@ vis_set_pending(array());
 // An edit that only shortens a public post does not make a deploy wait.
 skyphusion_ai_embed_hash_set(110, 'older');
 skyphusion_ai_embed_part_set(110, 4);
+embed_place(110);
 unset($GLOBALS['cfais_options']['skyphusion_ai_embed_removed_at']);
 $GLOBALS['cfais_status'] = 200;
 $GLOBALS['cfais_bodies'] = array('{"result":{"data":[[0.25,0.5]]}}', '{"result":{"data":[[0.25,0.5]]}}', '{"success":true,"result":{}}', '{"success":true,"result":{}}');
@@ -614,6 +627,7 @@ $GLOBALS['cfais_posts_by_id'][113] = embed_post(113, 'Now locked', 'Body', array
 $GLOBALS['cfais_posts_by_id'][114] = embed_post(114, 'Picture', 'Alt', array('post_type' => 'attachment', 'post_status' => 'inherit', 'post_parent' => 113));
 skyphusion_ai_embed_hash_set(114, 'stored');
 skyphusion_ai_embed_part_set(114, 1);
+embed_place(114);
 $vis_posts = $GLOBALS['cfais_wp_posts'] ?? null;
 $GLOBALS['cfais_wp_posts'] = array($GLOBALS['cfais_posts_by_id'][114]);
 $GLOBALS['cfais_status'] = 200;
@@ -633,6 +647,7 @@ $GLOBALS['cfais_posts_by_id'][115] = embed_post(115, 'Second picture', 'Alt', ar
 foreach (array(114, 115) as $vis_id) {
     skyphusion_ai_embed_hash_set($vis_id, 'stored');
     skyphusion_ai_embed_part_set($vis_id, 1);
+    embed_place($vis_id);
 }
 $GLOBALS['cfais_wp_posts'] = array($GLOBALS['cfais_posts_by_id'][114], $GLOBALS['cfais_posts_by_id'][115]);
 vis_set_pending(array());

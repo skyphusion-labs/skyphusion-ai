@@ -79,6 +79,8 @@ function skyphusion_ai_reset_kept_meta_keys() {
 		'_seopress_titles_desc',
 		'_wp_attachment_image_alt',
 		'skyphusion_ai_embed_hash',
+		'skyphusion_ai_embed_parts',
+		'_skyphusion_ai_embed_places',
 		'_skyphusion_ai_decorative_alt',
 	);
 }

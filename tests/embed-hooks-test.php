@@ -190,6 +190,12 @@ $hooks_post = (array) get_post(50);
 $hooks_text = skyphusion_ai_embed_text($hooks_post, array('title', 'content', 'excerpt'));
 $GLOBALS['hooks_meta'][50]['skyphusion_ai_embed_hash'] = hash('sha256', $hooks_text);
 $GLOBALS['hooks_meta'][50]['skyphusion_ai_embed_parts'] = 1;
+$GLOBALS['hooks_meta'][50]['_skyphusion_ai_embed_places'] = array(array(
+    'account' => skyphusion_ai_embed_account(),
+    'index' => 'skyphusion-ai',
+    'count' => 1,
+    'hash' => hash('sha256', $hooks_text),
+));
 $GLOBALS['hooks_terms'][50]['category'] = array('news');
 
 // The REST order: save_post fires, THEN the terms are saved, THEN

@@ -146,6 +146,19 @@ function embed_post($id, $title, $content, $extra = array())
     ), $extra);
 }
 
+// A record with its place, as the plugin writes it after Cloudflare accepts a
+// write with the account and index saved now. Call it after the hash and count.
+function embed_place($id)
+{
+    $meta = $GLOBALS['cfais_embed_meta'][$id] ?? array();
+    $GLOBALS['cfais_embed_meta'][$id]['_skyphusion_ai_embed_places'] = array(array(
+        'account' => skyphusion_ai_embed_account(),
+        'index' => skyphusion_ai_embed_config()['index'],
+        'count' => max(1, (int) ($meta['skyphusion_ai_embed_parts'] ?? 1)),
+        'hash' => (string) ($meta['skyphusion_ai_embed_hash'] ?? ''),
+    ));
+}
+
 // The one database read the Worker deploy check makes.
 class Cfais_Meta_Db
 {
@@ -331,6 +344,7 @@ expect('the rebuild button is registered for admin-post', strpos((string) file_g
 
 // The rebuild starts only from the button or the CLI, then records the version when the pass is done.
 $GLOBALS['cfais_embed_meta'][97]['skyphusion_ai_embed_hash'] = 'old';
+embed_place(97);
 skyphusion_ai_embed_rebuild_start(25);
 expect('a rebuild forgets the stored hash', isset($GLOBALS['cfais_embed_meta'][97]['skyphusion_ai_embed_hash']), false);
 expect('a rebuild alone does not mark the index current', skyphusion_ai_embed_schema_behind(), true);
@@ -377,6 +391,7 @@ update_option('skyphusion_ai_embed_cursor', array(), false);
 // included then has no hash but still has vectors in the index.
 $embed_orphan = embed_post(98, 'Orphan', 'Excluded after the upgrade', array('post_password' => 'locked'));
 $GLOBALS['cfais_embed_meta'][98] = array('skyphusion_ai_embed_parts' => 2);
+embed_place(98);
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_request_urls'] = array();
 $GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}');
@@ -393,6 +408,7 @@ expect('an excluded post that never had vectors reports removed', skyphusion_ai_
 expect('and makes no request', $GLOBALS['cfais_calls'], 0);
 
 $GLOBALS['cfais_embed_meta'][100] = array('skyphusion_ai_embed_parts' => 1);
+embed_place(100);
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}');
 $embed_orphan_recon = skyphusion_ai_embed_reconcile(array(embed_post(100, 'Orphan two', 'Reconcile finds it', array('post_password' => 'locked'))));
@@ -929,6 +945,7 @@ expect('estimate makes no request', $GLOBALS['cfais_calls'], 0);
 expect('estimate does not post', $GLOBALS['cfais_last_post'], array('marker' => 1));
 
 $GLOBALS['cfais_embed_meta'][91]['skyphusion_ai_embed_hash'] = hash('sha256', skyphusion_ai_embed_text(embed_post(91, 'Estimate', 'Four words here'), array('title', 'content', 'excerpt')));
+embed_place(91);
 $GLOBALS['cfais_cli_log'] = array();
 skyphusion_ai_embed_cli(array('status'), array());
 expect('status counts the stored post', strpos(embed_cli_lines(), 'embed_embedded=1') !== false, true);
@@ -964,7 +981,9 @@ expect('search does not write the index', $embed_search_wrote, false);
 $embed_kept = embed_post(92, 'Kept', 'Still here');
 $embed_dropped = embed_post(93, 'Dropped', 'Leave now', array('post_password' => 'locked'));
 $GLOBALS['cfais_embed_meta'][92]['skyphusion_ai_embed_hash'] = hash('sha256', skyphusion_ai_embed_text($embed_kept, array('title', 'content', 'excerpt')));
+embed_place(92);
 $GLOBALS['cfais_embed_meta'][93]['skyphusion_ai_embed_hash'] = 'old-hash';
+embed_place(93);
 $GLOBALS['skyphusion_ai_embed_posts'] = array($embed_kept, $embed_dropped);
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_last_post'] = array('marker' => 1);

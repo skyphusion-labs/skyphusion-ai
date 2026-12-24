@@ -46,6 +46,7 @@ function jobs_line($text)
 function jobs_store($post)
 {
     $GLOBALS['cfais_embed_meta'][(int) $post['ID']]['skyphusion_ai_embed_hash'] = hash('sha256', skyphusion_ai_embed_text($post, array('title', 'content', 'excerpt')));
+    embed_place((int) $post['ID']);
 }
 
 /** Forget every meta row the posts of this file own. */
