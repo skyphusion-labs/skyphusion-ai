@@ -4,6 +4,9 @@
  * already exist. This file adds wp_remote_request and post meta.
  */
 
+// The plugin always loads the Worker file. The site key uses it.
+require_once dirname(__DIR__) . '/includes/worker.php';
+
 // The same store as the lead-guard-test.php transient stand-ins, and the same
 // body reset-test.php defines later. The embeddings count clears its sum.
 if (!function_exists('delete_transient')) {
@@ -37,6 +40,13 @@ if (!function_exists('wp_remote_request')) {
         $GLOBALS['cfais_request_urls'][] = (string) $url;
         if (!empty($GLOBALS['cfais_transport_error']) || !empty($GLOBALS['cfais_request_dead'])) {
             return new WP_Error('http_request_failed', 'The site could not reach Cloudflare.');
+        }
+        // A test can act after the request arrives and before the caller sees a reply.
+        if (isset($GLOBALS['cfais_after_request'])) {
+            $reply = $GLOBALS['cfais_after_request']($url, $args);
+            if (null !== $reply) {
+                return $reply;
+            }
         }
         return array('url' => $url, 'args' => $args);
     }
@@ -73,6 +83,9 @@ if (!function_exists('get_post_meta')) {
 if (!function_exists('update_post_meta')) {
     function update_post_meta($post_id, $key, $value)
     {
+        if (($GLOBALS['cfais_meta_write_fails'] ?? '') === $key) {
+            return false;
+        }
         $GLOBALS['cfais_embed_meta'][(int) $post_id][$key] = $value;
         return true;
     }
@@ -108,7 +121,8 @@ if (!function_exists('get_post')) {
             unset($fixture['post_title']);
             return $fixture;
         }
-        return null;
+        // A post that a test made and stored is still there when the store ends.
+        return $GLOBALS['cfais_made_posts'][$post_id] ?? null;
     }
 }
 if (!function_exists('is_post_publicly_viewable')) {
@@ -135,7 +149,7 @@ if (!function_exists('wp_unslash')) {
 
 function embed_post($id, $title, $content, $extra = array())
 {
-    return array_merge(array(
+    return $GLOBALS['cfais_made_posts'][$id] = array_merge(array(
         'ID' => $id,
         'post_type' => 'post',
         'post_status' => 'publish',
@@ -200,8 +214,12 @@ function embed_ready()
         'fields' => array('title', 'content', 'excerpt'),
         'model' => '@cf/baai/bge-large-en-v1.5',
         'created' => 1,
+        'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     ), false);
 }
+
+// The saved Site Address. It gives each stored entry its site key.
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
 
 $embed_prev_key = getenv('CLOUDFLARE_API_KEY');
 $embed_prev_account = getenv('CLOUDFLARE_ACCOUNT_ID');
@@ -262,6 +280,7 @@ update_option('skyphusion_ai_vectorize', array(
     'fields' => array('title', 'content', 'excerpt'),
     'model' => '@cf/baai/bge-large-en-v1.5',
     'created' => 1,
+    'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
 ), false);
 $embed_kept = skyphusion_ai_embed_apply(array('index' => 'other-name'));
 expect('an existing index keeps its name', $embed_kept['index'], 'skyphusion-ai');
@@ -829,6 +848,7 @@ update_option('skyphusion_ai_vectorize', array(
     'fields' => array('title', 'content', 'excerpt'),
     'model' => '@cf/baai/bge-large-en-v1.5',
     'created' => 1,
+    'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'limit' => 10,
     'day' => skyphusion_ai_neuron_today(),
     'neurons' => 10,
@@ -844,6 +864,7 @@ update_option('skyphusion_ai_vectorize', array(
     'fields' => array('title', 'content', 'excerpt'),
     'model' => '@cf/baai/bge-large-en-v1.5',
     'created' => 1,
+    'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'limit' => 0,
     'day' => skyphusion_ai_neuron_today(),
     'neurons' => 10,
@@ -877,6 +898,7 @@ update_option('skyphusion_ai_vectorize', array(
     'fields' => array('title', 'content', 'excerpt'),
     'model' => '@cf/baai/bge-large-en-v1.5',
     'created' => 1,
+    'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'limit' => 3000,
     'neurons' => 0,
 ), false);
@@ -908,6 +930,7 @@ function embed_cli_off()
         'fields' => array('title', 'content', 'excerpt'),
         'model' => '@cf/baai/bge-large-en-v1.5',
         'created' => 1,
+        'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         'enabled' => 0,
     ), false);
 }
@@ -965,7 +988,7 @@ $GLOBALS['cfais_last_post'] = array('marker' => 1);
 $GLOBALS['cfais_bodies'] = array(
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"result":{"data":[[0.25,0.5]]}}',
-    '{"success":true,"result":{"matches":[{"id":"p91","score":0.5,"metadata":{"title":"Estimate","post_id":"91"}}]}}',
+    '{"success":true,"result":{"matches":[{"id":"p91","score":0.5,"metadata":{"title":"Estimate","post_id":"91","site":"shop.example"}}]}}',
 );
 $GLOBALS['cfais_cli_log'] = array();
 skyphusion_ai_embed_cli(array('search', 'red', 'bats'), array());
@@ -1038,7 +1061,7 @@ $GLOBALS['cfais_request_urls'] = array();
 $GLOBALS['cfais_last_post'] = array('marker' => 1);
 $GLOBALS['cfais_bodies'] = array(
     '{"success":true,"result":{"name":"shop-copy"}}',
-    '{"success":true,"result":[{"id":"p96","values":[0.25,0.5],"metadata":{"title":"Move"}}]}',
+    '{"success":true,"result":[{"id":"p96","values":[0.25,0.5],"metadata":{"title":"Move","url":"https://shop.example/move"}}]}',
     '{"success":true,"result":{"mutationId":"move1"}}',
 );
 $embed_neurons_before = (int) skyphusion_ai_embed_config()['neurons'];

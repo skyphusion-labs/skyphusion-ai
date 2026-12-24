@@ -42,6 +42,7 @@ const REFUSALS = Object.freeze({
 	keep: [400, 'The turn window is not valid.'],
 	secret: [403, 'This call is for the site only.'],
 	origin: [403, 'This site is not allowed.'],
+	site: [403, 'This chat does not belong to this site.'],
 	client: [403, 'The request has no client address.'],
 	rate: [429, 'Too many questions. Wait one minute.'],
 	model: [503, 'The assistant has no model.'],
@@ -283,6 +284,11 @@ export default {
 			// This stops other web pages in a browser. It does not stop a caller
 			// outside a browser, which can send any Origin header.
 			return skyphusionAiRefuse('origin', headers);
+		} else if (!env.SITE_KEY || payload.site !== env.SITE_KEY) {
+			// Sites in two paths of one host have the same origin. The key that
+			// the page names keeps one site's chat off another site's Worker.
+			// The key is public, and a caller outside a browser can send it.
+			return skyphusionAiRefuse('site', headers);
 		}
 		const invalid = skyphusionAiInvalid(payload);
 		if (invalid) {
@@ -349,6 +355,10 @@ async function skyphusionAiPages(env, question) {
 	const seen = {};
 	for (const row of rows) {
 		const meta = row.metadata || {};
+		// Before the duplicate check and the limit, so it takes no place.
+		if (!skyphusionAiOurs(env, meta)) {
+			continue;
+		}
 		const key = String(meta.post_id || meta.url || '');
 		if (key && seen[key]) {
 			continue;
@@ -362,6 +372,26 @@ async function skyphusionAiPages(env, question) {
 		}
 	}
 	return pages;
+}
+
+// True when one index entry belongs to this site. The key in the entry decides.
+// An entry with no key is judged by its address.
+function skyphusionAiOurs(env, meta) {
+	if (typeof meta.site === 'string' && meta.site !== '') {
+		return meta.site === String(env.SITE_KEY || '');
+	}
+	try {
+		const base = new URL(String(env.SITE_URL || ''));
+		const url = new URL(String(meta.url || ''));
+		const web = (value) => value.protocol === 'https:' || value.protocol === 'http:';
+		if (!web(base) || !web(url) || url.username || url.password || url.host !== base.host) {
+			return false;
+		}
+		const path = base.pathname.replace(/\/+$/, '');
+		return url.pathname === path || url.pathname.indexOf(path + '/') === 0;
+	} catch (error) {
+		return false;
+	}
 }
 
 function skyphusionAiHttp(url) {

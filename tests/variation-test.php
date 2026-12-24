@@ -35,6 +35,9 @@ if (!function_exists('add_query_arg')) {
 if (!function_exists('get_permalink')) {
     function get_permalink($id)
     {
+        if (isset($GLOBALS['cfais_permalinks'][$id])) {
+            return $GLOBALS['cfais_permalinks'][$id];
+        }
         return array(201 => 'https://shop.test/product/hoodie/', 220 => 'https://shop.test/product/cap/')[$id] ?? '';
     }
 }

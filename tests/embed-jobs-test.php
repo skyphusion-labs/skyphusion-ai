@@ -63,7 +63,7 @@ $GLOBALS['skyphusion_ai_embed_posts'] = $jobs_posts;
 jobs_forget($jobs_posts);
 
 // 1. The walk: at most one batch per call, every post once, in id order.
-$jobs_run_cursor = array('after' => 501, 'batch' => 25, 'active' => 1, 'seen' => 167, 'embedded' => 167, 'state' => 'running');
+$jobs_run_cursor = array('after' => 501, 'batch' => 25, 'active' => 1, 'seen' => 167, 'embedded' => 167, 'failed' => 0, 'state' => 'running', 'reason' => '');
 update_option('skyphusion_ai_embed_cursor', $jobs_run_cursor, false);
 $GLOBALS['jobs_sizes'] = array();
 $GLOBALS['jobs_ids'] = array();
@@ -212,7 +212,7 @@ expect('reconcile does not call the model', $GLOBALS['cfais_last_post'], array('
 foreach ($jobs_posts as $jobs_post) {
     jobs_store($jobs_post);
 }
-$GLOBALS['cfais_body'] = '{"success":true,"result":[{"id":"p3","values":[0.25,0.5],"metadata":{"title":"Item"}}]}';
+$GLOBALS['cfais_body'] = json_encode(array('success' => true, 'result' => array(array('id' => 'p3', 'values' => array(0.25, 0.5), 'metadata' => array('title' => 'Item', 'url' => get_option('home') . '/item')))));
 $GLOBALS['cfais_request_urls'] = array();
 $GLOBALS['cfais_last_post'] = array('marker' => 1);
 $GLOBALS['cfais_cli_log'] = array();

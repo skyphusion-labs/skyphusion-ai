@@ -261,6 +261,7 @@ update_option('skyphusion_ai_vectorize', array(
     'fields' => array('title', 'content', 'excerpt'),
     'model' => '@cf/example/other-embed',
     'created' => 1,
+    'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
 ), false);
 skyphusion_ai_embed_cursor_start(25);
 $GLOBALS['step_this'] = array();

@@ -269,6 +269,7 @@ expect('the page does not show the token', strpos($worker_edge, $worker_token) =
 expect('the page does not post the question to PHP', strpos($worker_edge, 'admin-post.php') === false, true);
 expect('the edge page keeps a transcript', strpos($worker_edge, 'skyphusion-ai-assistant-transcript') !== false, true);
 expect('the edge page sends the turn window', strpos($worker_edge, 'data-keep="10"') !== false, true);
+expect('the edge page names its site', '' !== skyphusion_ai_embed_site_key() && false !== strpos($worker_edge, 'data-site="' . skyphusion_ai_embed_site_key() . '"'), true);
 expect('the worker summarizes older turns', strpos($worker_script, 'Summarize these earlier turns in one short block.') !== false, true);
 expect('the worker labels the summary', strpos($worker_script, 'Earlier talk:') !== false, true);
 expect('the worker reads one address header', strpos($worker_script, "request.headers.get('CF-Connecting-IP')") !== false && stripos($worker_script, 'x-forwarded-for') === false && stripos($worker_script, 'x-real-ip') === false, true);
@@ -295,6 +296,11 @@ $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_bodies'] = array('{"pages":[{"title":"Linen shirt","url":"https://shop.test/product/cap/"}]}');
 // The address stand-in from variation-test.php gives this page the id 220.
 $worker_prev_posts = $GLOBALS['cfais_posts_by_id'] ?? null;
+// A Worker page is used only when it is on this site.
+$GLOBALS['cfais_options']['home'] = 'https://shop.test';
+$worker_prev_record = $GLOBALS['cfais_options']['skyphusion_ai_worker'];
+$GLOBALS['cfais_options']['skyphusion_ai_worker']['site_key'] = 'shop.test';
+$GLOBALS['cfais_options']['skyphusion_ai_worker']['site_url'] = 'https://shop.test';
 $GLOBALS['cfais_posts_by_id'] = array(220 => embed_post(220, 'Linen shirt', 'Body'));
 $worker_pages = skyphusion_ai_member_results('linen hop');
 expect('a member search uses one worker call', $GLOBALS['cfais_calls'], 1);
@@ -309,6 +315,7 @@ $worker_member_headers = $worker_member_post['args']['headers'];
 expect('the member call carries the site secret', isset($worker_member_headers['x-skyphusion-worker']) ? $worker_member_headers['x-skyphusion-worker'] : '', $worker_member_secret);
 $worker_member_bindings = array(
     array('type' => 'plain_text', 'name' => 'ALLOWED_ORIGIN', 'text' => 'https://shop.example'),
+    array('type' => 'plain_text', 'name' => 'SITE_URL', 'text' => 'https://shop.example'),
     array('type' => 'secret_text', 'name' => 'BACKFILL_SECRET', 'text' => $worker_member_secret),
 );
 $worker_member_lines = array();
@@ -336,6 +343,8 @@ expect('a logged-out visitor still spends nothing', $worker_closed['state'], 'cl
 expect('a logged-out visitor still makes no request', $GLOBALS['cfais_calls'], 0);
 $GLOBALS['cfais_user_id'] = 4;
 $GLOBALS['cfais_posts_by_id'] = $worker_prev_posts;
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_prev_record;
 unset($GLOBALS['cfais_options']['skyphusion_ai_neurons']);
 update_option('skyphusion_ai_backfill', array('enabled' => 1), false);
 $GLOBALS['skyphusion_ai_backfill_seo'] = 'yoast';
@@ -727,6 +736,8 @@ $GLOBALS['cfais_bodies'] = $worker_ok_bodies;
 unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
 skyphusion_ai_worker_deploy();
 expect('a deploy saves the account id', get_option('skyphusion_ai_worker')['account_id'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+expect('a deploy saves the site key', get_option('skyphusion_ai_worker')['site_key'] ?? '', 'shop.example');
+expect('a deploy saves the site address', get_option('skyphusion_ai_worker')['site_url'] ?? '', skyphusion_ai_worker_saved_home());
 $worker_other_account = str_repeat('b', 32);
 $worker_elsewhere = array_merge($worker_record, array('account_id' => $worker_other_account));
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;

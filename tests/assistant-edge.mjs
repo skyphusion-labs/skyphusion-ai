@@ -40,7 +40,7 @@ const form = {
 		}
 		return selector.indexOf('transcript') !== -1 ? transcript : out;
 	},
-	getAttribute: (name) => ({ 'data-worker': 'https://skyphusion-ai.example.workers.dev', 'data-keep': '10', 'data-model': 'x' })[name] || null,
+	getAttribute: (name) => ({ 'data-worker': 'https://skyphusion-ai.example.workers.dev', 'data-keep': '10', 'data-model': 'x', 'data-site': 'shop.example' })[name] || null,
 };
 
 const sent = [];
@@ -50,6 +50,7 @@ let refuse = false;
 const limiter = { limit: async () => ({ success: !refuse }) };
 const env = {
 	ALLOWED_ORIGIN: 'https://shop.example',
+	SITE_KEY: 'shop.example',
 	MODEL: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 	RL_CLIENT: limiter,
 	RL_GLOBAL: limiter,
@@ -105,7 +106,8 @@ for (let turn = 2; turn <= 22; turn++) {
 	await ask('question ' + turn);
 }
 
-check('the request names no model', Object.keys(sent[0]).sort(), ['keep', 'question', 'turns']);
+check('the request names no model', Object.keys(sent[0]).sort(), ['keep', 'question', 'site', 'turns']);
+check('the request names the site of the page', sent[0].site, 'shop.example');
 check('a 1501 character answer is sent as 1500', sent[1].turns[0].answer.length, 1500);
 check('the page shows the whole answer', transcript.children[1].textContent.length, 1501);
 check('20 turns are all sent', [sent[20].turns.length, sent[20].turns[0].question.length], [20, 500]);
@@ -116,6 +118,10 @@ refuse = true;
 await ask('one more');
 check('a refusal is shown', transcript.children[transcript.children.length - 1].textContent, 'Too many questions. Wait one minute.');
 refuse = false;
+env.SITE_KEY = 'shop.example/b';
+await ask('after the other site took the Worker');
+check('a page of another site shows the refusal, not an answer', transcript.children[transcript.children.length - 1].textContent, 'This chat does not belong to this site.');
+env.SITE_KEY = 'shop.example';
 await ask('again');
 check('a refusal is not kept as a turn', sent[sent.length - 1].turns[19].question, 'question 22');
 

@@ -187,6 +187,7 @@ $abilities_stored = wp_json_encode(
 				'metadata' => array(
 					'title'   => 'Seed',
 					'post_id' => '6',
+					'site'    => 'shop.example',
 				),
 			),
 		),
@@ -204,6 +205,7 @@ $abilities_query = wp_json_encode(
 						'title'   => 'Public Hat',
 						'url'     => 'https://example.test/hat',
 						'post_id' => '7',
+						'site'    => 'shop.example',
 					),
 				),
 				array(
@@ -213,6 +215,7 @@ $abilities_query = wp_json_encode(
 						'title'   => 'Private Cap',
 						'url'     => 'https://example.test/cap',
 						'post_id' => '8',
+						'site'    => 'shop.example',
 					),
 				),
 			),

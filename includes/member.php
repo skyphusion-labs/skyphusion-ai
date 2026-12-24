@@ -155,7 +155,8 @@ function skyphusion_ai_member_allowed() {
 function skyphusion_ai_member_cache_key( $question ) {
 	// One reader does not get the list made for another.
 	$user = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
-	return 'skyphusion_ai_ms_' . hash( 'sha256', $user . '|' . strtolower( trim( (string) $question ) ) );
+	// The number changes when a list made by an older version must not be shown.
+	return 'skyphusion_ai_ms_' . hash( 'sha256', '2|' . $user . '|' . strtolower( trim( (string) $question ) ) );
 }
 
 /**
@@ -214,14 +215,15 @@ function skyphusion_ai_member_results( $question ) {
  * Matches for one question, each with the id of its post.
  *
  * The Worker names a page by its address only. Its list is used when the
- * reader may see every page in it. Otherwise the site searches the index
- * and checks each match.
+ * Worker is revision 2 or later, every page in it is on this site, and the
+ * reader may see each one. Otherwise the site searches the index and checks
+ * each match. The title and address shown are those of the post now.
  *
  * @param string $question Search text.
  * @return mixed Rows, or a state array.
  */
 function skyphusion_ai_member_find( $question ) {
-	if ( function_exists( 'skyphusion_ai_worker_retrieve' ) && '' !== skyphusion_ai_worker_url() ) {
+	if ( function_exists( 'skyphusion_ai_worker_current_url' ) && '' !== skyphusion_ai_worker_current_url() ) {
 		$found = skyphusion_ai_worker_retrieve( $question );
 		if ( ! is_array( $found ) || isset( $found['state'] ) ) {
 			return $found;
@@ -230,12 +232,16 @@ function skyphusion_ai_member_find( $question ) {
 		foreach ( $found as $row ) {
 			$url = is_array( $row ) && isset( $row['url'] ) ? (string) $row['url'] : '';
 			$id  = '' !== $url && function_exists( 'url_to_postid' ) ? (int) url_to_postid( $url ) : 0;
-			if ( ! skyphusion_ai_reader_can_see( $id ) ) {
+			if ( ! skyphusion_ai_embed_row_is_ours( array( 'url' => $url ) ) || ! skyphusion_ai_reader_can_see( $id ) ) {
 				$checked = null;
 				break;
 			}
-			$row['post_id'] = $id;
-			$checked[]      = $row;
+			list( $title, $url ) = skyphusion_ai_embed_current_link( $id, isset( $row['title'] ) ? (string) $row['title'] : '', $url );
+			$checked[]           = array(
+				'post_id' => $id,
+				'title'   => $title,
+				'url'     => $url,
+			);
 		}
 		if ( null !== $checked ) {
 			return $checked;

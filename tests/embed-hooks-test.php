@@ -178,6 +178,17 @@ hooks_expect(
 );
 
 hooks_expect(
+    'hooks: a waiting removal is queued on an admin request and on a saved account or index name',
+    array(
+        in_array('skyphusion_ai_embed_removal_ensure', $hooks_registered['admin_init'] ?? array(), true),
+        in_array('skyphusion_ai_embed_removal_ensure', $hooks_registered['add_option_skyphusion_ai_settings'] ?? array(), true),
+        in_array('skyphusion_ai_embed_removal_ensure', $hooks_registered['update_option_skyphusion_ai_settings'] ?? array(), true),
+        in_array('skyphusion_ai_embed_on_index_saved', $hooks_registered['update_option_skyphusion_ai_vectorize'] ?? array(), true),
+    ),
+    array(true, true, true, true)
+);
+
+hooks_expect(
     'hooks: the protected meta filter is attached with three arguments',
     $GLOBALS['hooks_filters']['is_protected_meta'] ?? array(),
     array(array('skyphusion_ai_embed_protected_meta', 3))

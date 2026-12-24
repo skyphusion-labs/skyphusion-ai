@@ -63,6 +63,21 @@ function skyphusion_ai_upgrade() {
 		return;
 	}
 
+	// A related list saved by 0.9.1 or earlier can name pages of another site.
+	if ( function_exists( 'delete_post_meta_by_key' ) && ( '' === $seen || version_compare( $seen, '0.9.1', '<=' ) ) ) {
+		delete_post_meta_by_key( 'skyphusion_ai_related_list' );
+	}
+
+	if ( function_exists( 'skyphusion_ai_embed_note_due' ) ) {
+		skyphusion_ai_embed_note_due();
+	}
+
+	// A background update has no admin request, so the daily check is scheduled here.
+	if ( function_exists( 'skyphusion_ai_embed_hidden_ensure' ) ) {
+		skyphusion_ai_embed_hidden_ensure();
+		skyphusion_ai_embed_removal_ensure();
+	}
+
 	update_option( 'skyphusion_ai_db_version', SKYPHUSION_AI_VERSION );
 }
 

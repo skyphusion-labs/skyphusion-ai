@@ -31,6 +31,7 @@
 					question: asked,
 					turns: turns,
 					keep: keep,
+					site: form.getAttribute("data-site"),
 				}),
 			}).then(function (response) {
 				if (!response.ok) {

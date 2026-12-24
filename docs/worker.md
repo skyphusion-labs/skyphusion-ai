@@ -123,12 +123,17 @@ A Worker that an older plugin version deployed keeps the secret as plain text.
 Deploy again to replace it.
 The chat accepts only requests that name your site as their origin.
 The origin is the scheme, the host and the port of the Site Address in Settings, General.
+An origin has no path. So the chat page also sends the key of its site: the host, the port and the path.
+The site key is public: every chat page holds it. A caller outside a browser can send it.
+The Worker answers a chat only when that key is its own.
+After a deploy, clear your page cache. A stored copy of a page without the key gets no answer.
 The chat works only on that address, with its exact scheme and host.
 A site that also answers on a second host, such as `www`, needs a redirect to the saved host.
 A host with letters that are not ASCII is saved in its `xn--` form. That step needs the PHP `intl` extension.
 Without it, the plugin does not deploy for such a host. It can still remove the Worker of this site.
 The deploy stops when the Site Address does not give an origin that the Worker can check.
 Deploy again after you change the Site Address.
+Then rebuild the index. The assistant shows only pages that are stored for the present address.
 This stops other web pages in a browser.
 It does not stop a caller outside a browser, which can send any origin.
 
@@ -156,6 +161,9 @@ To replace it, select the replace button under that message.
 You can also run `wp skyphusion-ai worker deploy --replace='<address>'`.
 Use the address that the message shows.
 The chat on the other site then stops.
+Its pages can still show the chat box, because that site does not know about the change.
+Each question there gets the answer "This chat does not belong to this site."
+On that site, select Forget this Worker. It then answers through the site again.
 A site that changed its own address uses the same choice.
 The plugin does not save the choice. The next deploy checks again.
 On a multisite network, only a network administrator can use the replace button.
@@ -167,11 +175,44 @@ The plugin reads the address again after the upload.
 It tells you when another site deployed at the same time.
 These checks stop a mistake. They do not stop a person who has a token for the account.
 
+## Which pages a site shows
+
+Give each site its own index name. Two sites must not share an index.
+If another site replaced or deleted an entry, rebuild the index.
+Each entry holds the key of its site: the host, the port and the path of the Site Address.
+Search, related posts, member search and the assistant show only entries of this site.
+An entry that an older version stored has no key. Its address decides.
+A page whose address is over 200 characters is missing until the rebuild.
+Without the PHP intl extension, a host that is not ASCII gets no key. There such a page stays missing after a rebuild too.
+A site at the root of a host also accepts such an entry of a site in a subdirectory of that host.
+A rebuild on the site in the subdirectory ends this.
+Two installs with the same Site Address, such as a staging copy, have the same key.
+A copy of a site, such as a staging copy, must not use the Cloudflare account of the original site.
+Before you use the copy, clear the account ID and the token on it, or use another account.
+If not, the copy can replace and remove entries of the original.
+A copy with the same address can also remove the Worker of the original.
+After you change the Site Address, deploy the Worker again and rebuild the index.
+
+After an update, deploy the Worker again.
+Until then the assistant answers through the site, inside the daily neuron budget.
+The site does the same for member search.
+The old Worker address still answers a direct call.
+Every site on the account that shares an index must update and deploy again.
+
+The key is not a secret.
+A person with a token for the account can store an entry with the key of this site.
+
+`WP_HOME` and the `option_home` filter change the address that the plugin reads.
+Do not build `WP_HOME` from the Host header of the request.
+
 ## http and https
 
 The Worker accepts the chat only from pages with the same scheme as your Site Address.
 If the Site Address starts with http, the chat works only on http pages.
 The deploy says this when it succeeds.
+
+If the Site Address changes from http to https, the site stops using the Worker until you deploy again.
+A notice tells you to deploy.
 
 A deploy does not move a live Worker from https to http.
 It stops and uploads nothing. Change the Site Address to https in Settings, General, then deploy again.
@@ -200,7 +241,8 @@ The warning changes nothing else. A deploy and a removal still read the live Wor
 ## Upgrade and removal
 
 A plugin update, a reset or a changed setting does not change a live Worker.
-The old script and its values stay in use until you deploy again or remove it.
+The old script and its values stay live until you deploy again or remove it.
+The site sends visitors and member search only to a Worker that this version, or a later one, deployed for the present Site Address.
 The settings screen says when the live Worker is behind.
 
 To remove the Worker, select Remove the Worker on the settings screen.
@@ -224,9 +266,12 @@ The button works with no saved address, because an older version could reset the
 A deploy also stops when your current account id is different from the saved one.
 Remove the saved Worker first.
 It does this before any call to Cloudflare.
+While the accounts differ, the site does not use the saved Worker.
+The settings screen names the account that still has it, where the Worker is still live.
 
 Reset does not run while a Worker is saved. Remove the Worker first.
 Reset also does not run while a deploy or a removal is running.
+After an update from 0.9.1, press Run before you use Reset, because a run records the places.
 
 Uninstall tries the removal once, with a short time limit.
 It needs the account id and a token that it can read at that time.
@@ -236,9 +281,26 @@ Open Workers and Pages and look for `skyphusion-ai`.
 If it is there and it is yours, delete it in its settings.
 The hourly trigger goes with the Worker.
 
+### Private posts
+
+Private posts are stored only when the plugin finds no assistant Worker that can read this index.
+The check reads only the Worker named `skyphusion-ai` on this account.
+Another Worker, or a person with the API token, can read the index.
+A private entry that was stored before another site deployed a Worker can stay for up to one day.
+The daily task needs WP-Cron.
+Before the plugin stores a post that is not public, it reads the Worker settings on the account.
+It stores the post when the account has no `skyphusion-ai` Worker, or when that Worker serves another site and reads a different index.
+If the plugin cannot check, it does not store the post.
+The API token needs the Workers Scripts, Read permission for this check.
+With no permission, private entries that are already stored stay in the index, and the settings screen says so.
+A daily task removes them when it can see that a Worker reads the index.
+A stored public post that becomes private is removed at its save when the plugin sees such a Worker.
+The plugin keeps the answer of that read for 30 seconds at most.
+While this site has a saved Worker record, private posts are not stored.
+
 ### Forget this Worker
 
-Use this only when you cannot reach the old account, or you already deleted the Worker in the dashboard.
+Use this only when you cannot reach the old account, you already deleted the Worker in the dashboard, or another site replaced it.
 Select Forget this Worker on the settings screen, tick the box, and confirm.
 You can also run `wp skyphusion-ai worker forget`. The command does not ask you to confirm.
 It clears the saved record on this site and makes no call to Cloudflare.

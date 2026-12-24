@@ -48,6 +48,7 @@ if (getenv('SKYPHUSION_AI_MIGRATE_CHILD') !== '1') {
     expect('migration child ran the guard assertion', strpos($mig_text, 'ok guard: a second run writes nothing') !== false, true);
     expect('migration child ran the keep assertion', strpos($mig_text, 'ok keep: an existing new key is not replaced by the old key') !== false, true);
     expect('migration child ran the absent assertion', strpos($mig_text, 'ok absent: neither key writes no settings option') !== false, true);
+    expect('migration child ran the event assertions', strpos($mig_text, 'ok events: activation queues waiting removals') !== false, true);
     expect('migration child ran the retry assertion', strpos($mig_text, 'ok retry: a failed copy does not stamp the version') !== false, true);
     return;
 }
@@ -318,5 +319,57 @@ mig_expect(
     array_key_exists('skyphusion_ai_db_version', $GLOBALS['mig_options']),
     false
 );
+
+/*
+ * The events that send waiting removals. A background update has no admin
+ * request, and deactivation clears the events.
+ */
+$mig_events = array();
+// Inside a block, so the parent process does not declare them.
+if (true) {
+function wp_next_scheduled($hook)
+{
+    return isset($GLOBALS['mig_events'][$hook]) ? $GLOBALS['mig_events'][$hook] : false;
+}
+function wp_schedule_event($when, $recurrence, $hook)
+{
+    $GLOBALS['mig_events'][$hook] = (int) $when;
+    return true;
+}
+function wp_schedule_single_event($when, $hook)
+{
+    $GLOBALS['mig_events'][$hook] = (int) $when;
+    return true;
+}
+class Mig_Db
+{
+    public $options = 'wp_options';
+    public $last_error = '';
+    public function prepare($query, ...$args)
+    {
+        return (string) $args[0];
+    }
+    public function esc_like($text)
+    {
+        return $text;
+    }
+    public function get_col($query)
+    {
+        $prefix = rtrim($query, '%');
+        return array_values(array_filter(array_keys($GLOBALS['mig_options']), static function ($name) use ($prefix) {
+            return 0 === strpos($name, $prefix);
+        }));
+    }
+}
+}
+$GLOBALS['wpdb'] = new Mig_Db();
+mig_reset(array('skyphusion_ai_vectorize' => array('created' => 1)));
+skyphusion_ai_upgrade();
+mig_expect('events: the upgrade schedules the daily check', isset($mig_events[skyphusion_ai_embed_hidden_hook()]), true);
+$mig_events = array();
+mig_reset(array(skyphusion_ai_embed_pending_name(5, str_repeat('a', 32), 'skyphusion-ai') => array('count' => 1, 'account' => str_repeat('a', 32), 'index' => 'skyphusion-ai')));
+putenv('CLOUDFLARE_ACCOUNT_ID=' . str_repeat('a', 32));
+skyphusion_ai_activate();
+mig_expect('events: activation queues waiting removals', isset($mig_events[skyphusion_ai_embed_step_hook()]), true);
 
 exit($mig_failures > 0 ? 1 : 0);
