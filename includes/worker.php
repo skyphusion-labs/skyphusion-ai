@@ -493,16 +493,20 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, 
 /**
  * Deploy the assistant Worker. Save the URL only after success.
  *
+ * With no argument it never replaces the Worker of another site. The choice to
+ * replace belongs to one call. No option, constant or filter can make it.
+ *
+ * @param string $replace The other site's address, as the refusal showed it.
  * @return array{url: string}|WP_Error
  */
-function skyphusion_ai_worker_deploy() {
+function skyphusion_ai_worker_deploy( $replace = '' ) {
 	// Each deploy makes its own secret. Two at once can leave the site and the
 	// Worker with different ones, so only one runs.
 	if ( ! skyphusion_ai_worker_lock() ) {
 		return skyphusion_ai_worker_lock_error();
 	}
 	try {
-		return skyphusion_ai_worker_deploy_locked();
+		return skyphusion_ai_worker_deploy_locked( (string) $replace );
 	} finally {
 		WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
 	}
@@ -546,9 +550,10 @@ function skyphusion_ai_worker_clock() {
 /**
  * The deploy. Call skyphusion_ai_worker_deploy(), which holds the lock.
  *
+ * @param string $replace The other site's address the admin chose to replace.
  * @return array<string, mixed>|WP_Error
  */
-function skyphusion_ai_worker_deploy_locked() {
+function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	$credentials = array(
 		'account_id' => '',
 		'token'      => '',
@@ -566,6 +571,12 @@ function skyphusion_ai_worker_deploy_locked() {
 	if ( '' !== $known && 0 !== strcasecmp( $known, $account ) ) {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker is on Cloudflare account %s. Remove that Worker first, then deploy.', 'skyphusion-ai' ), $known ) );
+	}
+	$site = function_exists( 'home_url' ) ? (string) home_url( '/' ) : '';
+	$site = rtrim( $site, '/' );
+	// With no key for this site, no live Worker can be matched to it.
+	if ( '' === skyphusion_ai_worker_site_key( $site ) ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'The site address has no scheme or host. The Worker was not deployed.', 'skyphusion-ai' ) );
 	}
 	$same = skyphusion_ai_worker_check_address( $account, $token );
 	if ( is_wp_error( $same ) ) {
@@ -590,8 +601,6 @@ function skyphusion_ai_worker_deploy_locked() {
 	if ( '' === $script ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker script is missing.', 'skyphusion-ai' ) );
 	}
-	$site   = function_exists( 'home_url' ) ? (string) home_url( '/' ) : '';
-	$site   = rtrim( $site, '/' );
 	$origin = skyphusion_ai_worker_origin( $site );
 	$index  = 'skyphusion-ai';
 	if ( function_exists( 'skyphusion_ai_embed_config' ) ) {
@@ -606,7 +615,17 @@ function skyphusion_ai_worker_deploy_locked() {
 	$gateway     = skyphusion_ai_worker_gateway_env();
 	$script_name = skyphusion_ai_worker_script_name();
 	$base        = 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $account );
-	$uploaded    = skyphusion_ai_worker_api(
+	// The last call before the upload. The index check can take minutes, and
+	// another site can deploy in that time.
+	$live = skyphusion_ai_worker_live( $account, $token );
+	if ( is_wp_error( $live ) ) {
+		return new WP_Error( 'skyphusion_ai_worker_unread', __( 'Cloudflare did not answer the check of the live Worker. Nothing was deployed. Check the account and the token, then deploy again.', 'skyphusion-ai' ) );
+	}
+	$stop = skyphusion_ai_worker_deploy_stop( $live, $replace );
+	if ( null !== $stop ) {
+		return $stop;
+	}
+	$uploaded = skyphusion_ai_worker_api(
 		'PUT',
 		$base . '/workers/scripts/' . rawurlencode( $script_name ),
 		$token,
@@ -669,6 +688,16 @@ function skyphusion_ai_worker_deploy_locked() {
 	);
 	if ( is_wp_error( $schedule ) ) {
 		return $schedule;
+	}
+	// Another site can deploy between the check and the upload. A read that fails
+	// says nothing, so it does not fail a deploy that Cloudflare accepted.
+	$after = skyphusion_ai_worker_live( $account, $token );
+	if ( ! is_wp_error( $after ) && 'other' === $after['state'] ) {
+		/* translators: %s: the address of the other site. */
+		return new WP_Error( 'skyphusion_ai_worker', sprintf( __( 'Another site, %s, deployed a Worker after this one. The chat on this site does not work with that Worker.', 'skyphusion-ai' ), $after['address'] ) );
+	}
+	if ( ! is_wp_error( $after ) && 'unknown' === $after['state'] ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'The live Worker changed after this upload. It does not say which site it serves. Check it in the Cloudflare dashboard.', 'skyphusion-ai' ) );
 	}
 	$url = skyphusion_ai_worker_url_clean( 'https://' . $script_name . '.' . $subdomain . '.workers.dev' );
 	if ( '' === $url ) {
@@ -738,35 +767,152 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 	if ( is_wp_error( $same ) ) {
 		return $same;
 	}
-	$script   = 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $credentials['account_id'] ) . '/workers/scripts/' . rawurlencode( skyphusion_ai_worker_script_name() );
-	$settings = skyphusion_ai_worker_api( 'GET', $script . '/settings', $token, '', 'application/json', $timeout );
-	if ( is_wp_error( $settings ) ) {
-		if ( 'skyphusion_ai_worker_missing' === $settings->get_error_code() ) {
-			return skyphusion_ai_worker_removed();
-		}
-		return skyphusion_ai_worker_refusal( $settings->get_error_message(), $settings->get_error_code() );
-	}
 	// Two sites on one account use the same script name.
-	$site     = '';
-	$bindings = isset( $settings['result']['bindings'] ) && is_array( $settings['result']['bindings'] ) ? $settings['result']['bindings'] : array();
-	foreach ( $bindings as $binding ) {
-		if ( is_array( $binding ) && isset( $binding['name'], $binding['text'] ) && 'SITE_URL' === $binding['name'] ) {
-			$site = (string) $binding['text'];
-		}
+	$live = skyphusion_ai_worker_live( $credentials['account_id'], $token, $timeout );
+	if ( is_wp_error( $live ) ) {
+		return skyphusion_ai_worker_refusal( $live->get_error_message(), $live->get_error_code() );
 	}
-	$theirs = skyphusion_ai_worker_site_key( $site );
-	if ( '' === $theirs ) {
+	if ( 'missing' === $live['state'] ) {
+		return skyphusion_ai_worker_removed();
+	}
+	if ( 'unknown' === $live['state'] ) {
 		return skyphusion_ai_worker_refusal( __( 'The Worker on this account does not say which site it serves. It was not removed. Check it in the Cloudflare dashboard.', 'skyphusion-ai' ) );
 	}
-	if ( skyphusion_ai_worker_site_key( function_exists( 'home_url' ) ? (string) home_url( '/' ) : '' ) !== $theirs ) {
+	if ( 'same' !== $live['state'] ) {
 		/* translators: %s: the address of the other site. */
-		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $site ) );
+		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $live['address'] ) );
 	}
+	$script  = skyphusion_ai_worker_script_url( $credentials['account_id'] );
 	$deleted = skyphusion_ai_worker_api( 'DELETE', $script, $token, '', 'application/json', $timeout );
 	if ( is_wp_error( $deleted ) && 'skyphusion_ai_worker_missing' !== $deleted->get_error_code() ) {
 		return skyphusion_ai_worker_refusal( $deleted->get_error_message(), $deleted->get_error_code() );
 	}
 	return skyphusion_ai_worker_removed();
+}
+
+/**
+ * API address of the script on one account.
+ *
+ * @param string $account Account id.
+ * @return string
+ */
+function skyphusion_ai_worker_script_url( $account ) {
+	return 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $account ) . '/workers/scripts/' . rawurlencode( skyphusion_ai_worker_script_name() );
+}
+
+/**
+ * The site key of the live script, from its SITE_URL binding.
+ *
+ * The text is remote data. Anything but one plain text binding with a plain
+ * site address gives no key.
+ *
+ * @param mixed $bindings Bindings from the script settings.
+ * @return string Empty when the script does not say which site it serves.
+ */
+function skyphusion_ai_worker_live_key( $bindings ) {
+	$found = array();
+	foreach ( is_array( $bindings ) ? $bindings : array() as $binding ) {
+		if ( is_array( $binding ) && isset( $binding['name'] ) && 'SITE_URL' === $binding['name'] ) {
+			$found[] = $binding;
+		}
+	}
+	if ( 1 !== count( $found ) || ! isset( $found[0]['type'], $found[0]['text'] ) || 'plain_text' !== $found[0]['type'] || ! is_string( $found[0]['text'] ) ) {
+		return '';
+	}
+	$text = $found[0]['text'];
+	// No space, control character, query or fragment.
+	if ( 255 < strlen( $text ) || 1 === preg_match( '/[\x00-\x20\x7F?#]|\xC2[\x80-\x9F]/', $text ) ) {
+		return '';
+	}
+	$parts = wp_parse_url( $text );
+	if ( ! is_array( $parts ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+		return '';
+	}
+	return skyphusion_ai_worker_site_key( $text );
+}
+
+/**
+ * A live address as a message can show it: printable ASCII with no markup.
+ *
+ * @param string $key Site key of the live script.
+ * @return string
+ */
+function skyphusion_ai_worker_shown_address( $key ) {
+	return (string) preg_replace_callback(
+		'#[^A-Za-z0-9._~/:\[\]-]#',
+		static function ( $found ) {
+			return sprintf( '%%%02X', ord( $found[0] ) );
+		},
+		(string) $key
+	);
+}
+
+/**
+ * Which site the live script serves.
+ *
+ * The state is missing (no script), same, other or unknown. An error means the
+ * script could not be read, which is never the same as no script.
+ *
+ * @param string $account Account id.
+ * @param string $token   API token.
+ * @param int    $timeout Seconds to wait for the Cloudflare call.
+ * @return array{state: string, address: string}|WP_Error
+ */
+function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
+	$settings = skyphusion_ai_worker_api( 'GET', skyphusion_ai_worker_script_url( $account ) . '/settings', $token, '', 'application/json', $timeout );
+	if ( is_wp_error( $settings ) ) {
+		if ( 'skyphusion_ai_worker_missing' === $settings->get_error_code() ) {
+			return array(
+				'state'   => 'missing',
+				'address' => '',
+			);
+		}
+		return $settings;
+	}
+	$theirs  = skyphusion_ai_worker_live_key( isset( $settings['result']['bindings'] ) ? $settings['result']['bindings'] : array() );
+	$address = skyphusion_ai_worker_shown_address( $theirs );
+	$state   = 'other';
+	if ( '' === $theirs ) {
+		$state = 'unknown';
+	} elseif ( skyphusion_ai_worker_site_key( function_exists( 'home_url' ) ? (string) home_url( '/' ) : '' ) === $theirs ) {
+		$state = 'same';
+	} elseif ( 255 < strlen( $address ) ) {
+		// An address that cannot be shown whole cannot be chosen.
+		$state = 'unknown';
+	}
+	return array(
+		'state'   => $state,
+		'address' => 'unknown' === $state ? '' : $address,
+	);
+}
+
+/**
+ * Why this deploy must not upload, or null when it can.
+ *
+ * A choice to replace covers one address. The live Worker must still serve it.
+ *
+ * @param array{state: string, address: string} $live    Live state.
+ * @param string                                $replace Address the admin chose to replace.
+ * @return WP_Error|null
+ */
+function skyphusion_ai_worker_deploy_stop( array $live, $replace ) {
+	if ( 'unknown' === $live['state'] ) {
+		return new WP_Error( 'skyphusion_ai_worker_unknown_site', __( 'The Worker on this account does not say which site it serves. It was not replaced. Check it in the Cloudflare dashboard.', 'skyphusion-ai' ) );
+	}
+	if ( '' !== $replace && 'missing' !== $live['state'] && $live['address'] === $replace ) {
+		return null;
+	}
+	if ( 'other' === $live['state'] ) {
+		/* translators: %s: the address of the other site. */
+		$message = sprintf( __( 'The Worker on this account serves another site, %s. It was not replaced.', 'skyphusion-ai' ), $live['address'] );
+		/* translators: %s: the address of the other site. */
+		$message .= ' ' . sprintf( __( 'To replace it, run wp skyphusion-ai worker deploy --replace=\'%s\' or use the settings screen.', 'skyphusion-ai' ), $live['address'] );
+		return new WP_Error( 'skyphusion_ai_worker_other_site', $message, $live['address'] );
+	}
+	if ( '' !== $replace ) {
+		return new WP_Error( 'skyphusion_ai_worker_changed', __( 'The Worker on this account is not the one you chose to replace. Nothing was deployed. Deploy the Worker again.', 'skyphusion-ai' ) );
+	}
+	return null;
 }
 
 /**
@@ -1267,10 +1413,17 @@ add_action( 'rest_api_init', 'skyphusion_ai_worker_rest_boot' );
 /**
  * WP-CLI deploy. Same function as the settings button.
  *
+ * Only --replace with the address from the refusal replaces the Worker of
+ * another site. A bare flag has no value and does not count.
+ *
+ * @param array<int, string>   $args       Not used.
+ * @param array<string, mixed> $assoc_args Flags.
  * @return void
  */
-function skyphusion_ai_worker_cli_deploy() {
-	$result = skyphusion_ai_worker_deploy();
+function skyphusion_ai_worker_cli_deploy( $args = array(), $assoc_args = array() ) {
+	unset( $args );
+	$replace = isset( $assoc_args['replace'] ) && is_string( $assoc_args['replace'] ) ? $assoc_args['replace'] : '';
+	$result  = skyphusion_ai_worker_deploy( $replace );
 	if ( is_wp_error( $result ) ) {
 		if ( class_exists( 'WP_CLI' ) ) {
 			WP_CLI::error( $result->get_error_message() );
@@ -1336,14 +1489,81 @@ function skyphusion_ai_worker_render_notice() {
 		return;
 	}
 	$notice = get_transient( skyphusion_ai_worker_notice_key() );
-	if ( ! is_array( $notice ) || ! isset( $notice['message'] ) ) {
+	if ( ! is_array( $notice ) || ! ( isset( $notice['message'] ) || isset( $notice['other_site'] ) ) ) {
 		return;
 	}
 	if ( function_exists( 'delete_transient' ) ) {
 		delete_transient( skyphusion_ai_worker_notice_key() );
 	}
+	if ( isset( $notice['other_site'] ) ) {
+		skyphusion_ai_worker_render_replace( (string) $notice['other_site'] );
+		return;
+	}
 	$class = ! empty( $notice['ok'] ) ? 'notice-success' : 'notice-error';
 	echo '<div class="notice ' . esc_attr( $class ) . '"><p>' . esc_html( (string) $notice['message'] ) . '</p></div>';
+}
+
+/**
+ * True when this user can replace the Worker of another site. On a multisite
+ * network that site can be another site of the network.
+ *
+ * @return bool
+ */
+function skyphusion_ai_worker_can_replace() {
+	if ( ! function_exists( 'current_user_can' ) || ! current_user_can( 'manage_options' ) ) {
+		return false;
+	}
+	return ! function_exists( 'is_multisite' ) || ! is_multisite() || current_user_can( 'manage_network_options' );
+}
+
+/**
+ * Keep an address only in the form that a refusal shows.
+ *
+ * @param mixed $address Raw value.
+ * @return string Empty for any other form.
+ */
+function skyphusion_ai_worker_address_clean( $address ) {
+	return is_string( $address ) && 1 === preg_match( '#\A[A-Za-z0-9._~/:\[\]%-]{1,255}\z#', $address ) ? $address : '';
+}
+
+/**
+ * Nonce action for one choice. A nonce for one site does not fit another.
+ *
+ * @param string $address Address of the other site.
+ * @return string
+ */
+function skyphusion_ai_worker_replace_action( $address ) {
+	return 'skyphusion_ai_worker_replace_' . hash( 'sha256', $address );
+}
+
+/**
+ * Print the stop for another site's Worker, with the choice to replace it.
+ *
+ * @param string $address Address of the other site.
+ * @return void
+ */
+function skyphusion_ai_worker_render_replace( $address ) {
+	$address = skyphusion_ai_worker_address_clean( $address );
+	if ( '' === $address ) {
+		return;
+	}
+	/* translators: %s: the address of the other site. */
+	$stop = sprintf( __( 'The Worker on this account serves another site, %s. It was not replaced.', 'skyphusion-ai' ), $address );
+	echo '<div class="notice notice-error"><p>' . esc_html( $stop ) . '</p></div>';
+	echo '<p>' . esc_html__( 'Two sites on one Cloudflare account use the same Worker name. If you replace that Worker, the chat on that site stops. Replace it when this site changed its address, or when that site must not use the Worker now.', 'skyphusion-ai' ) . '</p>';
+	if ( ! skyphusion_ai_worker_can_replace() ) {
+		echo '<p>' . esc_html__( 'Only a network administrator can replace it.', 'skyphusion-ai' ) . '</p>';
+		return;
+	}
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+	echo '<input type="hidden" name="action" value="skyphusion_ai_worker_replace" />';
+	echo '<input type="hidden" name="skyphusion_ai_worker_replace" value="' . esc_attr( $address ) . '" />';
+	if ( function_exists( 'wp_nonce_field' ) ) {
+		wp_nonce_field( skyphusion_ai_worker_replace_action( $address ) );
+	}
+	/* translators: %s: the address of the other site. */
+	echo '<button type="submit">' . esc_html( sprintf( __( 'Replace the Worker of %s', 'skyphusion-ai' ), $address ) ) . '</button>';
+	echo '</form>';
 }
 
 /**
@@ -1468,8 +1688,40 @@ function skyphusion_ai_worker_handle_deploy() {
 	if ( function_exists( 'check_admin_referer' ) ) {
 		check_admin_referer( 'skyphusion_ai_worker_deploy' );
 	}
-	$result = skyphusion_ai_worker_deploy();
-	if ( is_wp_error( $result ) ) {
+	skyphusion_ai_worker_deploy_answer( skyphusion_ai_worker_deploy() );
+}
+
+/**
+ * Settings button for the choice to replace another site's Worker.
+ *
+ * @return void
+ */
+function skyphusion_ai_worker_handle_replace() {
+	if ( ! skyphusion_ai_worker_can_replace() ) {
+		return;
+	}
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The nonce action holds this value and is checked next. The clean function allows one form only; sanitize_text_field() would drop the percent codes.
+	$address = isset( $_POST['skyphusion_ai_worker_replace'] ) ? skyphusion_ai_worker_address_clean( wp_unslash( $_POST['skyphusion_ai_worker_replace'] ) ) : '';
+	if ( function_exists( 'check_admin_referer' ) ) {
+		check_admin_referer( skyphusion_ai_worker_replace_action( $address ) );
+	}
+	if ( '' === $address ) {
+		return;
+	}
+	skyphusion_ai_worker_deploy_answer( skyphusion_ai_worker_deploy( $address ) );
+}
+
+/**
+ * Save the result of a deploy for the settings screen and go back to it.
+ *
+ * @param array<string, mixed>|WP_Error $result Deploy result.
+ * @return void
+ */
+function skyphusion_ai_worker_deploy_answer( $result ) {
+	if ( is_wp_error( $result ) && 'skyphusion_ai_worker_other_site' === $result->get_error_code() ) {
+		// The address only. The screen builds its text, and no choice is saved.
+		$notice = array( 'other_site' => (string) $result->get_error_data() );
+	} elseif ( is_wp_error( $result ) ) {
 		$notice = array(
 			'ok'      => false,
 			/* translators: %s: the reason the deploy failed. */
@@ -1594,5 +1846,6 @@ if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( 'WP_CLI' ) ) {
 }
 
 add_action( 'admin_post_skyphusion_ai_worker_deploy', 'skyphusion_ai_worker_handle_deploy' );
+add_action( 'admin_post_skyphusion_ai_worker_replace', 'skyphusion_ai_worker_handle_replace' );
 add_action( 'admin_post_skyphusion_ai_worker_remove', 'skyphusion_ai_worker_handle_remove' );
 add_action( 'admin_post_skyphusion_ai_worker_forget', 'skyphusion_ai_worker_handle_forget' );
