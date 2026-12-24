@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.0
+Stable tag: 0.9.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -291,6 +291,17 @@ The Wrangler commands are documented at https://developers.cloudflare.com/ai-sea
 No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. You can expand those calls with Workers AI or with AI Gateway. The four agent tools sit next to WooCommerce in docs/agent-tools.md. The plugin registers four read-only abilities. See docs/search-ability.md.
 
 == Changelog ==
+
+= 0.9.1 =
+
+* After you update: if you deployed the assistant Worker, deploy it again or remove it. An update does not change a live Worker. If your site uses a full-page cache, clear it.
+* Remove the Worker: a new button on the settings screen, and `wp skyphusion-ai worker remove`. It deletes the Worker from your Cloudflare account. Forget this Worker clears only the saved record. Deleting the plugin tries the same removal once. A reset does not run while a Worker is saved.
+* The assistant, member search, and related pages check each match for the current reader before they show it. The last assistant result is kept for a signed-in user only. A reload shows a signed-out visitor an empty form.
+* A Worker deploy now needs the assistant on, its audience public, and Include private posts off. It waits five minutes after the plugin removes an entry from the index. See "Who can see a match from the stored pages?" in the FAQ.
+* The assistant Worker limits the length of a question, the length of an answer, and the number of requests in a minute. Each deploy makes a new secret for the hourly call and stores it as a Worker secret.
+* The hourly Worker task now writes empty SEO descriptions. Before, it wrote only image alt text.
+* Settings labels are tied to their fields for screen readers.
+* The old `cloudflare_ai_search_*` and `cloudflare_ai_provider_*` function names load only when no other plugin defines them.
 
 = 0.9.0 =
 
