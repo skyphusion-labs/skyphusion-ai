@@ -100,6 +100,10 @@ function __($text, $domain = '')
 }
 function get_option($name, $default = false)
 {
+    // WordPress always has the saved Site Address. The uninstall keeps it.
+    if ('home' === $name) {
+        return 'https://shop.example';
+    }
     return array_key_exists($name, $GLOBALS['options']) ? $GLOBALS['options'][$name] : $default;
 }
 function delete_option($name)

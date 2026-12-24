@@ -176,6 +176,12 @@ A deploy does not move a live Worker from https to http.
 It stops and uploads nothing. Change the Site Address to https in Settings, General, then deploy again.
 If you want http, remove the Worker first, then deploy.
 
+This stop covers a live Worker of this site only.
+When you choose to replace the Worker of another address, the deploy goes on.
+It says that the chat works only on http pages.
+
+If the saved Site Address does not start with http or https, the plugin does not deploy.
+
 ## A deploy that is not confirmed
 
 The reply from Cloudflare to an upload can be lost. A request can also stop during the upload.

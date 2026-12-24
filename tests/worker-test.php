@@ -92,6 +92,8 @@ $worker_binding = static function ($site) {
         array('type' => 'plain_text', 'name' => 'SITE_URL', 'text' => $site),
     ))));
 };
+// The saved Site Address. WordPress always has one.
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
 $worker_home = rtrim((string) home_url('/'), '/');
 $worker_ours = $worker_binding($worker_home);
 // The settings read before an upload, then the given replies.
@@ -465,6 +467,35 @@ expect('a sharp s stays itself, and does not become ss', skyphusion_ai_worker_or
 expect('capital letters give the same host', skyphusion_ai_worker_origin("https://B\xc3\x9cCHER.example"), 'https://xn--bcher-kva.example');
 expect('a host that does not convert gives no origin', skyphusion_ai_worker_origin("https://a\xef\xbf\xbd.example"), '');
 expect('one site key for both forms of the host', skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example/x"), skyphusion_ai_worker_site_key('http://xn--bcher-kva.example/x/'));
+// Issue #336. The IDN step must not give another address.
+expect('a fullwidth colon gives no origin', skyphusion_ai_worker_origin("https://a.example\xef\xbc\x9a8443"), '');
+expect('a fullwidth solidus gives no site key', array(skyphusion_ai_worker_origin("https://a.example\xef\xbc\x8fx"), skyphusion_ai_worker_site_key("https://a.example\xef\xbc\x8fx")), array('', ''));
+expect('a percent text is not decoded', skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example/%C3%BC/\xc3\xbc"), "xn--bcher-kva.example/%C3%BC/\xc3\xbc");
+foreach (array(
+    'https://shop.example' => 'shop.example',
+    "https://b\xc3\xbccher.example" => 'xn--bcher-kva.example',
+    'https://xn--bcher-kva.example' => 'xn--bcher-kva.example',
+    'https://shop.example/blog/' => 'shop.example/blog',
+    'https://shop.example:8443/blog' => 'shop.example:8443/blog',
+    'https://[2001:DB8::1]' => '[2001:db8::1]',
+    'http://[2001:db8::1]:8080/a' => '[2001:db8::1]:8080/a',
+    'https://192.0.2.4' => '192.0.2.4',
+) as $worker_url => $worker_want) {
+    expect('the site key of a usual address: ' . $worker_url, skyphusion_ai_worker_site_key($worker_url), $worker_want);
+}
+// Issue #336. A saved address with no web scheme gives no site, on each request.
+foreach (array('ftp://shop.example', 'shop.example', '//shop.example', '') as $worker_saved_home) {
+    $GLOBALS['cfais_options']['home'] = $worker_saved_home;
+    foreach (array('https://shop.example', 'http://shop.example') as $worker_url) {
+        $GLOBALS['cfais_home'] = $worker_url;
+        $GLOBALS['cfais_calls'] = 0;
+        $worker_result = skyphusion_ai_worker_deploy();
+        expect('no deploy from the saved address ' . json_encode($worker_saved_home) . ' on ' . $worker_url, array(skyphusion_ai_worker_site_url(), is_wp_error($worker_result), $GLOBALS['cfais_calls']), array('', true, 0));
+    }
+}
+unset($GLOBALS['cfais_home']);
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
+
 // N22. Which origins can be uploaded.
 foreach (array('https://shop.example', 'http://shop.example.', 'https://a_b.example:8443', 'https://192.0.2.4', 'https://[2001:db8::1]:65535') as $worker_url) {
     expect('an origin: ' . $worker_url, skyphusion_ai_worker_origin_ok($worker_url), true);
@@ -503,7 +534,7 @@ $worker_ok_bodies[0] = $worker_ok_bodies[5] = $worker_binding('http://shop.examp
 expect('the settings button sends the saved scheme', $worker_origin_sent('https://shop.example', 'skyphusion_ai_worker_handle_deploy'), 'http://shop.example');
 expect('WP-CLI sends the same bytes', $worker_origin_sent('http://shop.example', 'skyphusion_ai_worker_cli_deploy'), 'http://shop.example');
 $worker_ok_bodies = $worker_https_bodies;
-unset($GLOBALS['cfais_options']['home']);
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
 $GLOBALS['cfais_can'] = $worker_could;
 delete_transient(skyphusion_ai_worker_notice_key());
 
@@ -1101,7 +1132,8 @@ expect('http to https deploys with no sentence', $worker_result['note'] ?? null,
 $GLOBALS['cfais_bodies'] = $worker_up_bodies;
 skyphusion_ai_worker_handle_deploy();
 expect('a saved https address adds no sentence', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker is deployed.');
-unset($GLOBALS['cfais_options']['home'], $GLOBALS['cfais_home']);
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
+unset($GLOBALS['cfais_home']);
 $GLOBALS['cfais_can'] = $worker_could;
 delete_transient(skyphusion_ai_worker_notice_key());
 
@@ -1184,8 +1216,8 @@ foreach (array('no flag' => array(), 'a wrong value' => array('replace' => 'a.ex
 expect('the command with the address uploads', $worker_cli(array('replace' => 'other.example')) > 1, true);
 
 // N9. A message shows the live address as plain ASCII.
-$worker_hostile = $worker_binding("https://<script>b.example/\xc3\xbc\"'&%");
-$worker_shown = '%3Cscript%3Eb.example/%C3%BC%22%27%26%25';
+$worker_hostile = $worker_binding("https://b.example/<script>\xc3\xbc\"'&%");
+$worker_shown = 'b.example/%3Cscript%3E%C3%BC%22%27%26%25';
 $worker_result = $worker_run(array_merge(array($worker_hostile), $worker_upload));
 expect('the terminal gets the encoded address', strpos($worker_result->message, 'another site, ' . $worker_shown . '.') !== false, true);
 expect('the terminal text is printable ASCII with no markup', preg_match('/[^\x20-\x7e]|[<>"&]/', $worker_result->message), 0);

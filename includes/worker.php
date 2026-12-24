@@ -274,21 +274,26 @@ function skyphusion_ai_worker_url_parts( $url ) {
 		return array();
 	}
 	$url   = (string) $url;
-	$ascii = (string) preg_replace_callback(
-		'/[\x80-\xFF]/',
-		static function ( $found ) {
-			return sprintf( '%%%02X', ord( $found[0] ) );
-		},
-		$url
-	);
+	$ascii = $url;
+	// The percent sign is encoded too, so that text which was already there stays.
+	$encoded = 1 === preg_match( '/[\x80-\xFF]/', $url );
+	if ( $encoded ) {
+		$ascii = (string) preg_replace_callback(
+			'/[%\x80-\xFF]/',
+			static function ( $found ) {
+				return sprintf( '%%%02X', ord( $found[0] ) );
+			},
+			$url
+		);
+	}
 	$parts = wp_parse_url( $ascii );
 	if ( ! is_array( $parts ) ) {
 		return array();
 	}
 	foreach ( array( 'host', 'path' ) as $name ) {
-		if ( $ascii !== $url && isset( $parts[ $name ] ) ) {
+		if ( $encoded && isset( $parts[ $name ] ) ) {
 			$parts[ $name ] = (string) preg_replace_callback(
-				'/%([89A-F][0-9A-F])/',
+				'/%([0-9A-F]{2})/',
 				static function ( $found ) {
 					return chr( (int) hexdec( $found[1] ) );
 				},
@@ -335,14 +340,16 @@ function skyphusion_ai_worker_origin( $url ) {
 	$scheme = strtolower( (string) $parts['scheme'] );
 	$host   = skyphusion_ai_worker_ascii_host( (string) $parts['host'] );
 	$port   = isset( $parts['port'] ) ? (int) $parts['port'] : null;
-	if ( '' === $host || 0 === $port ) {
+	// The IDN step can make a colon or a slash, which gives another address.
+	$name = '#\A(?:(?:[a-z0-9_-]+\.)*[a-z0-9_-]+\.?|\[[0-9a-f:.]+\])\z#';
+	if ( 1 !== preg_match( $name, $host ) || 0 === $port ) {
 		return '';
 	}
 	$origin = $scheme . '://' . $host;
 	if ( null !== $port && ! ( 'https' === $scheme && 443 === $port ) && ! ( 'http' === $scheme && 80 === $port ) ) {
 		$origin .= ':' . $port;
 	}
-	return $origin;
+	return skyphusion_ai_worker_origin_ok( $origin ) ? $origin : '';
 }
 
 /**
@@ -371,7 +378,11 @@ function skyphusion_ai_worker_site_url() {
 	}
 	$saved  = function_exists( 'get_option' ) ? (string) get_option( 'home', '' ) : '';
 	$scheme = strtolower( (string) wp_parse_url( $saved, PHP_URL_SCHEME ) );
-	return rtrim( (string) home_url( '/', 'http' === $scheme || 'https' === $scheme ? $scheme : null ), '/' );
+	// With no scheme given, WordPress takes the scheme of the request.
+	if ( 'http' !== $scheme && 'https' !== $scheme ) {
+		return '';
+	}
+	return rtrim( (string) home_url( '/', $scheme ), '/' );
 }
 
 /**
