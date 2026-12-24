@@ -692,7 +692,7 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	if ( '' === $script ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker script is missing.', 'skyphusion-ai' ) );
 	}
-	$index  = 'skyphusion-ai';
+	$index = 'skyphusion-ai';
 	if ( function_exists( 'skyphusion_ai_embed_config' ) ) {
 		$embed = skyphusion_ai_embed_config();
 		if ( isset( $embed['index'] ) && '' !== (string) $embed['index'] ) {
