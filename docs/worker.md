@@ -119,6 +119,12 @@ Only one deploy or removal runs at a time.
 A Worker that an older plugin version deployed keeps the secret as plain text.
 Deploy again to replace it.
 The chat accepts only requests that name your site as their origin.
+The origin is the scheme, the host and the port of the Site Address in Settings, General.
+The chat works only on that address, with its exact scheme and host.
+A site that also answers on a second host, such as `www`, needs a redirect to the saved host.
+A host with letters that are not ASCII is saved in its `xn--` form. That step needs the PHP `intl` extension.
+The deploy stops when the Site Address does not give an origin that the Worker can check.
+Deploy again after you change the Site Address.
 This stops other web pages in a browser.
 It does not stop a caller outside a browser, which can send any origin.
 
@@ -157,6 +163,16 @@ The plugin reads the address again after the upload.
 It tells you when another site deployed at the same time.
 These checks stop a mistake. They do not stop a person who has a token for the account.
 
+## http and https
+
+The Worker accepts the chat only from pages with the same scheme as your Site Address.
+If the Site Address starts with http, the chat works only on http pages.
+The deploy says this when it succeeds.
+
+A deploy does not move a live Worker from https to http.
+It stops and uploads nothing. Change the Site Address to https in Settings, General, then deploy again.
+If you want http, remove the Worker first, then deploy.
+
 ## A deploy that is not confirmed
 
 The reply from Cloudflare to an upload can be lost. A request can also stop during the upload.
@@ -166,7 +182,9 @@ For a first deploy, it also saves the account id.
 If it cannot save them, it does not upload.
 The settings screen shows a warning until the next good deploy, or until the Worker is removed.
 Forget this Worker, a reset and an uninstall also delete the warning.
-If Cloudflare refuses the upload, the site keeps the state from before that try.
+A 4xx reply in JSON means that Cloudflare refused the upload.
+The site then keeps the state from before that try.
+After each other failed reply, or no reply, the warning stays.
 The warning changes nothing else. A deploy and a removal still read the live Worker.
 
 ## Upgrade and removal

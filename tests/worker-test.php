@@ -456,6 +456,54 @@ update_option('skyphusion_ai_worker', $worker_now, false);
 expect('the origin has no path', skyphusion_ai_worker_origin('https://Shop.Example/blog'), 'https://shop.example');
 expect('the origin keeps a port and drops the default one', array(skyphusion_ai_worker_origin('https://shop.example:8443/'), skyphusion_ai_worker_origin('https://shop.example:443/')), array('https://shop.example:8443', 'https://shop.example'));
 
+// Issue #304. N21: an address with letters that are not ASCII.
+expect('a host with an umlaut becomes its xn form', skyphusion_ai_worker_origin("https://b\xc3\xbccher.example/shop"), 'https://xn--bcher-kva.example');
+expect('a sharp s stays itself, and does not become ss', skyphusion_ai_worker_origin("https://fa\xc3\x9f.example"), 'https://xn--fa-hia.example');
+expect('capital letters give the same host', skyphusion_ai_worker_origin("https://B\xc3\x9cCHER.example"), 'https://xn--bcher-kva.example');
+expect('a host that does not convert gives no origin', skyphusion_ai_worker_origin("https://a\xef\xbf\xbd.example"), '');
+expect('one site key for both forms of the host', skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example/x"), skyphusion_ai_worker_site_key('http://xn--bcher-kva.example/x/'));
+// N22. Which origins can be uploaded.
+foreach (array('https://shop.example', 'http://shop.example.', 'https://a_b.example:8443', 'https://192.0.2.4', 'https://[2001:db8::1]:65535') as $worker_url) {
+    expect('an origin: ' . $worker_url, skyphusion_ai_worker_origin_ok($worker_url), true);
+}
+foreach (array('', 'https://', 'file://shop.example', "https://b\xc3\xbccher.example", 'https://shop.example/', 'https://a@shop.example', 'https://shop.example:0', 'https://shop.example:65536', 'https://shop..example', "https://shop.example\n", 'https://shop example') as $worker_url) {
+    expect('not an origin: ' . json_encode($worker_url), skyphusion_ai_worker_origin_ok($worker_url), false);
+}
+foreach (array('shop.example', '/shop', 'https://', 'https://user@shop.example', 'https://shop.example:0', 'file://shop.example', 'https://shop example') as $worker_url) {
+    $GLOBALS['cfais_home'] = $worker_url;
+    $GLOBALS['cfais_calls'] = 0;
+    $worker_result = skyphusion_ai_worker_deploy();
+    expect('no deploy from the site address ' . $worker_url, array(is_wp_error($worker_result) && strpos($worker_result->message, 'Check it in Settings, General.') !== false, $GLOBALS['cfais_calls']), array(true, 0));
+}
+unset($GLOBALS['cfais_home']);
+// S6. The button and WP-CLI give the same bytes. The request scheme does not count.
+$worker_origin_sent = static function ($request_home, callable $run) use (&$worker_ok_bodies) {
+    $GLOBALS['cfais_home'] = $request_home;
+    $replies = $worker_ok_bodies;
+    $origin = '';
+    $GLOBALS['cfais_body_from_request'] = static function ($sent) use (&$replies, &$origin) {
+        if (preg_match('/"name":"ALLOWED_ORIGIN","text":"([^"]*)"/', $sent, $found)) {
+            $origin = str_replace('\\/', '/', $found[1]);
+        }
+        return (string) array_shift($replies);
+    };
+    $run();
+    unset($GLOBALS['cfais_body_from_request'], $GLOBALS['cfais_home']);
+    return $origin;
+};
+$GLOBALS['cfais_options']['home'] = 'http://shop.example';
+$worker_could = $GLOBALS['cfais_can'] ?? array();
+$GLOBALS['cfais_can']['manage_options'] = true;
+// The live Worker is this site over http.
+$worker_https_bodies = $worker_ok_bodies;
+$worker_ok_bodies[0] = $worker_ok_bodies[5] = $worker_binding('http://shop.example');
+expect('the settings button sends the saved scheme', $worker_origin_sent('https://shop.example', 'skyphusion_ai_worker_handle_deploy'), 'http://shop.example');
+expect('WP-CLI sends the same bytes', $worker_origin_sent('http://shop.example', 'skyphusion_ai_worker_cli_deploy'), 'http://shop.example');
+$worker_ok_bodies = $worker_https_bodies;
+unset($GLOBALS['cfais_options']['home']);
+$GLOBALS['cfais_can'] = $worker_could;
+delete_transient(skyphusion_ai_worker_notice_key());
+
 // Issue #287. N13: the secret is a secret binding, and it is nowhere else.
 $worker_refused = '{"success":false,"errors":[{"message":"Refused"}]}';
 $worker_first = (string) get_option('skyphusion_ai_worker', array())['secret'];
@@ -997,6 +1045,63 @@ foreach (array('no binding' => $worker_unknown['no binding'], 'two bindings' => 
 }
 // Issue #326. This host with another scheme is not this site.
 $worker_stopped('this host with the ftp scheme', $worker_run(array_merge(array($worker_binding('ftp://shop.example')), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
+// A redeploy does not move a live https Worker to http.
+$worker_http_note = 'The chat works only on http pages, because the Site Address starts with http.';
+$worker_https_live = $worker_binding('https://shop.example');
+$worker_http_live = $worker_binding('http://shop.example');
+$worker_could = $GLOBALS['cfais_can'] ?? array();
+$GLOBALS['cfais_can']['manage_options'] = true;
+$GLOBALS['cfais_options']['home'] = 'http://shop.example';
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
+foreach (array('http://shop.example', 'https://shop.example') as $worker_request) {
+    $GLOBALS['cfais_home'] = $worker_request;
+    $worker_case = 'https to http, request ' . $worker_request;
+    $worker_stopped($worker_case, $worker_run(array_merge(array($worker_https_live), $worker_upload)), 'skyphusion_ai_worker_downgrade');
+    expect($worker_case . ': no flag', isset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending']), false);
+    $worker_stopped($worker_case . ' with a choice', $worker_run(array_merge(array($worker_https_live), $worker_upload), 'shop.example'), 'skyphusion_ai_worker_downgrade');
+    $GLOBALS['cfais_bodies'] = array_merge(array($worker_https_live), $worker_upload);
+    $GLOBALS['cfais_calls'] = 0;
+    skyphusion_ai_worker_handle_deploy();
+    $worker_notice = get_transient(skyphusion_ai_worker_notice_key());
+    expect($worker_case . ': the button refuses', array($GLOBALS['cfais_calls'], $worker_notice['ok'] ?? null, strpos($worker_notice['message'] ?? '', 'The live Worker uses https') !== false), array(1, false, true));
+    $GLOBALS['cfais_bodies'] = array_merge(array($worker_https_live), $worker_upload);
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_cli_error'] = '';
+    skyphusion_ai_worker_cli_deploy();
+    expect($worker_case . ': WP-CLI refuses', array($GLOBALS['cfais_calls'], strpos($GLOBALS['cfais_cli_error'], 'Change the Site Address to https') !== false), array(1, true));
+}
+unset($GLOBALS['cfais_home']);
+$worker_http_bodies = $worker_ok_bodies;
+$worker_http_bodies[0] = $worker_http_bodies[5] = $worker_http_live;
+$worker_result = $worker_run($worker_http_bodies);
+expect('http to http deploys with the sentence', $worker_result['note'] ?? null, $worker_http_note);
+$worker_none_bodies = $worker_http_bodies;
+$worker_none_bodies[0] = $worker_none;
+$worker_result = $worker_run($worker_none_bodies, '', array(404));
+expect('no live Worker and http deploys with the sentence', $worker_result['note'] ?? null, $worker_http_note);
+$GLOBALS['cfais_bodies'] = $worker_none_bodies;
+$GLOBALS['cfais_statuses'] = array(404);
+skyphusion_ai_worker_handle_deploy();
+$GLOBALS['cfais_statuses'] = array();
+expect('the screen text adds the sentence', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker is deployed. ' . $worker_http_note);
+$GLOBALS['cfais_bodies'] = $worker_http_bodies;
+$GLOBALS['cfais_cli_success'] = '';
+skyphusion_ai_worker_cli_deploy();
+expect('the terminal text adds the sentence', $GLOBALS['cfais_cli_success'], 'https://skyphusion-ai.example-sub.workers.dev ' . $worker_http_note);
+// The saved https address moves a live http Worker up, on any request.
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
+$GLOBALS['cfais_home'] = 'http://shop.example';
+$worker_up_bodies = $worker_ok_bodies;
+$worker_up_bodies[0] = $worker_http_live;
+$worker_result = $worker_run($worker_up_bodies);
+expect('http to https deploys with no sentence', $worker_result['note'] ?? null, '');
+$GLOBALS['cfais_bodies'] = $worker_up_bodies;
+skyphusion_ai_worker_handle_deploy();
+expect('a saved https address adds no sentence', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker is deployed.');
+unset($GLOBALS['cfais_options']['home'], $GLOBALS['cfais_home']);
+$GLOBALS['cfais_can'] = $worker_could;
+delete_transient(skyphusion_ai_worker_notice_key());
+
 // N3. No script deploys. Each other reply stops.
 $worker_result = $worker_run(array_merge(array($worker_none), $worker_upload), '', array(404));
 expect('a missing script deploys', is_wp_error($worker_result), false);
@@ -1076,8 +1181,8 @@ foreach (array('no flag' => array(), 'a wrong value' => array('replace' => 'a.ex
 expect('the command with the address uploads', $worker_cli(array('replace' => 'other.example')) > 1, true);
 
 // N9. A message shows the live address as plain ASCII.
-$worker_hostile = $worker_binding("https://<script>b\xc3\xbccher.example/\"'&%");
-$worker_shown = '%3Cscript%3Eb%C3%BCcher.example/%22%27%26%25';
+$worker_hostile = $worker_binding("https://<script>b.example/\xc3\xbc\"'&%");
+$worker_shown = '%3Cscript%3Eb.example/%C3%BC%22%27%26%25';
 $worker_result = $worker_run(array_merge(array($worker_hostile), $worker_upload));
 expect('the terminal gets the encoded address', strpos($worker_result->message, 'another site, ' . $worker_shown . '.') !== false, true);
 expect('the terminal text is printable ASCII with no markup', preg_match('/[^\x20-\x7e]|[<>"&]/', $worker_result->message), 0);
@@ -1276,6 +1381,50 @@ expect('Forget deletes the flag', get_option($worker_flag, 0), 0);
 expect('reset deletes the flag', strpos((string) file_get_contents(dirname(__DIR__) . '/includes/reset.php'), "'skyphusion_ai_worker_pending',") !== false, true);
 expect('uninstall.php deletes the flag', strpos((string) file_get_contents(dirname(__DIR__) . '/uninstall.php'), "delete_option( 'skyphusion_ai_worker_pending' );") !== false, true);
 $worker_reset_state();
+
+// Issue #332. A damaged time is not printed. The warning stays.
+foreach (array('a list' => array(1), 'a far future number' => 99999999999, 'the number one' => 1, 'two days ahead' => time() + 172800) as $worker_case => $worker_value) {
+    $worker_reset_state($worker_record, $worker_value);
+    $worker_screen = $worker_screen_of();
+    expect($worker_case . ' as the flag warns with no time', array(strpos($worker_screen, 'A deploy was not confirmed.') !== false, strpos($worker_screen, 'Last try:')), array(true, false));
+}
+$worker_reset_state($worker_record, time());
+expect('the time of now is printed', strpos($worker_screen_of(), 'Last try: ') !== false, true);
+$worker_reset_state();
+
+// Issue #332. The warning changes nothing else, so no other code reads the flag.
+$worker_readers = array();
+$worker_root = dirname(__DIR__);
+foreach (array_merge(glob($worker_root . '/*.php'), glob($worker_root . '/includes/*.php')) as $worker_file) {
+    $worker_in = '';
+    $worker_prior = 0;
+    foreach (token_get_all((string) file_get_contents($worker_file)) as $worker_tok) {
+        if (!is_array($worker_tok) || in_array($worker_tok[0], array(T_WHITESPACE, T_COMMENT, T_DOC_COMMENT), true)) {
+            continue;
+        }
+        $worker_named = trim($worker_tok[1], '\'"\\');
+        if (T_FUNCTION === $worker_prior && T_STRING === $worker_tok[0]) {
+            $worker_in = $worker_named;
+        } elseif (1 === preg_match('/^skyphusion_ai_worker_pending(_name)?$/', $worker_named)) {
+            $worker_readers[] = basename($worker_file) . ':' . $worker_in . ':' . $worker_named;
+        }
+        $worker_prior = $worker_tok[0];
+    }
+}
+$worker_readers = array_values(array_unique($worker_readers));
+sort($worker_readers);
+// The deploy saves the earlier value, the write reads itself back, and the screen warns.
+expect('no new code reads the pending flag', $worker_readers, array(
+    'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
+    'uninstall.php::skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',
+    'worker.php:skyphusion_ai_worker_deploy_locked:skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending_name',
+    'worker.php:skyphusion_ai_worker_pending:skyphusion_ai_worker_pending_name',
+    'worker.php:skyphusion_ai_worker_pending_name:skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_render:skyphusion_ai_worker_pending',
+));
 
 // N12. The known callers of the deploy and the removal, and no other.
 $worker_callers = array();

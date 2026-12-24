@@ -222,6 +222,10 @@ const ORIGIN = 'This site is not allowed.';
 await refused('an empty ALLOWED_ORIGIN refuses the chat', await send(ask, {}, { ALLOWED_ORIGIN: '' }), 403, ORIGIN);
 await refused('an empty ALLOWED_ORIGIN refuses a request with no Origin', await send(ask, { headers: { Origin: null } }, { ALLOWED_ORIGIN: '' }), 403, ORIGIN);
 await refused('another Origin is refused', await send(ask, { headers: { Origin: 'https://other.example' } }), 403, ORIGIN);
+// Issue #304. One saved value, byte for byte.
+for (const near of [SITE + '.evil.test', SITE.replace('://shop', '://SHOP'), 'null', SITE + ':8443', SITE + '/']) {
+	await refused('the Origin ' + near + ' is refused', await send(ask, { headers: { Origin: near } }), 403, ORIGIN);
+}
 
 // N9: nothing is logged, and the address goes to the limiter only.
 const source = readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
