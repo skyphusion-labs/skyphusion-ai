@@ -315,6 +315,36 @@ $GLOBALS['cfais_calls'] = 0;
 skyphusion_ai_backfill_on_hourly();
 expect('the site hourly job does not call the model', $GLOBALS['cfais_calls'], 0);
 
+// The live list gives only post_id, kind and title. The offer reads the page text itself.
+$worker_live_keep = array();
+foreach (array('cfais_wp_posts', 'cfais_wp_get_posts_args', 'cfais_posts_by_id', 'skyphusion_ai_backfill_candidates') as $worker_live_key) {
+    $worker_live_keep[$worker_live_key] = array_key_exists($worker_live_key, $GLOBALS) ? $GLOBALS[$worker_live_key] : null;
+}
+$GLOBALS['cfais_wp_posts'] = array(6);
+$GLOBALS['cfais_posts_by_id'] = array(6 => (object) array('ID' => 6, 'post_title' => 'Linen shirt', 'post_content' => 'Washed flax cloth. Washed flax cloth. Washed flax cloth.'));
+$worker_live_rows = skyphusion_ai_backfill_live_candidates();
+$worker_live_query = $GLOBALS['cfais_wp_get_posts_args'];
+expect('the live page query asks for published posts', $worker_live_query['post_status'], 'publish');
+expect('the live page query leaves out password posts', $worker_live_query['has_password'], false);
+$worker_live_row = array();
+foreach ($worker_live_rows as $worker_live_candidate) {
+    if ('description' === $worker_live_candidate['kind']) {
+        $worker_live_row = $worker_live_candidate;
+    }
+}
+expect('a live candidate carries no page text', array_keys($worker_live_row), array('post_id', 'kind', 'title'));
+$GLOBALS['skyphusion_ai_backfill_candidates'] = array($worker_live_row);
+$worker_live_job = skyphusion_ai_worker_backfill_offer();
+expect('a live candidate gives a text job', $worker_live_job['state'], 'ready');
+expect('the live job prompt holds the page text', strpos(isset($worker_live_job['prompt']) ? $worker_live_job['prompt'] : '', 'Washed flax cloth.') !== false, true);
+foreach ($worker_live_keep as $worker_live_key => $worker_live_value) {
+    if (null === $worker_live_value) {
+        unset($GLOBALS[$worker_live_key]);
+    } else {
+        $GLOBALS[$worker_live_key] = $worker_live_value;
+    }
+}
+
 if (!isset($GLOBALS['cfais_stored']) || !is_array($GLOBALS['cfais_stored'])) {
     $GLOBALS['cfais_stored'] = array();
 }
