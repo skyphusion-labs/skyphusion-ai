@@ -35,7 +35,7 @@ if (!function_exists('wp_remote_request')) {
             $GLOBALS['cfais_request_urls'] = array();
         }
         $GLOBALS['cfais_request_urls'][] = (string) $url;
-        if (!empty($GLOBALS['cfais_transport_error'])) {
+        if (!empty($GLOBALS['cfais_transport_error']) || !empty($GLOBALS['cfais_request_dead'])) {
             return new WP_Error('http_request_failed', 'The site could not reach Cloudflare.');
         }
         return array('url' => $url, 'args' => $args);
@@ -101,9 +101,25 @@ if (!function_exists('get_post')) {
         if (isset($GLOBALS['cfais_embed_post']) && is_array($GLOBALS['cfais_embed_post'])) {
             return $GLOBALS['cfais_embed_post'];
         }
+        // Published posts that the search fixtures name.
+        if (in_array($post_id, (array) ($GLOBALS['cfais_public_ids'] ?? array()), true)) {
+            // No title here, so a search keeps the title its fixture stored.
+            $fixture = embed_post($post_id, '', 'Body');
+            unset($fixture['post_title']);
+            return $fixture;
+        }
         return null;
     }
 }
+if (!function_exists('is_post_publicly_viewable')) {
+    function is_post_publicly_viewable($post_id)
+    {
+        $post = get_post($post_id);
+        $post = is_object($post) ? get_object_vars($post) : $post;
+        return is_array($post) && 'publish' === ($post['post_status'] ?? '');
+    }
+}
+$GLOBALS['cfais_public_ids'] = range(6, 30);
 if (!function_exists('wp_is_post_autosave')) {
     function wp_is_post_autosave($post_id)
     {
@@ -128,6 +144,39 @@ function embed_post($id, $title, $content, $extra = array())
         'post_content' => $content,
         'post_excerpt' => '',
     ), $extra);
+}
+
+// The one database read the Worker deploy check makes.
+class Cfais_Meta_Db
+{
+    public $postmeta = 'wp_postmeta';
+    public $last_error = '';
+    public $posts = 'wp_posts';
+    public $options = 'wp_options';
+    public $ids = array();
+    public $queries = array();
+    private $args = array();
+    public function prepare($query, ...$args)
+    {
+        $this->args = $args;
+        return $query;
+    }
+    public function esc_like($text)
+    {
+        return $text;
+    }
+    public function get_col($query)
+    {
+        // The option list by name prefix, read from the options stand-in.
+        if (strpos($query, 'FROM wp_options') !== false) {
+            $prefix = rtrim((string) $this->args[0], '%');
+            return array_values(array_filter(array_keys((array) $GLOBALS['cfais_options']), static function ($name) use ($prefix) {
+                return strpos($name, $prefix) === 0;
+            }));
+        }
+        $this->queries[] = $query;
+        return $this->ids;
+    }
 }
 
 function embed_ready()

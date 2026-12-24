@@ -181,6 +181,7 @@ You can also run `wp skyphusion-ai worker forget`. The command does not ask you 
 It clears the saved record on this site and makes no call to Cloudflare.
 It does not stop a live Worker.
 A live Worker keeps its address and keeps using your account.
+Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted.
 It names the account and the address that were saved.
 If that Worker serves this site, delete it in the Cloudflare dashboard, under Workers and Pages.
 After this, the reset and a new deploy run again.

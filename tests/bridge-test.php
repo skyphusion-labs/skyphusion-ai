@@ -336,6 +336,19 @@ if (!function_exists('skyphusion_worker_call')) {
     }
 }
 
+// The search shows a match only when its post is publicly viewable.
+if (!function_exists('get_post')) {
+    function get_post($post_id)
+    {
+        return array('ID' => (int) $post_id, 'post_status' => 'publish', 'post_password' => '');
+    }
+}
+if (!function_exists('is_post_publicly_viewable')) {
+    function is_post_publicly_viewable($post_id)
+    {
+        return true;
+    }
+}
 require dirname(__DIR__) . '/includes/routes.php';
 require dirname(__DIR__) . '/includes/provider.php';
 

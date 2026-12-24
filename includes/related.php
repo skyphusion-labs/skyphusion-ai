@@ -259,12 +259,19 @@ function skyphusion_ai_related_rows( $post ) {
 			continue;
 		}
 		$seen[ $dedupe ] = true;
-		$title           = isset( $metadata['title'] ) ? (string) $metadata['title'] : '';
-		$link            = isset( $metadata['url'] ) ? skyphusion_ai_embed_public_url( (string) $metadata['url'] ) : '';
-		$score           = null;
+		// Checked before the limit, so a dropped match leaves its place to the next one.
+		if ( ! skyphusion_ai_reader_can_see( $neighbour ) ) {
+			continue;
+		}
+		$title = isset( $metadata['title'] ) ? (string) $metadata['title'] : '';
+		$link  = isset( $metadata['url'] ) ? skyphusion_ai_embed_public_url( (string) $metadata['url'] ) : '';
+		$score = null;
 		if ( isset( $match['score'] ) && is_numeric( $match['score'] ) ) {
 			$score = (float) $match['score'];
 		}
+
+		list( $title, $link ) = skyphusion_ai_embed_current_link( $neighbour, $title, $link );
+
 		$rows[] = array(
 			'id'      => $id,
 			'post_id' => $neighbour,

@@ -87,6 +87,18 @@ if (!class_exists('WP_Upgrader')) {
 }
 $GLOBALS['cfais_locks'] = array();
 $GLOBALS['cfais_bodies'] = array('{"success":false,"errors":[{"message":"Authentication error"}]}');
+// A deploy needs a public assistant and a readable list of indexed posts.
+$worker_prev_assistant = $GLOBALS['cfais_options']['skyphusion_ai_assistant'] ?? null;
+skyphusion_ai_assistant_apply(array('enabled' => '1', 'audience' => 'public'));
+$worker_prev_wpdb = $GLOBALS['wpdb'] ?? null;
+// Earlier files removed entries from the index. A deploy waits after that.
+unset($GLOBALS['cfais_options'][skyphusion_ai_embed_removed_at_option()]);
+foreach (array_keys($GLOBALS['cfais_options']) as $worker_name) {
+    if (strpos($worker_name, skyphusion_ai_embed_pending_prefix()) === 0) {
+        unset($GLOBALS['cfais_options'][$worker_name]);
+    }
+}
+$GLOBALS['wpdb'] = new Cfais_Meta_Db();
 $worker_failed = skyphusion_ai_worker_deploy();
 expect('a failed deploy is an error', is_wp_error($worker_failed), true);
 expect('a failed deploy does not show the token', strpos($worker_failed->message, $worker_token) === false, true);
@@ -258,7 +270,10 @@ expect('an sse body records one text call', $worker_after['features']['text'], $
 $GLOBALS['skyphusion_ai_member_roles'] = array('customer');
 skyphusion_ai_member_apply(array('roles' => 'customer'));
 $GLOBALS['cfais_calls'] = 0;
-$GLOBALS['cfais_bodies'] = array('{"pages":[{"title":"Linen shirt","url":"https://shop.example/linen"}]}');
+$GLOBALS['cfais_bodies'] = array('{"pages":[{"title":"Linen shirt","url":"https://shop.test/product/cap/"}]}');
+// The address stand-in from variation-test.php gives this page the id 220.
+$worker_prev_posts = $GLOBALS['cfais_posts_by_id'] ?? null;
+$GLOBALS['cfais_posts_by_id'] = array(220 => embed_post(220, 'Linen shirt', 'Body'));
 $worker_pages = skyphusion_ai_member_results('linen hop');
 expect('a member search uses one worker call', $GLOBALS['cfais_calls'], 1);
 expect('a member search returns the worker page', $worker_pages[0]['title'], 'Linen shirt');
@@ -298,6 +313,7 @@ $worker_closed = skyphusion_ai_member_results('linen hop');
 expect('a logged-out visitor still spends nothing', $worker_closed['state'], 'closed');
 expect('a logged-out visitor still makes no request', $GLOBALS['cfais_calls'], 0);
 $GLOBALS['cfais_user_id'] = 4;
+$GLOBALS['cfais_posts_by_id'] = $worker_prev_posts;
 unset($GLOBALS['cfais_options']['skyphusion_ai_neurons']);
 update_option('skyphusion_ai_backfill', array('enabled' => 1), false);
 $GLOBALS['skyphusion_ai_backfill_seo'] = 'yoast';
@@ -757,6 +773,7 @@ $worker_said = is_string($worker_result) ? $worker_result : '';
 expect('forget says it does not stop a live Worker', strpos($worker_said, 'does not stop a live Worker') !== false, true);
 expect('forget names the account and address', strpos($worker_said, $worker_other_account) !== false && strpos($worker_said, $worker_record['url']) !== false, true);
 expect('forget says where to delete the Worker', strpos($worker_said, 'Cloudflare dashboard') !== false, true);
+expect('forget says what to check before private posts', strpos($worker_said, 'Before you include private posts, check') !== false, true);
 expect('forget makes no Cloudflare call', $GLOBALS['cfais_calls'], 0);
 expect('forget clears the record', get_option('skyphusion_ai_worker', array()), array());
 expect('forget releases the lock', $GLOBALS['cfais_locks'], array());
@@ -792,6 +809,7 @@ expect('the screen offers to forget', strpos($worker_screen, 'value="skyphusion_
 expect('the tick is required', strpos($worker_screen, 'name="skyphusion_ai_worker_forget_confirm" value="1" required') !== false, true);
 expect('the control names the account and address', strpos($worker_screen, $worker_other_account) !== false && strpos($worker_screen, $worker_record['url']) !== false, true);
 expect('the control says a live Worker is not stopped', strpos($worker_screen, 'does not stop a live Worker') !== false, true);
+expect('the control says what to check before private posts', strpos($worker_screen, 'Before you include private posts, check') !== false, true);
 unset($GLOBALS['cfais_can']['manage_options']);
 expect('forget needs manage_options', $worker_forget_press(true), $worker_record);
 $GLOBALS['cfais_can']['manage_options'] = true;
@@ -906,6 +924,12 @@ unset($GLOBALS['cfais_options']['skyphusion_ai_member']);
 unset($GLOBALS['cfais_user_id']);
 unset($GLOBALS['cfais_can']['read']);
 unset($GLOBALS['cfais_can']['manage_options']);
+$GLOBALS['wpdb'] = $worker_prev_wpdb;
+if (null === $worker_prev_assistant) {
+    unset($GLOBALS['cfais_options']['skyphusion_ai_assistant']);
+} else {
+    $GLOBALS['cfais_options']['skyphusion_ai_assistant'] = $worker_prev_assistant;
+}
 if (false === $worker_prev_key || '' === $worker_prev_key) {
     putenv('CLOUDFLARE_API_KEY');
 } else {

@@ -153,7 +153,9 @@ function skyphusion_ai_member_allowed() {
  * @return string
  */
 function skyphusion_ai_member_cache_key( $question ) {
-	return 'skyphusion_ai_ms_' . hash( 'sha256', strtolower( trim( (string) $question ) ) );
+	// One reader does not get the list made for another.
+	$user = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+	return 'skyphusion_ai_ms_' . hash( 'sha256', $user . '|' . strtolower( trim( (string) $question ) ) );
 }
 
 /**
@@ -176,16 +178,10 @@ function skyphusion_ai_member_results( $question ) {
 	if ( function_exists( 'get_transient' ) ) {
 		$cached = get_transient( $key );
 		if ( is_array( $cached ) && ! isset( $cached['state'] ) ) {
-			return $cached;
+			return skyphusion_ai_member_visible( $cached );
 		}
 	}
-	if ( function_exists( 'skyphusion_ai_worker_retrieve' ) && '' !== skyphusion_ai_worker_url() ) {
-		$found = skyphusion_ai_worker_retrieve( $question );
-	} elseif ( ! function_exists( 'skyphusion_ai_embed_search' ) ) {
-		return array( 'state' => 'blocked' );
-	} else {
-		$found = skyphusion_ai_embed_search( $question, 5 );
-	}
+	$found = skyphusion_ai_member_find( $question );
 	if ( ! is_array( $found ) || isset( $found['state'] ) ) {
 		return is_array( $found ) ? $found : array( 'state' => 'blocked' );
 	}
@@ -200,8 +196,9 @@ function skyphusion_ai_member_results( $question ) {
 			continue;
 		}
 		$rows[] = array(
-			'title' => $title,
-			'url'   => $url,
+			'post_id' => isset( $row['post_id'] ) ? (int) $row['post_id'] : 0,
+			'title'   => $title,
+			'url'     => $url,
 		);
 		if ( count( $rows ) >= 5 ) {
 			break;
@@ -210,7 +207,64 @@ function skyphusion_ai_member_results( $question ) {
 	if ( function_exists( 'set_transient' ) ) {
 		set_transient( $key, $rows, skyphusion_ai_member_cache_ttl() );
 	}
-	return $rows;
+	return skyphusion_ai_member_visible( $rows );
+}
+
+/**
+ * Matches for one question, each with the id of its post.
+ *
+ * The Worker names a page by its address only. Its list is used when the
+ * reader may see every page in it. Otherwise the site searches the index
+ * and checks each match.
+ *
+ * @param string $question Search text.
+ * @return mixed Rows, or a state array.
+ */
+function skyphusion_ai_member_find( $question ) {
+	if ( function_exists( 'skyphusion_ai_worker_retrieve' ) && '' !== skyphusion_ai_worker_url() ) {
+		$found = skyphusion_ai_worker_retrieve( $question );
+		if ( ! is_array( $found ) || isset( $found['state'] ) ) {
+			return $found;
+		}
+		$checked = array();
+		foreach ( $found as $row ) {
+			$url = is_array( $row ) && isset( $row['url'] ) ? (string) $row['url'] : '';
+			$id  = '' !== $url && function_exists( 'url_to_postid' ) ? (int) url_to_postid( $url ) : 0;
+			if ( ! skyphusion_ai_reader_can_see( $id ) ) {
+				$checked = null;
+				break;
+			}
+			$row['post_id'] = $id;
+			$checked[]      = $row;
+		}
+		if ( null !== $checked ) {
+			return $checked;
+		}
+	}
+	if ( ! function_exists( 'skyphusion_ai_embed_search' ) ) {
+		return array( 'state' => 'blocked' );
+	}
+	return skyphusion_ai_embed_search( $question, 5 );
+}
+
+/**
+ * Titles and addresses the current reader may see.
+ *
+ * @param array<int, mixed> $rows Stored rows.
+ * @return array<int, array{title: string, url: string}>
+ */
+function skyphusion_ai_member_visible( $rows ) {
+	$kept = array();
+	foreach ( $rows as $row ) {
+		if ( ! is_array( $row ) || ! isset( $row['post_id'] ) || ! skyphusion_ai_reader_can_see( $row['post_id'] ) ) {
+			continue;
+		}
+		$kept[] = array(
+			'title' => (string) $row['title'],
+			'url'   => (string) $row['url'],
+		);
+	}
+	return $kept;
 }
 
 /**
