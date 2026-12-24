@@ -1382,6 +1382,50 @@ expect('reset deletes the flag', strpos((string) file_get_contents(dirname(__DIR
 expect('uninstall.php deletes the flag', strpos((string) file_get_contents(dirname(__DIR__) . '/uninstall.php'), "delete_option( 'skyphusion_ai_worker_pending' );") !== false, true);
 $worker_reset_state();
 
+// Issue #332. A damaged time is not printed. The warning stays.
+foreach (array('a list' => array(1), 'a far future number' => 99999999999, 'the number one' => 1, 'two days ahead' => time() + 172800) as $worker_case => $worker_value) {
+    $worker_reset_state($worker_record, $worker_value);
+    $worker_screen = $worker_screen_of();
+    expect($worker_case . ' as the flag warns with no time', array(strpos($worker_screen, 'A deploy was not confirmed.') !== false, strpos($worker_screen, 'Last try:')), array(true, false));
+}
+$worker_reset_state($worker_record, time());
+expect('the time of now is printed', strpos($worker_screen_of(), 'Last try: ') !== false, true);
+$worker_reset_state();
+
+// Issue #332. The warning changes nothing else, so no other code reads the flag.
+$worker_readers = array();
+$worker_root = dirname(__DIR__);
+foreach (array_merge(glob($worker_root . '/*.php'), glob($worker_root . '/includes/*.php')) as $worker_file) {
+    $worker_in = '';
+    $worker_prior = 0;
+    foreach (token_get_all((string) file_get_contents($worker_file)) as $worker_tok) {
+        if (!is_array($worker_tok) || in_array($worker_tok[0], array(T_WHITESPACE, T_COMMENT, T_DOC_COMMENT), true)) {
+            continue;
+        }
+        $worker_named = trim($worker_tok[1], '\'"\\');
+        if (T_FUNCTION === $worker_prior && T_STRING === $worker_tok[0]) {
+            $worker_in = $worker_named;
+        } elseif (1 === preg_match('/^skyphusion_ai_worker_pending(_name)?$/', $worker_named)) {
+            $worker_readers[] = basename($worker_file) . ':' . $worker_in . ':' . $worker_named;
+        }
+        $worker_prior = $worker_tok[0];
+    }
+}
+$worker_readers = array_values(array_unique($worker_readers));
+sort($worker_readers);
+// The deploy saves the earlier value, the write reads itself back, and the screen warns.
+expect('no new code reads the pending flag', $worker_readers, array(
+    'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
+    'uninstall.php::skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',
+    'worker.php:skyphusion_ai_worker_deploy_locked:skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending_name',
+    'worker.php:skyphusion_ai_worker_pending:skyphusion_ai_worker_pending_name',
+    'worker.php:skyphusion_ai_worker_pending_name:skyphusion_ai_worker_pending',
+    'worker.php:skyphusion_ai_worker_render:skyphusion_ai_worker_pending',
+));
+
 // N12. The known callers of the deploy and the removal, and no other.
 $worker_callers = array();
 $worker_names = '/^skyphusion_ai_worker_(cli_deploy|cli_remove|handle_deploy|handle_replace|handle_remove|uninstall|deploy|deploy_locked|remove|remove_locked)$/';

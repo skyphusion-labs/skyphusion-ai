@@ -182,7 +182,9 @@ For a first deploy, it also saves the account id.
 If it cannot save them, it does not upload.
 The settings screen shows a warning until the next good deploy, or until the Worker is removed.
 Forget this Worker, a reset and an uninstall also delete the warning.
-If Cloudflare refuses the upload, the site keeps the state from before that try.
+A 4xx reply in JSON means that Cloudflare refused the upload.
+The site then keeps the state from before that try.
+After each other failed reply, or no reply, the warning stays.
 The warning changes nothing else. A deploy and a removal still read the live Worker.
 
 ## Upgrade and removal

@@ -1783,7 +1783,8 @@ function skyphusion_ai_worker_render() {
 	$unconfirmed = 0 < $pending || ( '' === $url && array() !== skyphusion_ai_worker_saved() );
 	if ( $unconfirmed ) {
 		echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'A deploy was not confirmed. A Worker may be live on your Cloudflare account. Select Deploy the Worker to deploy again, or Remove the Worker.', 'skyphusion-ai' );
-		if ( 0 < $pending ) {
+		// A damaged value gives no date. A day ahead allows for a wrong clock.
+		if ( 1577836800 <= $pending && time() + 86400 >= $pending ) {
 			/* translators: %s: a date and a time. */
 			echo ' ' . esc_html( sprintf( __( 'Last try: %s UTC.', 'skyphusion-ai' ), gmdate( 'Y-m-d H:i', $pending ) ) );
 		}
