@@ -361,6 +361,18 @@ $GLOBALS['pl_index']['a:skyphusion-ai']['p25'] = array('id' => 'p25');
 skyphusion_ai_embed_place_accepted(25, $pl_a, 'skyphusion-ai', 1, 'h');
 pl_only_places(25);
 
+// The image sync selects on the place record too (issue #334).
+pl_fresh();
+$pl_posts = $GLOBALS['cfais_wp_posts'] ?? null;
+pl_write(28, 1, 'A', array('post_status' => 'private'));
+$pl_image = pl_write(29, 1, 'A', array('post_type' => 'attachment', 'post_status' => 'inherit', 'post_parent' => 28));
+$GLOBALS['pl_index']['a:skyphusion-ai']['p29'] = array('id' => 'p29');
+skyphusion_ai_embed_place_accepted(29, $pl_a, 'skyphusion-ai', 1, 'h');
+$GLOBALS['cfais_wp_posts'] = array($pl_image);
+skyphusion_ai_embed_sync_images(array('ID' => 28));
+expect('an image with only a place record is removed with its hidden parent', array(pl_held('a:skyphusion-ai'), pl_places(29)), array(array(), array()));
+$GLOBALS['cfais_wp_posts'] = $pl_posts;
+
 // A 0.9.1 record keeps its own text hash when another place gets newer text.
 pl_fresh();
 pl_legacy(26);
