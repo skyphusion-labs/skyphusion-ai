@@ -507,11 +507,18 @@ skyphusion_ai_worker_deploy();
 expect('a failed deploy releases the lock', $GLOBALS['cfais_locks'], array());
 // A secret that does not save is a failed deploy, and no later call is made.
 $worker_before = get_option('skyphusion_ai_worker', array());
-$GLOBALS['cfais_option_write_fails'] = 'skyphusion_ai_worker';
 $GLOBALS['cfais_bodies'] = $worker_ok_bodies;
 $GLOBALS['cfais_calls'] = 0;
+// The write fails from the upload on.
+$worker_unsaved_replies = $worker_ok_bodies;
+$GLOBALS['cfais_body_from_request'] = static function ($sent) use (&$worker_unsaved_replies) {
+    if ('' !== $sent) {
+        $GLOBALS['cfais_option_write_fails'] = 'skyphusion_ai_worker';
+    }
+    return (string) array_shift($worker_unsaved_replies);
+};
 $worker_unsaved = skyphusion_ai_worker_deploy();
-unset($GLOBALS['cfais_option_write_fails']);
+unset($GLOBALS['cfais_option_write_fails'], $GLOBALS['cfais_body_from_request']);
 expect('a failed save is a failed deploy', is_wp_error($worker_unsaved) && strpos($worker_unsaved->message, 'could not save') !== false, true);
 expect('a failed save stops after the upload', $GLOBALS['cfais_calls'], 2);
 expect('a failed save releases the lock', $GLOBALS['cfais_locks'], array());
@@ -734,7 +741,9 @@ foreach (array('an older record' => $worker_legacy, 'a full record' => $worker_r
 }
 unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
 $GLOBALS['cfais_bodies'] = $worker_live(array($worker_refused));
+$GLOBALS['cfais_statuses'] = array(200, 400);
 skyphusion_ai_worker_deploy();
+$GLOBALS['cfais_statuses'] = array();
 expect('a refused first upload saves nothing', get_option('skyphusion_ai_worker', array()), array());
 // The rest of the plugin copes with a record that has only the account id.
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_only_account;
@@ -951,6 +960,7 @@ $worker_unknown = array(
     '300 bytes' => array($worker_site_row('https://shop.example/' . str_repeat('a', 280))),
     'an empty text' => array($worker_site_row('')),
     'no scheme' => array($worker_site_row('shop.example')),
+    'an ftp scheme' => array($worker_site_row('ftp://shop.example')),
     'a text that is not a string' => array($worker_site_row(array('https://shop.example'))),
 );
 foreach ($worker_unknown as $worker_case => $worker_rows) {
@@ -985,6 +995,8 @@ expect('another site is named, with the flag', strpos($worker_result->message, '
 foreach (array('no binding' => $worker_unknown['no binding'], 'two bindings' => $worker_unknown['two bindings'], 'an ESC byte' => $worker_unknown['an ESC byte']) as $worker_case => $worker_rows) {
     $worker_stopped($worker_case, $worker_run(array_merge(array($worker_reply($worker_rows)), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
 }
+// Issue #326. This host with another scheme is not this site.
+$worker_stopped('this host with the ftp scheme', $worker_run(array_merge(array($worker_binding('ftp://shop.example')), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
 // N3. No script deploys. Each other reply stops.
 $worker_result = $worker_run(array_merge(array($worker_none), $worker_upload), '', array(404));
 expect('a missing script deploys', is_wp_error($worker_result), false);
@@ -1136,6 +1148,134 @@ foreach (array('two bindings', 'a secret binding', 'a user part') as $worker_cas
 }
 expect('uninstall does not delete after a takeover', array_column($worker_uninstall_run('other_site')['calls'], 'method'), array('GET'));
 unset($GLOBALS['cfais_can']['manage_options']);
+
+// Issue #307. A deploy that is not confirmed leaves a flag.
+$worker_flag = 'skyphusion_ai_worker_pending';
+$worker_only = array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+$worker_screen_of = static function () {
+    $GLOBALS['cfais_can']['manage_options'] = true;
+    delete_transient(skyphusion_ai_worker_notice_key());
+    ob_start();
+    skyphusion_ai_worker_render();
+    unset($GLOBALS['cfais_can']['manage_options']);
+    return (string) ob_get_clean();
+};
+$worker_reset_state = static function ($record = null, $pending = null) {
+    unset($GLOBALS['cfais_options']['skyphusion_ai_worker'], $GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
+    if (null !== $record) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $record;
+    }
+    if (null !== $pending) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker_pending'] = $pending;
+    }
+};
+// Runs a deploy and calls $at_upload when the upload is sent.
+$worker_upload_with = static function (callable $at_upload, array $statuses = array()) use ($worker_ours) {
+    $GLOBALS['cfais_statuses'] = $statuses;
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_body_from_request'] = static function ($sent) use ($at_upload, $worker_ours) {
+        return '' === $sent ? $worker_ours : $at_upload();
+    };
+    try {
+        return skyphusion_ai_worker_deploy();
+    } finally {
+        unset($GLOBALS['cfais_body_from_request']);
+        $GLOBALS['cfais_statuses'] = array();
+    }
+};
+// N13. Saved before the upload.
+$worker_reset_state();
+$worker_seen = array();
+try {
+    $worker_upload_with(static function () use (&$worker_seen, $worker_flag) {
+        $worker_seen = array(get_option('skyphusion_ai_worker', array()), 0 < (int) get_option($worker_flag, 0));
+        throw new RuntimeException('the request died');
+    });
+} catch (RuntimeException $error) {
+    $worker_seen[] = $error->getMessage();
+}
+expect('the account id and the flag are saved before the upload', $worker_seen, array($worker_only, true, 'the request died'));
+expect('a request that dies in the upload leaves both', array(get_option('skyphusion_ai_worker', array()), 0 < (int) get_option($worker_flag, 0)), array($worker_only, true));
+$worker_refuse = static function () use ($worker_refused) {
+    return $worker_refused;
+};
+$worker_reset_state();
+$worker_upload_with($worker_refuse, array(200, 400));
+expect('a refused first upload leaves no record and no flag', array(get_option('skyphusion_ai_worker', array()), get_option($worker_flag, 0)), array(array(), 0));
+$worker_reset_state($worker_record, 1700000000);
+$worker_upload_with($worker_refuse, array(200, 400));
+expect('a refused upload keeps the earlier record and flag', array(get_option('skyphusion_ai_worker', array()), get_option($worker_flag, 0)), array($worker_record, 1700000000));
+foreach (array('a server error' => array(200, 502), 'a 2xx without success' => array(200, 200)) as $worker_case => $worker_how) {
+    $worker_reset_state();
+    $worker_upload_with($worker_refuse, $worker_how);
+    expect($worker_case . ' on the upload keeps the flag', array(get_option('skyphusion_ai_worker', array()), 0 < (int) get_option($worker_flag, 0)), array($worker_only, true));
+}
+foreach (array('the flag' => $worker_flag, 'the account id' => 'skyphusion_ai_worker') as $worker_case => $worker_fails) {
+    $worker_reset_state();
+    $GLOBALS['cfais_option_write_fails'] = $worker_fails;
+    $worker_result = $worker_upload_with($worker_refuse);
+    unset($GLOBALS['cfais_option_write_fails']);
+    expect('no upload when ' . $worker_case . ' does not save', array(is_wp_error($worker_result), $GLOBALS['cfais_calls']), array(true, 1));
+    expect('and nothing stays when ' . $worker_case . ' does not save', array(get_option('skyphusion_ai_worker', array()), get_option($worker_flag, 0)), array(array(), 0));
+}
+// Cleared only after the final record reads back.
+$worker_reset_state(null, 1700000000);
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+skyphusion_ai_worker_deploy();
+expect('a good deploy clears the flag', get_option($worker_flag, 0), 0);
+$worker_reset_state($worker_record);
+$GLOBALS['cfais_bodies'] = array($worker_ours, '{"success":true,"result":{}}', $worker_refused);
+$GLOBALS['cfais_statuses'] = array(200, 200, 502);
+skyphusion_ai_worker_deploy();
+$GLOBALS['cfais_statuses'] = array();
+expect('a failure after the upload keeps the flag', 0 < (int) get_option($worker_flag, 0), true);
+// S1. A lost race keeps the flag.
+$worker_reset_state($worker_record);
+$worker_raced = $worker_ok_bodies;
+$worker_raced[5] = $worker_binding('https://other.example');
+$GLOBALS['cfais_bodies'] = $worker_raced;
+skyphusion_ai_worker_deploy();
+expect('a lost race keeps the flag', 0 < (int) get_option($worker_flag, 0), true);
+// N14. The flag decides nothing.
+$worker_reset_state($worker_record, 1700000000);
+$GLOBALS['cfais_bodies'] = array_merge(array($worker_binding('https://other.example')), array_slice($worker_ok_bodies, 1));
+$GLOBALS['cfais_calls'] = 0;
+$worker_result = skyphusion_ai_worker_deploy();
+expect('with the flag, another site still stops the deploy', array($worker_result->get_error_code(), $GLOBALS['cfais_calls']), array('skyphusion_ai_worker_other_site', 1));
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+expect('with the flag, this site deploys with no choice', is_wp_error(skyphusion_ai_worker_deploy()), false);
+// N15. A lost reply to a replace has its own fixed text.
+$worker_reset_state($worker_record);
+$GLOBALS['cfais_body_from_request'] = static function ($sent) use ($worker_binding) {
+    return '' === $sent ? $worker_binding('https://other.example') : '<html></html>';
+};
+$worker_result = skyphusion_ai_worker_deploy('other.example');
+unset($GLOBALS['cfais_body_from_request']);
+expect('a lost replace says the other Worker may or may not be replaced', $worker_result->message, 'The reply from Cloudflare was lost. The Worker of the other site may or may not be replaced. Deploy the Worker again to check it.');
+expect('a lost replace keeps the flag', 0 < (int) get_option($worker_flag, 0), true);
+// The screen.
+$worker_warning = 'A deploy was not confirmed. A Worker may be live';
+$worker_reset_state($worker_record + array('url' => 'https://skyphusion-ai.example-sub.workers.dev'), 1700000000);
+$worker_screen = $worker_screen_of();
+expect('the screen warns and gives the time', strpos($worker_screen, $worker_warning) !== false && strpos($worker_screen, 'Last try: 2023-11-14 22:13 UTC.') !== false, true);
+$worker_reset_state($worker_only, 1700000000);
+$worker_screen = $worker_screen_of();
+expect('a first deploy that is not confirmed does not say Not deployed', array(strpos($worker_screen, $worker_warning) !== false, strpos($worker_screen, 'Not deployed.')), array(true, false));
+$worker_reset_state($worker_only);
+expect('a record with only the account id warns with no flag too', strpos($worker_screen_of(), $worker_warning) !== false, true);
+$worker_reset_state();
+$worker_screen = $worker_screen_of();
+expect('with nothing saved there is no warning', array(strpos($worker_screen, $worker_warning), strpos($worker_screen, 'Not deployed.') !== false), array(false, true));
+// N33. Removal, Forget, reset and uninstall delete the flag.
+$worker_reset_state($worker_record, 1700000000);
+$worker_remove(array($worker_ours, $worker_gone));
+expect('a confirmed removal deletes the flag', get_option($worker_flag, 0), 0);
+$worker_reset_state($worker_record, 1700000000);
+skyphusion_ai_worker_forget();
+expect('Forget deletes the flag', get_option($worker_flag, 0), 0);
+expect('reset deletes the flag', strpos((string) file_get_contents(dirname(__DIR__) . '/includes/reset.php'), "'skyphusion_ai_worker_pending',") !== false, true);
+expect('uninstall.php deletes the flag', strpos((string) file_get_contents(dirname(__DIR__) . '/uninstall.php'), "delete_option( 'skyphusion_ai_worker_pending' );") !== false, true);
+$worker_reset_state();
 
 // N12. The known callers of the deploy and the removal, and no other.
 $worker_callers = array();

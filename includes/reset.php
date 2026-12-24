@@ -39,6 +39,7 @@ function skyphusion_ai_reset_option_names() {
 		'skyphusion_ai_assistant_chats',
 		'skyphusion_ai_member',
 		'skyphusion_ai_worker',
+		'skyphusion_ai_worker_pending',
 		'skyphusion_ai_backfill',
 		'skyphusion_ai_prompts',
 		'skyphusion_ai_prompt_last',

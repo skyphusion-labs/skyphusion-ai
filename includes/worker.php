@@ -485,7 +485,9 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, 
 		if ( 404 === $status && isset( $decoded['errors'][0]['code'] ) && 10007 === (int) $decoded['errors'][0]['code'] ) {
 			$code = 'skyphusion_ai_worker_missing';
 		}
-		return new WP_Error( $code, $message );
+		// A 4xx reply that parses says that Cloudflare changed nothing.
+		$refused = 400 <= $status && 500 > $status && is_array( $decoded ) ? 'refused' : '';
+		return new WP_Error( $code, $message, $refused );
 	}
 	return $decoded;
 }
@@ -625,6 +627,14 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	if ( null !== $stop ) {
 		return $stop;
 	}
+	// A request can die during the upload. The flag and the account id must be
+	// saved before it, so that the site still knows about a Worker.
+	$record  = skyphusion_ai_worker_saved();
+	$pending = skyphusion_ai_worker_pending();
+	if ( ! skyphusion_ai_worker_mark_pending( time() ) || ( array() === $record && ! skyphusion_ai_worker_save( array( 'account_id' => $account ) ) ) ) {
+		skyphusion_ai_worker_unmark( $record, $pending );
+		return new WP_Error( 'skyphusion_ai_worker', __( 'This site could not save the deploy record. Nothing was deployed.', 'skyphusion-ai' ) );
+	}
 	$uploaded = skyphusion_ai_worker_api(
 		'PUT',
 		$base . '/workers/scripts/' . rawurlencode( $script_name ),
@@ -634,22 +644,25 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	);
 	if ( is_wp_error( $uploaded ) ) {
 		if ( 'skyphusion_ai_worker_lost' === $uploaded->get_error_code() ) {
-			// The Worker may be live. The account id alone keeps it tracked. The
-			// new secret is not saved, because the upload is not confirmed.
-			if ( array() === skyphusion_ai_worker_saved() ) {
-				skyphusion_ai_worker_save( array( 'account_id' => $account ) );
+			// The Worker may be live. The new secret is not saved, because the
+			// upload is not confirmed. The flag stays.
+			if ( 'other' === $live['state'] ) {
+				return new WP_Error( 'skyphusion_ai_worker', __( 'The reply from Cloudflare was lost. The Worker of the other site may or may not be replaced. Deploy the Worker again to check it.', 'skyphusion-ai' ) );
 			}
 			return new WP_Error( 'skyphusion_ai_worker', __( 'The reply from Cloudflare was lost. The Worker may hold a new secret while this site keeps the old one. Deploy the Worker again.', 'skyphusion-ai' ) );
+		}
+		if ( 'refused' === $uploaded->get_error_data() ) {
+			skyphusion_ai_worker_unmark( $record, $pending );
 		}
 		// The upload holds the new secret, so an error text could repeat it.
 		return new WP_Error( $uploaded->get_error_code(), str_replace( $secret, '', $uploaded->get_error_message() ) );
 	}
 	// The live Worker holds the new secret now. Save it before a later call can fail.
-	$live = array(
+	$uploaded = array(
 		'account_id' => $account,
 		'secret'     => $secret,
 	);
-	if ( ! skyphusion_ai_worker_save( array_merge( skyphusion_ai_worker_saved(), $live ) ) ) {
+	if ( ! skyphusion_ai_worker_save( array_merge( skyphusion_ai_worker_saved(), $uploaded ) ) ) {
 		return skyphusion_ai_worker_save_error();
 	}
 	$sub = skyphusion_ai_worker_api( 'GET', $base . '/workers/subdomain', $token, '', 'application/json' );
@@ -719,6 +732,7 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	if ( ! $saved ) {
 		return skyphusion_ai_worker_save_error();
 	}
+	skyphusion_ai_worker_clear_pending();
 	return array( 'url' => skyphusion_ai_worker_url() );
 }
 
@@ -791,6 +805,71 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 }
 
 /**
+ * Option name of the flag for a deploy that is not confirmed.
+ *
+ * @return string
+ */
+function skyphusion_ai_worker_pending_name() {
+	return 'skyphusion_ai_worker_pending';
+}
+
+/**
+ * Time of a deploy that is not confirmed, or 0.
+ *
+ * The flag is a warning for the admin. No deploy or removal reads it to decide
+ * anything.
+ *
+ * @return int
+ */
+function skyphusion_ai_worker_pending() {
+	return function_exists( 'get_option' ) ? (int) get_option( skyphusion_ai_worker_pending_name(), 0 ) : 0;
+}
+
+/**
+ * Save the flag and read it back.
+ *
+ * @param int $time Unix time of the deploy.
+ * @return bool
+ */
+function skyphusion_ai_worker_mark_pending( $time ) {
+	if ( ! function_exists( 'update_option' ) ) {
+		return false;
+	}
+	update_option( skyphusion_ai_worker_pending_name(), (int) $time, false );
+	return skyphusion_ai_worker_pending() === (int) $time;
+}
+
+/**
+ * Delete the flag.
+ *
+ * @return void
+ */
+function skyphusion_ai_worker_clear_pending() {
+	if ( function_exists( 'delete_option' ) ) {
+		delete_option( skyphusion_ai_worker_pending_name() );
+	}
+}
+
+/**
+ * Put the record and the flag back after a try that changed nothing on
+ * Cloudflare.
+ *
+ * @param array<string, mixed> $record  Record from before the try.
+ * @param int                  $pending Flag from before the try.
+ * @return void
+ */
+function skyphusion_ai_worker_unmark( array $record, $pending ) {
+	if ( array() === $record ) {
+		skyphusion_ai_worker_clear_record();
+	}
+	if ( 0 < $pending ) {
+		skyphusion_ai_worker_mark_pending( $pending );
+	} else {
+		skyphusion_ai_worker_clear_pending();
+	}
+}
+
+/**
  * API address of the script on one account.
  *
  * @param string $account Account id.
@@ -826,6 +905,10 @@ function skyphusion_ai_worker_live_key( $bindings ) {
 	}
 	$parts = wp_parse_url( $text );
 	if ( ! is_array( $parts ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+		return '';
+	}
+	// This plugin writes a web address. Another scheme is not from it.
+	if ( ! isset( $parts['scheme'] ) || ! in_array( strtolower( (string) $parts['scheme'] ), array( 'http', 'https' ), true ) ) {
 		return '';
 	}
 	return skyphusion_ai_worker_site_key( $text );
@@ -1032,7 +1115,12 @@ function skyphusion_ai_worker_clear_record() {
 	if ( function_exists( 'delete_option' ) ) {
 		delete_option( skyphusion_ai_worker_option_name() );
 	}
-	return array() === skyphusion_ai_worker_saved();
+	$cleared = array() === skyphusion_ai_worker_saved();
+	// The flag stays while a record stays.
+	if ( $cleared ) {
+		skyphusion_ai_worker_clear_pending();
+	}
+	return $cleared;
 }
 
 /**
@@ -1583,8 +1671,21 @@ function skyphusion_ai_worker_render() {
 	echo '<h2>' . esc_html__( 'Assistant Worker', 'skyphusion-ai' ) . '</h2>';
 	skyphusion_ai_worker_render_notice();
 	echo '<p>' . esc_html__( 'Deploy the assistant onto your Cloudflare account. A blank address keeps the PHP call. The page does not show the token.', 'skyphusion-ai' ) . '</p>';
+	$pending = skyphusion_ai_worker_pending();
+	// A record with no address is from a deploy that did not finish.
+	$unconfirmed = 0 < $pending || ( '' === $url && array() !== skyphusion_ai_worker_saved() );
+	if ( $unconfirmed ) {
+		echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'A deploy was not confirmed. A Worker may be live on your Cloudflare account. Select Deploy the Worker to deploy again, or Remove the Worker.', 'skyphusion-ai' );
+		if ( 0 < $pending ) {
+			/* translators: %s: a date and a time. */
+			echo ' ' . esc_html( sprintf( __( 'Last try: %s UTC.', 'skyphusion-ai' ), gmdate( 'Y-m-d H:i', $pending ) ) );
+		}
+		echo '</p></div>';
+	}
 	if ( '' === $url ) {
-		echo '<p>' . esc_html__( 'Not deployed.', 'skyphusion-ai' ) . '</p>';
+		if ( ! $unconfirmed ) {
+			echo '<p>' . esc_html__( 'Not deployed.', 'skyphusion-ai' ) . '</p>';
+		}
 	} else {
 		echo '<p>' . esc_html( $url ) . '</p>';
 		$stale = skyphusion_ai_worker_stale_text();
