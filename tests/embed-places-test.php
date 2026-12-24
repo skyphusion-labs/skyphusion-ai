@@ -489,6 +489,40 @@ $GLOBALS['pl_log'] = array();
 pl_hide(19);
 expect('N33 a removal after a reset goes to the recorded index', pl_sent('delete_by_ids'), array('POST a:other-index delete_by_ids'));
 
+// Issue #318: the run stops early on an error code. It reads no message text.
+$pl_sentence = 'The site could not reach Cloudflare.';
+$pl_strings = $GLOBALS['cfai_stock_test_strings'];
+foreach (array('as written' => $pl_sentence, 'translated' => 'Other words.') as $pl_case => $pl_words) {
+    pl_fresh();
+    $GLOBALS['cfai_stock_test_strings'][$pl_sentence] = $pl_words;
+    $GLOBALS['cfais_transport_error'] = true;
+    $pl_result = skyphusion_ai_embed_sync_post(pl_write(20, 1));
+    $GLOBALS['cfais_transport_error'] = false;
+    expect('no reply stops the run: ' . $pl_case, array($pl_result['state'], !empty($pl_result['unreached'])), array('blocked', true));
+}
+$GLOBALS['cfai_stock_test_strings'] = $pl_strings;
+foreach (array('the same sentence' => $pl_sentence, 'another sentence' => 'No.') as $pl_case => $pl_words) {
+    pl_fresh();
+    $GLOBALS['cfais_status'] = 500;
+    $GLOBALS['cfais_body_from_request'] = static function () use ($pl_words) {
+        return json_encode(array('errors' => array(array('message' => $pl_words))));
+    };
+    $pl_result = skyphusion_ai_embed_sync_post(pl_write(21, 1));
+    expect('a refusal does not stop the run: ' . $pl_case, array($pl_result['state'], !empty($pl_result['unreached'])), array('blocked', false));
+}
+$GLOBALS['cfais_status'] = 200;
+expect('the code decides, with any text', array(
+    skyphusion_ai_embed_unreached(new WP_Error('cloudflare_ai_embeddings_unreached', 'Other words.')),
+    skyphusion_ai_embed_unreached(new WP_Error('cloudflare_ai_embeddings', $pl_sentence)),
+), array(true, false));
+$pl_compared = array();
+foreach (glob(dirname(__DIR__) . '/includes/embed*.php') as $pl_file) {
+    if (preg_match('/[!=]==?[^;{]*get_error_message\(|get_error_message\(\)\s*[!=]=/', (string) file_get_contents($pl_file))) {
+        $pl_compared[] = basename($pl_file);
+    }
+}
+expect('no embed file compares a message', $pl_compared, array());
+
 unset($GLOBALS['cfais_body_from_request'], $GLOBALS['skyphusion_ai_embed_posts']);
 $GLOBALS['cfais_options'] = $pl_prev['options'];
 $GLOBALS['cfais_stored'] = $pl_prev['stored'];

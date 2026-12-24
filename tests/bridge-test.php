@@ -486,6 +486,8 @@ bridge_expect('embed: api.cloudflare.com is not in the message', strpos((string)
 $GLOBALS['bridge_fail'] = true;
 $GLOBALS['bridge_calls'] = array();
 $bridge_failed = skyphusion_ai_vectorize_request('POST', $bridge_query_url, $bridge_creds['token'], '{"vector":[0.1]}', 'application/json');
+$bridge_no_vectors = skyphusion_ai_provider_embeddings(array('red bats'));
+bridge_expect('failure: an embeddings op with no reply has the unreached code', is_wp_error($bridge_no_vectors) ? $bridge_no_vectors->get_error_code() : '', 'cloudflare_ai_embeddings_unreached');
 bridge_expect('failure: a refused op is an error', is_wp_error($bridge_failed), true);
 bridge_expect('failure: a refused op does not use HTTP', bridge_http(), 0);
 $GLOBALS['bridge_fail'] = false;
