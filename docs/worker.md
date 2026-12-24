@@ -134,6 +134,29 @@ The purpose is to limit the number of requests.
 You can turn on Cloudflare Worker logs on your account.
 That is your choice. The plugin does not control those logs.
 
+## One Worker on one account
+
+Two sites on one Cloudflare account use the same Worker name, `skyphusion-ai`.
+One account holds one Worker of this plugin.
+Before each upload, the plugin reads the site address saved in the live Worker.
+If that address is this site, or there is no Worker, the deploy goes on.
+The scheme does not count. The host, the port and the path must be equal.
+If the Worker serves another site, the deploy stops and names that site.
+To replace it, select the replace button under that message.
+You can also run `wp skyphusion-ai worker deploy --replace='<address>'`.
+Use the address that the message shows.
+The chat on the other site then stops.
+A site that changed its own address uses the same choice.
+The plugin does not save the choice. The next deploy checks again.
+On a multisite network, only a network administrator can use the replace button.
+WP-CLI does not check a user role. A person with shell access can replace the Worker.
+If the Worker does not name one site, the plugin does not replace it.
+Check it in the Cloudflare dashboard.
+If the plugin cannot read the Worker, it does not deploy.
+The plugin reads the address again after the upload.
+It tells you when another site deployed at the same time.
+These checks stop a mistake. They do not stop a person who has a token for the account.
+
 ## Upgrade and removal
 
 A plugin update, a reset or a changed setting does not change a live Worker.
@@ -154,7 +177,7 @@ An older reset could clear the saved address too.
 With no saved address there is nothing to compare, so check your other accounts in the dashboard if you changed your account id.
 The plugin reads the site address saved in the Worker first.
 It does not delete a Worker that serves another site.
-Two sites on one Cloudflare account use the same Worker name.
+It does not delete a Worker that does not name one site.
 The saved address is cleared only when Cloudflare confirms the removal, or says that there is no such Worker.
 The button works with no saved address, because an older version could reset the address and leave the Worker live.
 
