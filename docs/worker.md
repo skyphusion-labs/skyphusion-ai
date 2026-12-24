@@ -88,6 +88,9 @@ The Worker uses the model that the last deploy saved.
 Each client can ask 10 questions in 60 seconds.
 All clients together can ask 30 questions in 60 seconds.
 A client is one IPv4 address, or the first 64 bits of an IPv6 address.
+An IPv4-mapped IPv6 address, in any spelling, counts as its IPv4 address.
+The Worker answers with status 403 when the client address is not an IP address.
+A Worker from an older version has older rules. Deploy again when the settings screen says that it is behind.
 The Worker answers with status 429 past a limit.
 If the limiter is not available, the Worker does not answer.
 Cloudflare counts per location, and the counts are approximate.

@@ -449,6 +449,9 @@ update_option('skyphusion_ai_worker', $worker_old, false);
 expect('a deploy with no revision reads as behind', skyphusion_ai_worker_stale_text() !== '', true);
 update_option('skyphusion_ai_worker', array_merge($worker_now, array('revision' => 0)), false);
 expect('an older revision reads as behind', skyphusion_ai_worker_stale(), true);
+// Issue #303. The live Worker of 0.9.1 has revision 1 and old code.
+update_option('skyphusion_ai_worker', array_merge($worker_now, array('revision' => 1)), false);
+expect('revision 1 reads as behind', skyphusion_ai_worker_stale_text() !== '', true);
 update_option('skyphusion_ai_worker', array_merge($worker_now, array('model' => '@cf/other/model')), false);
 expect('another model reads as behind', skyphusion_ai_worker_stale(), true);
 update_option('skyphusion_ai_worker', $worker_now, false);

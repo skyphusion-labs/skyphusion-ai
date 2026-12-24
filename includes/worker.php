@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Raise this when the Worker script or its bindings change. A live Worker with
  * an older number is behind.
  */
-const SKYPHUSION_AI_WORKER_REVISION = 1;
+const SKYPHUSION_AI_WORKER_REVISION = 2;
 
 /**
  * Rate limit bindings. The two namespace ids must differ. The period is 10 or
