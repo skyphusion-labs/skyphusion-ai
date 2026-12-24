@@ -95,10 +95,23 @@ skyphusion_ai_reset_render();
 expect('the reset section names the forget control', strpos((string) ob_get_clean(), 'use Forget this Worker') !== false, true);
 unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
 
-$GLOBALS['cfais_options']['skyphusion_ai_worker_deploy.lock'] = 1;
+// A deploy or a removal that is running holds the lock.
+$GLOBALS['cfais_locks'] = array('skyphusion_ai_worker_deploy' => 600);
+$reset_busy = skyphusion_ai_reset_apply();
+expect('a reset during a deploy is refused', $reset_busy['blocked'], true);
+expect('a reset during a deploy clears nothing', isset($GLOBALS['cfais_options']['skyphusion_ai_prompts']), true);
+expect('a reset during a deploy leaves the lock', isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']), true);
+$_POST['skyphusion_ai_reset_confirm'] = '1';
+skyphusion_ai_reset_handle();
+unset($_POST['skyphusion_ai_reset_confirm']);
+$reset_notice = get_transient('skyphusion_ai_check_' . get_current_user_id());
+expect('the busy reset says why', array($reset_notice['ok'], strpos($reset_notice['message'], 'already running') !== false), array(false, true));
+$GLOBALS['cfais_locks'] = array();
+$GLOBALS['cfais_deleted_locked'] = array();
 $reset_result = skyphusion_ai_reset_apply();
 expect('a reset with no Worker runs', $reset_result['blocked'], false);
-expect('the deploy lock row is cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_worker_deploy.lock']), false);
+expect('the reset holds the lock while it clears', $GLOBALS['cfais_deleted_locked']['skyphusion_ai_prompts'] ?? false, true);
+expect('the reset releases the lock', $GLOBALS['cfais_locks'], array());
 expect('settings are cleared', $GLOBALS['cfais_stored'], array());
 expect('prompt edits are cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_prompts']), false);
 expect('the last prompt row is cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_prompt_last']), false);

@@ -38,7 +38,6 @@ function skyphusion_ai_reset_option_names() {
 		'skyphusion_ai_assistant_chats',
 		'skyphusion_ai_member',
 		'skyphusion_ai_worker',
-		'skyphusion_ai_worker_deploy.lock',
 		'skyphusion_ai_backfill',
 		'skyphusion_ai_prompts',
 		'skyphusion_ai_prompt_last',
@@ -225,19 +224,40 @@ function skyphusion_ai_reset_blocked_notice() {
 /**
  * Clear plugin state. Post text and the Vectorize index stay.
  *
- * Nothing is cleared while a Worker is saved. The return value has no secret.
+ * Nothing is cleared while a Worker is saved, or while a deploy or a removal
+ * holds the lock. The return value has no secret.
  *
- * @return array{options: int, transients: int, index: string, blocked: bool}
+ * @return array{options: int, transients: int, index: string, blocked: bool, busy: bool}
  */
 function skyphusion_ai_reset_apply() {
-	if ( skyphusion_ai_reset_blocked() ) {
-		return array(
-			'options'    => 0,
-			'transients' => 0,
-			'index'      => 'kept',
-			'blocked'    => true,
-		);
+	$refused = array(
+		'options'    => 0,
+		'transients' => 0,
+		'index'      => 'kept',
+		'blocked'    => true,
+		'busy'       => true,
+	);
+	// A deploy saves its record while it holds this lock.
+	if ( ! skyphusion_ai_worker_lock() ) {
+		return $refused;
 	}
+	try {
+		if ( skyphusion_ai_reset_blocked() ) {
+			$refused['busy'] = false;
+			return $refused;
+		}
+		return skyphusion_ai_reset_clear();
+	} finally {
+		WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
+	}
+}
+
+/**
+ * The clearing. Call skyphusion_ai_reset_apply(), which holds the lock.
+ *
+ * @return array{options: int, transients: int, index: string, blocked: bool, busy: bool}
+ */
+function skyphusion_ai_reset_clear() {
 	$count = 0;
 	foreach ( skyphusion_ai_reset_option_names() as $name ) {
 		skyphusion_ai_reset_delete_option( $name );
@@ -256,6 +276,7 @@ function skyphusion_ai_reset_apply() {
 		'transients' => $transients,
 		'index'      => 'kept',
 		'blocked'    => false,
+		'busy'       => false,
 	);
 }
 
@@ -326,8 +347,12 @@ function skyphusion_ai_reset_handle() {
 	}
 	$message = skyphusion_ai_reset_skipped_notice();
 	if ( skyphusion_ai_reset_confirmed( $posted ) ) {
-		$result  = skyphusion_ai_reset_apply();
-		$message = $result['blocked'] ? skyphusion_ai_reset_blocked_notice() : skyphusion_ai_reset_notice();
+		$result = skyphusion_ai_reset_apply();
+		if ( $result['busy'] ) {
+			$message = __( 'Reset was not run.', 'skyphusion-ai' ) . ' ' . skyphusion_ai_worker_lock_error()->get_error_message();
+		} else {
+			$message = $result['blocked'] ? skyphusion_ai_reset_blocked_notice() : skyphusion_ai_reset_notice();
+		}
 	}
 	if ( function_exists( 'set_transient' ) && function_exists( 'get_current_user_id' ) ) {
 		set_transient(

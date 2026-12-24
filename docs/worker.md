@@ -143,9 +143,12 @@ Both actions call the same function.
 The deploy saves the Cloudflare account id.
 If your current account id is different, the removal stops and names the account to use.
 A deploy by an older version saved no account id.
-The removal then uses your current account.
-It cannot detect that the Worker is on another account.
-Check that account in the dashboard if you changed your account id.
+For such a record, the removal and the deploy compare the saved address with the workers.dev name of your current account.
+They stop when the names differ, or the name cannot be read, or the saved address is not on workers.dev.
+The message names the account that was checked.
+The removal message also names the account when it succeeds.
+An older reset could clear the saved address too.
+With no saved address there is nothing to compare, so check your other accounts in the dashboard if you changed your account id.
 The plugin reads the site address saved in the Worker first.
 It does not delete a Worker that serves another site.
 Two sites on one Cloudflare account use the same Worker name.
@@ -157,6 +160,7 @@ Remove the saved Worker first.
 It does this before any call to Cloudflare.
 
 Reset does not run while a Worker is saved. Remove the Worker first.
+Reset also does not run while a deploy or a removal is running.
 
 Uninstall tries the removal once, with a short time limit.
 It needs the account id and a token that it can read at that time.

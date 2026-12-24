@@ -558,6 +558,10 @@ function skyphusion_ai_worker_deploy_locked() {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker is on Cloudflare account %s. Remove that Worker first, then deploy.', 'skyphusion-ai' ), $known ) );
 	}
+	$same = skyphusion_ai_worker_check_address( $account, $token );
+	if ( is_wp_error( $same ) ) {
+		return $same;
+	}
 	$script = '';
 	$path   = dirname( __DIR__ ) . '/worker/index.js';
 	if ( is_readable( $path ) ) {
@@ -698,13 +702,18 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 		return skyphusion_ai_worker_refusal( __( 'Add the Cloudflare account before removing the Worker.', 'skyphusion-ai' ) );
 	}
 	// The Worker is on the account that deployed it. A record from an older
-	// version has no account id, so the current one is used.
+	// version has no account id. Its address is compared below.
 	$account = skyphusion_ai_worker_saved_account();
 	if ( '' !== $account && 0 !== strcasecmp( $account, $credentials['account_id'] ) ) {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker was deployed to Cloudflare account %s. Set that account id and a token for it, then remove the Worker. It was not removed.', 'skyphusion-ai' ), $account ) );
 	}
-	$token    = $credentials['token'];
+	$token = $credentials['token'];
+	// Before a missing script counts as gone, and before a delete.
+	$same = skyphusion_ai_worker_check_address( $credentials['account_id'], $token, $timeout );
+	if ( is_wp_error( $same ) ) {
+		return $same;
+	}
 	$script   = 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $credentials['account_id'] ) . '/workers/scripts/' . rawurlencode( skyphusion_ai_worker_script_name() );
 	$settings = skyphusion_ai_worker_api( 'GET', $script . '/settings', $token, '', 'application/json', $timeout );
 	if ( is_wp_error( $settings ) ) {
@@ -734,6 +743,51 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 		return skyphusion_ai_worker_refusal( $deleted->get_error_message(), $deleted->get_error_code() );
 	}
 	return skyphusion_ai_worker_removed();
+}
+
+/**
+ * Compare an older record with the current account by its workers.dev name.
+ *
+ * A record with an address and no account id can belong to another account. A
+ * record with an account id, or with no address, has nothing to compare here.
+ *
+ * @param string $account Current account id.
+ * @param string $token   API token.
+ * @param int    $timeout Seconds to wait for the Cloudflare call.
+ * @return true|WP_Error
+ */
+function skyphusion_ai_worker_check_address( $account, $token, $timeout = 30 ) {
+	$saved = skyphusion_ai_worker_saved();
+	if ( '' !== skyphusion_ai_worker_saved_account() || empty( $saved['url'] ) ) {
+		return true;
+	}
+	$pattern = '#^https://' . preg_quote( skyphusion_ai_worker_script_name(), '#' ) . '\.([a-z0-9-]{1,63})\.workers\.dev(/|$)#';
+	if ( ! preg_match( $pattern, skyphusion_ai_worker_url_clean( $saved['url'] ), $found ) ) {
+		/* translators: %s: a Cloudflare account id. */
+		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker address is not a workers.dev address of this plugin, so it cannot be compared with Cloudflare account %s. Nothing was changed.', 'skyphusion-ai' ), $account ) );
+	}
+	$reply = skyphusion_ai_worker_api( 'GET', 'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode( $account ) . '/workers/subdomain', $token, '', 'application/json', $timeout );
+	if ( is_wp_error( $reply ) || empty( $reply['result']['subdomain'] ) ) {
+		/* translators: %s: a Cloudflare account id. */
+		return skyphusion_ai_worker_refusal( sprintf( __( 'The workers.dev name of Cloudflare account %s could not be read, so the saved Worker cannot be matched to it. Nothing was changed.', 'skyphusion-ai' ), $account ) );
+	}
+	if ( strtolower( (string) $reply['result']['subdomain'] ) !== $found[1] ) {
+		/* translators: %s: a Cloudflare account id. */
+		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker address does not belong to Cloudflare account %s. Set the account id that deployed it and a token for it. Nothing was changed.', 'skyphusion-ai' ), $account ) );
+	}
+	return true;
+}
+
+/**
+ * The success text of a removal. It names the account that was checked.
+ *
+ * @return string
+ */
+function skyphusion_ai_worker_removed_text() {
+	$credentials = skyphusion_ai_worker_credentials();
+	$account     = isset( $credentials['account_id'] ) ? $credentials['account_id'] : '';
+	/* translators: %s: a Cloudflare account id. */
+	return sprintf( __( 'The Worker is not on Cloudflare account %s now.', 'skyphusion-ai' ), $account );
 }
 
 /**
@@ -1218,7 +1272,7 @@ function skyphusion_ai_worker_cli_remove() {
 		WP_CLI::error( $result->get_error_message() );
 		return;
 	}
-	WP_CLI::success( __( 'The Worker is not on your Cloudflare account now.', 'skyphusion-ai' ) );
+	WP_CLI::success( skyphusion_ai_worker_removed_text() );
 }
 
 /**
@@ -1433,7 +1487,7 @@ function skyphusion_ai_worker_handle_remove() {
 	} else {
 		$notice = array(
 			'ok'      => true,
-			'message' => __( 'The Worker is not on your Cloudflare account now.', 'skyphusion-ai' ),
+			'message' => skyphusion_ai_worker_removed_text(),
 		);
 	}
 	if ( function_exists( 'set_transient' ) ) {

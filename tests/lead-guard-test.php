@@ -632,6 +632,14 @@ if (!class_exists('WP_CLI')) {
         {
             $GLOBALS['cfais_cli_log'][] = (string) $message;
         }
+        public static function success($message)
+        {
+            $GLOBALS['cfais_cli_success'] = (string) $message;
+        }
+        public static function error($message)
+        {
+            $GLOBALS['cfais_cli_error'] = (string) $message;
+        }
     }
 }
 $GLOBALS['cfais_cli_log'] = array();

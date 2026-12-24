@@ -507,7 +507,8 @@ $worker_home = rtrim((string) home_url('/'), '/');
 $worker_ours = $worker_binding($worker_home);
 $worker_gone = '{"success":true,"result":null}';
 $worker_none = '{"success":false,"errors":[{"code":10007,"message":"This Worker does not exist on your account."}]}';
-$worker_record = array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'secret' => str_repeat('a', 32));
+$worker_legacy = array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'secret' => str_repeat('a', 32));
+$worker_record = $worker_legacy + array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 $worker_remove = static function (array $bodies, array $statuses = array()) use ($worker_record) {
     $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
     $GLOBALS['cfais_bodies'] = $bodies;
@@ -582,7 +583,7 @@ unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
 skyphusion_ai_worker_deploy();
 expect('a deploy saves the account id', get_option('skyphusion_ai_worker')['account_id'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 $worker_other_account = str_repeat('b', 32);
-$worker_elsewhere = $worker_record + array('account_id' => $worker_other_account);
+$worker_elsewhere = array_merge($worker_record, array('account_id' => $worker_other_account));
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;
 $GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
 $GLOBALS['cfais_calls'] = 0;
@@ -595,6 +596,60 @@ expect('another account releases the lock', $GLOBALS['cfais_locks'], array());
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record + array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 $GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
 expect('the saved account is removed from', skyphusion_ai_worker_remove(), true);
+
+// A record from an older version has an address and no account id. It can be on
+// another account, so its workers.dev name is compared first.
+$worker_name = static function ($name) {
+    return json_encode(array('success' => true, 'result' => array('subdomain' => $name)));
+};
+$worker_subdomain_url = 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workers/subdomain';
+$worker_legacy_run = static function ($action, array $record, array $bodies, array $statuses = array()) {
+    $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $record;
+    $GLOBALS['cfais_bodies'] = $bodies;
+    $GLOBALS['cfais_statuses'] = $statuses;
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_request_urls'] = array();
+    $result = 'remove' === $action ? skyphusion_ai_worker_remove() : skyphusion_ai_worker_deploy();
+    $GLOBALS['cfais_statuses'] = array();
+    return $result;
+};
+$worker_offsite = array('url' => 'https://assistant.shop.example', 'secret' => str_repeat('a', 32));
+$worker_refusals = array(
+    // The second body would be read as a missing script, or as a finished upload.
+    'another subdomain' => array($worker_legacy, array($worker_name('other-sub'), $worker_none), array(200, 404), 1),
+    'a failed subdomain read' => array($worker_legacy, array($worker_refused, $worker_none), array(403, 404), 1),
+    'an empty subdomain' => array($worker_legacy, array($worker_gone, $worker_none), array(200, 404), 1),
+    'an address off workers.dev' => array($worker_offsite, array($worker_name('example-sub'), $worker_none), array(200, 404), 0),
+);
+foreach (array('remove', 'deploy') as $worker_action) {
+    foreach ($worker_refusals as $worker_case => $worker_how) {
+        $worker_result = $worker_legacy_run($worker_action, $worker_how[0], $worker_how[1], $worker_how[2]);
+        $worker_why = is_wp_error($worker_result) ? $worker_result->message : '';
+        $worker_label = 'an older record, ' . $worker_action . ', ' . $worker_case;
+        expect($worker_label . ': refused', is_wp_error($worker_result), true);
+        expect($worker_label . ': names the account and Forget', strpos($worker_why, 'account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') !== false && strpos($worker_why, 'Forget this Worker') !== false, true);
+        expect($worker_label . ': keeps the record', get_option('skyphusion_ai_worker', array()), $worker_how[0]);
+        expect($worker_label . ': only the name is read', $GLOBALS['cfais_request_urls'], $worker_how[3] ? array($worker_subdomain_url) : array());
+        expect($worker_label . ': releases the lock', $GLOBALS['cfais_locks'], array());
+    }
+}
+expect('an older record on this account is removed', $worker_legacy_run('remove', $worker_legacy, array($worker_name('example-sub'), $worker_ours, $worker_gone)), true);
+expect('after the name, the settings and the delete', $GLOBALS['cfais_request_urls'], array($worker_subdomain_url, $worker_script_url . '/settings', $worker_script_url));
+$worker_result = $worker_legacy_run('deploy', $worker_legacy, array_merge(array($worker_name('example-sub')), $worker_ok_bodies));
+expect('an older record on this account deploys', is_wp_error($worker_result), false);
+expect('the deploy reads the name before the upload', $GLOBALS['cfais_request_urls'][0] ?? '', $worker_subdomain_url);
+expect('the deploy then saves the account id', get_option('skyphusion_ai_worker')['account_id'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+$GLOBALS['cfais_request_urls'] = array();
+skyphusion_ai_worker_deploy();
+expect('with no record a deploy starts at the upload', $GLOBALS['cfais_request_urls'][0] ?? '', $worker_script_url);
+// The command names the account too.
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
+$GLOBALS['cfais_cli_success'] = '';
+skyphusion_ai_worker_cli_remove();
+expect('the command names the account it removed from', $GLOBALS['cfais_cli_success'], 'The Worker is not on Cloudflare account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa now.');
 
 // A deploy to another account is refused, so the old Worker stays tracked.
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;
@@ -645,7 +700,7 @@ $worker_forget_press = static function ($tick) use ($worker_record) {
     return get_option('skyphusion_ai_worker', array());
 };
 ob_start();
-$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record + array('account_id' => $worker_other_account);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;
 skyphusion_ai_worker_render();
 $worker_screen = (string) ob_get_clean();
 expect('the screen offers to forget', strpos($worker_screen, 'value="skyphusion_ai_worker_forget"') !== false, true);
@@ -710,7 +765,7 @@ skyphusion_ai_worker_handle_remove();
 ob_start();
 skyphusion_ai_worker_render();
 $worker_screen = (string) ob_get_clean();
-expect('the screen says the Worker is gone', strpos($worker_screen, 'The Worker is not on your Cloudflare account now.') !== false, true);
+expect('the screen says which account the Worker left', strpos($worker_screen, 'The Worker is not on Cloudflare account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa now.') !== false, true);
 expect('the button stays while credentials are saved', strpos($worker_screen, 'value="skyphusion_ai_worker_remove"') !== false, true);
 $worker_key = getenv('CLOUDFLARE_API_KEY');
 putenv('CLOUDFLARE_API_KEY');
