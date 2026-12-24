@@ -12,7 +12,9 @@ if (!function_exists('get_current_user_id')) {
 if (!function_exists('home_url')) {
     function home_url($path = '', $scheme = null)
     {
-        return isset($GLOBALS['cfais_home']) ? (string) $GLOBALS['cfais_home'] : 'https://shop.example';
+        $home = isset($GLOBALS['cfais_home']) ? (string) $GLOBALS['cfais_home'] : 'https://shop.example';
+        // As in WordPress, a named scheme replaces the scheme of the request.
+        return 'http' === $scheme || 'https' === $scheme ? (string) preg_replace('#^https?:#', $scheme . ':', $home) : $home;
     }
 }
 

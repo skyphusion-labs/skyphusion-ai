@@ -456,6 +456,50 @@ update_option('skyphusion_ai_worker', $worker_now, false);
 expect('the origin has no path', skyphusion_ai_worker_origin('https://Shop.Example/blog'), 'https://shop.example');
 expect('the origin keeps a port and drops the default one', array(skyphusion_ai_worker_origin('https://shop.example:8443/'), skyphusion_ai_worker_origin('https://shop.example:443/')), array('https://shop.example:8443', 'https://shop.example'));
 
+// Issue #304. N21: an address with letters that are not ASCII.
+expect('a host with an umlaut becomes its xn form', skyphusion_ai_worker_origin("https://b\xc3\xbccher.example/shop"), 'https://xn--bcher-kva.example');
+expect('a sharp s stays itself, and does not become ss', skyphusion_ai_worker_origin("https://fa\xc3\x9f.example"), 'https://xn--fa-hia.example');
+expect('capital letters give the same host', skyphusion_ai_worker_origin("https://B\xc3\x9cCHER.example"), 'https://xn--bcher-kva.example');
+expect('a host that does not convert gives no origin', skyphusion_ai_worker_origin("https://a\xef\xbf\xbd.example"), '');
+expect('one site key for both forms of the host', skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example/x"), skyphusion_ai_worker_site_key('http://xn--bcher-kva.example/x/'));
+// N22. Which origins can be uploaded.
+foreach (array('https://shop.example', 'http://shop.example.', 'https://a_b.example:8443', 'https://192.0.2.4', 'https://[2001:db8::1]:65535') as $worker_url) {
+    expect('an origin: ' . $worker_url, skyphusion_ai_worker_origin_ok($worker_url), true);
+}
+foreach (array('', 'https://', 'file://shop.example', "https://b\xc3\xbccher.example", 'https://shop.example/', 'https://a@shop.example', 'https://shop.example:0', 'https://shop.example:65536', 'https://shop..example', "https://shop.example\n", 'https://shop example') as $worker_url) {
+    expect('not an origin: ' . json_encode($worker_url), skyphusion_ai_worker_origin_ok($worker_url), false);
+}
+foreach (array('shop.example', '/shop', 'https://', 'https://user@shop.example', 'https://shop.example:0', 'file://shop.example', 'https://shop example') as $worker_url) {
+    $GLOBALS['cfais_home'] = $worker_url;
+    $GLOBALS['cfais_calls'] = 0;
+    $worker_result = skyphusion_ai_worker_deploy();
+    expect('no deploy from the site address ' . $worker_url, array(is_wp_error($worker_result) && strpos($worker_result->message, 'Check it in Settings, General.') !== false, $GLOBALS['cfais_calls']), array(true, 0));
+}
+unset($GLOBALS['cfais_home']);
+// S6. The button and WP-CLI give the same bytes. The request scheme does not count.
+$worker_origin_sent = static function ($request_home, callable $run) use (&$worker_ok_bodies) {
+    $GLOBALS['cfais_home'] = $request_home;
+    $replies = $worker_ok_bodies;
+    $origin = '';
+    $GLOBALS['cfais_body_from_request'] = static function ($sent) use (&$replies, &$origin) {
+        if (preg_match('/"name":"ALLOWED_ORIGIN","text":"([^"]*)"/', $sent, $found)) {
+            $origin = str_replace('\\/', '/', $found[1]);
+        }
+        return (string) array_shift($replies);
+    };
+    $run();
+    unset($GLOBALS['cfais_body_from_request'], $GLOBALS['cfais_home']);
+    return $origin;
+};
+$GLOBALS['cfais_options']['home'] = 'http://shop.example';
+$worker_could = $GLOBALS['cfais_can'] ?? array();
+$GLOBALS['cfais_can']['manage_options'] = true;
+expect('the settings button sends the saved scheme', $worker_origin_sent('https://shop.example', 'skyphusion_ai_worker_handle_deploy'), 'http://shop.example');
+expect('WP-CLI sends the same bytes', $worker_origin_sent('http://shop.example', 'skyphusion_ai_worker_cli_deploy'), 'http://shop.example');
+unset($GLOBALS['cfais_options']['home']);
+$GLOBALS['cfais_can'] = $worker_could;
+delete_transient(skyphusion_ai_worker_notice_key());
+
 // Issue #287. N13: the secret is a secret binding, and it is nowhere else.
 $worker_refused = '{"success":false,"errors":[{"message":"Refused"}]}';
 $worker_first = (string) get_option('skyphusion_ai_worker', array())['secret'];
@@ -1076,8 +1120,8 @@ foreach (array('no flag' => array(), 'a wrong value' => array('replace' => 'a.ex
 expect('the command with the address uploads', $worker_cli(array('replace' => 'other.example')) > 1, true);
 
 // N9. A message shows the live address as plain ASCII.
-$worker_hostile = $worker_binding("https://<script>b\xc3\xbccher.example/\"'&%");
-$worker_shown = '%3Cscript%3Eb%C3%BCcher.example/%22%27%26%25';
+$worker_hostile = $worker_binding("https://<script>b.example/\xc3\xbc\"'&%");
+$worker_shown = '%3Cscript%3Eb.example/%C3%BC%22%27%26%25';
 $worker_result = $worker_run(array_merge(array($worker_hostile), $worker_upload));
 expect('the terminal gets the encoded address', strpos($worker_result->message, 'another site, ' . $worker_shown . '.') !== false, true);
 expect('the terminal text is printable ASCII with no markup', preg_match('/[^\x20-\x7e]|[<>"&]/', $worker_result->message), 0);

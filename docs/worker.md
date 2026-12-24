@@ -119,6 +119,12 @@ Only one deploy or removal runs at a time.
 A Worker that an older plugin version deployed keeps the secret as plain text.
 Deploy again to replace it.
 The chat accepts only requests that name your site as their origin.
+The origin is the scheme, the host and the port of the Site Address in Settings, General.
+The chat works only on that address, with its exact scheme and host.
+A site that also answers on a second host, such as `www`, needs a redirect to the saved host.
+A host with letters that are not ASCII is saved in its `xn--` form. That step needs the PHP `intl` extension.
+The deploy stops when the Site Address does not give an origin that the Worker can check.
+Deploy again after you change the Site Address.
 This stops other web pages in a browser.
 It does not stop a caller outside a browser, which can send any origin.
 

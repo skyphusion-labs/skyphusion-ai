@@ -263,26 +263,114 @@ function skyphusion_ai_worker_model() {
 }
 
 /**
- * The browser origin of the site: scheme, host and port, with no path.
- *
- * A browser sends no path in the Origin header, so a site in a subdirectory
- * needs this form.
+ * Parts of a site address. parse_url() can change bytes that are not ASCII, so
+ * they are encoded before the parse and decoded after it.
  *
  * @param string $url Site address.
- * @return string Empty when the address has no scheme or host.
+ * @return array<string, mixed>
+ */
+function skyphusion_ai_worker_url_parts( $url ) {
+	if ( ! function_exists( 'wp_parse_url' ) ) {
+		return array();
+	}
+	$url   = (string) $url;
+	$ascii = (string) preg_replace_callback(
+		'/[\x80-\xFF]/',
+		static function ( $found ) {
+			return sprintf( '%%%02X', ord( $found[0] ) );
+		},
+		$url
+	);
+	$parts = wp_parse_url( $ascii );
+	if ( ! is_array( $parts ) ) {
+		return array();
+	}
+	foreach ( array( 'host', 'path' ) as $name ) {
+		if ( $ascii !== $url && isset( $parts[ $name ] ) ) {
+			$parts[ $name ] = (string) preg_replace_callback(
+				'/%([89A-F][0-9A-F])/',
+				static function ( $found ) {
+					return chr( (int) hexdec( $found[1] ) );
+				},
+				$parts[ $name ]
+			);
+		}
+	}
+	return $parts;
+}
+
+/**
+ * A host as a browser sends it. A host with letters that are not ASCII becomes
+ * its xn-- form. With no intl extension the host keeps its text.
+ *
+ * @param string $host Host of the site address.
+ * @return string Empty when the host cannot be converted.
+ */
+function skyphusion_ai_worker_ascii_host( $host ) {
+	if ( 1 !== preg_match( '/[\x80-\xFF]/', $host ) || ! function_exists( 'idn_to_ascii' ) ) {
+		return strtolower( $host );
+	}
+	$info = array();
+	// The other mode changes some letters, which gives another domain.
+	$ascii = idn_to_ascii( $host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46, $info );
+	if ( false === $ascii || '' === $ascii || ! empty( $info['errors'] ) ) {
+		return '';
+	}
+	return strtolower( $ascii );
+}
+
+/**
+ * The origin a browser sends for a site address. It has no path.
+ *
+ * @param string $url Site address.
+ * @return string Empty when the address has no scheme or host, has a user part
+ *                or port 0, or has a host that cannot be converted.
  */
 function skyphusion_ai_worker_origin( $url ) {
-	$parts = function_exists( 'wp_parse_url' ) ? wp_parse_url( (string) $url ) : false;
-	if ( ! is_array( $parts ) || ! isset( $parts['scheme'], $parts['host'] ) ) {
+	$parts = skyphusion_ai_worker_url_parts( $url );
+	if ( ! isset( $parts['scheme'], $parts['host'] ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
 		return '';
 	}
 	$scheme = strtolower( (string) $parts['scheme'] );
-	$origin = $scheme . '://' . strtolower( (string) $parts['host'] );
-	$port   = isset( $parts['port'] ) ? (int) $parts['port'] : 0;
-	if ( 0 < $port && ! ( 'https' === $scheme && 443 === $port ) && ! ( 'http' === $scheme && 80 === $port ) ) {
+	$host   = skyphusion_ai_worker_ascii_host( (string) $parts['host'] );
+	$port   = isset( $parts['port'] ) ? (int) $parts['port'] : null;
+	if ( '' === $host || 0 === $port ) {
+		return '';
+	}
+	$origin = $scheme . '://' . $host;
+	if ( null !== $port && ! ( 'https' === $scheme && 443 === $port ) && ! ( 'http' === $scheme && 80 === $port ) ) {
 		$origin .= ':' . $port;
 	}
 	return $origin;
+}
+
+/**
+ * True for an origin that the Worker can compare with the Origin header.
+ *
+ * @param string $origin Origin.
+ * @return bool
+ */
+function skyphusion_ai_worker_origin_ok( $origin ) {
+	$pattern = '#\Ahttps?://(?:(?:[a-z0-9_-]+\.)*[a-z0-9_-]+\.?|\[[0-9a-f:.]+\])(?::([1-9][0-9]{0,4}))?\z#';
+	if ( 1 !== preg_match( $pattern, (string) $origin, $found ) ) {
+		return false;
+	}
+	return ! isset( $found[1] ) || 65535 >= (int) $found[1];
+}
+
+/**
+ * The site address for a deploy. The scheme is that of the saved Site Address,
+ * not of the current request, so the settings button and WP-CLI agree.
+ *
+ * @return string With no slash at the end.
+ */
+function skyphusion_ai_worker_site_url() {
+	if ( ! function_exists( 'home_url' ) ) {
+		return '';
+	}
+	$saved  = function_exists( 'get_option' ) ? (string) get_option( 'home', '' ) : '';
+	$scheme = strtolower( (string) wp_parse_url( $saved, PHP_URL_SCHEME ) );
+	return rtrim( (string) home_url( '/', 'http' === $scheme || 'https' === $scheme ? $scheme : null ), '/' );
 }
 
 /**
@@ -574,11 +662,11 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker is on Cloudflare account %s. Remove that Worker first, then deploy.', 'skyphusion-ai' ), $known ) );
 	}
-	$site = function_exists( 'home_url' ) ? (string) home_url( '/' ) : '';
-	$site = rtrim( $site, '/' );
-	// With no key for this site, no live Worker can be matched to it.
-	if ( '' === skyphusion_ai_worker_site_key( $site ) ) {
-		return new WP_Error( 'skyphusion_ai_worker', __( 'The site address has no scheme or host. The Worker was not deployed.', 'skyphusion-ai' ) );
+	$site   = skyphusion_ai_worker_site_url();
+	$origin = skyphusion_ai_worker_origin( $site );
+	// The Worker refuses each chat request when this does not match the browser.
+	if ( ! skyphusion_ai_worker_origin_ok( $origin ) ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker was not deployed. The Site Address does not give a web address that the Worker can check. Check it in Settings, General.', 'skyphusion-ai' ) );
 	}
 	$same = skyphusion_ai_worker_check_address( $account, $token );
 	if ( is_wp_error( $same ) ) {
@@ -603,7 +691,6 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	if ( '' === $script ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker script is missing.', 'skyphusion-ai' ) );
 	}
-	$origin = skyphusion_ai_worker_origin( $site );
 	$index  = 'skyphusion-ai';
 	if ( function_exists( 'skyphusion_ai_embed_config' ) ) {
 		$embed = skyphusion_ai_embed_config();
@@ -957,7 +1044,7 @@ function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
 	$state   = 'other';
 	if ( '' === $theirs ) {
 		$state = 'unknown';
-	} elseif ( skyphusion_ai_worker_site_key( function_exists( 'home_url' ) ? (string) home_url( '/' ) : '' ) === $theirs ) {
+	} elseif ( skyphusion_ai_worker_site_key( skyphusion_ai_worker_site_url() ) === $theirs ) {
 		$state = 'same';
 	} elseif ( 255 < strlen( $address ) ) {
 		// An address that cannot be shown whole cannot be chosen.
@@ -1080,7 +1167,7 @@ function skyphusion_ai_worker_site_key( $url ) {
 	if ( '' === $origin ) {
 		return '';
 	}
-	$parts = wp_parse_url( (string) $url );
+	$parts = skyphusion_ai_worker_url_parts( $url );
 	$path  = isset( $parts['path'] ) ? rtrim( (string) $parts['path'], '/' ) : '';
 	return substr( $origin, strpos( $origin, '://' ) + 3 ) . $path;
 }
