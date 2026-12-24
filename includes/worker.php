@@ -311,6 +311,7 @@ function skyphusion_ai_worker_ascii_host( $host ) {
 		return strtolower( $host );
 	}
 	$info = array();
+
 	// The other mode changes some letters, which gives another domain.
 	$ascii = idn_to_ascii( $host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46, $info );
 	if ( false === $ascii || '' === $ascii || ! empty( $info['errors'] ) ) {
