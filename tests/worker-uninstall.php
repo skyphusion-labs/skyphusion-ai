@@ -22,6 +22,7 @@ $GLOBALS['options'] = array(
     'skyphusion_ai_settings' => array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
     'skyphusion_ai_worker' => array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
     'skyphusion_ai_worker_deploy.lock' => 1,
+    'skyphusion_ai_worker_pending' => 1700000000,
     'skyphusion_ai_embed_removed_at' => 1,
     'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
 );

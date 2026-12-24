@@ -157,6 +157,18 @@ The plugin reads the address again after the upload.
 It tells you when another site deployed at the same time.
 These checks stop a mistake. They do not stop a person who has a token for the account.
 
+## A deploy that is not confirmed
+
+The reply from Cloudflare to an upload can be lost. A request can also stop during the upload.
+The site then cannot know if the new Worker is live.
+Before each upload, the plugin saves the time of the deploy.
+For a first deploy, it also saves the account id.
+If it cannot save them, it does not upload.
+The settings screen shows a warning until the next good deploy, or until the Worker is removed.
+Forget this Worker, a reset and an uninstall also delete the warning.
+If Cloudflare refuses the upload, the site keeps the state from before that try.
+The warning changes nothing else. A deploy and a removal still read the live Worker.
+
 ## Upgrade and removal
 
 A plugin update, a reset or a changed setting does not change a live Worker.
