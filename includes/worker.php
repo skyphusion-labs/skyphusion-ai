@@ -353,6 +353,33 @@ function skyphusion_ai_worker_origin( $url ) {
 }
 
 /**
+ * The origin with the host as it is, for a server that cannot convert it.
+ *
+ * Only a site key uses this, so that the site can still know and remove its own
+ * Worker. A deploy does not use it. The host keeps its own bytes, so it is
+ * never equal to an ASCII host.
+ *
+ * @param string $url A web address.
+ * @return string Empty unless idn_to_ascii() is missing and only the letters of the host are in the way.
+ */
+function skyphusion_ai_worker_raw_origin( $url ) {
+	if ( function_exists( 'idn_to_ascii' ) ) {
+		return '';
+	}
+	$parts = skyphusion_ai_worker_url_parts( $url );
+	if ( ! isset( $parts['host'] ) || 1 !== preg_match( '/[\x80-\xFF]/', (string) $parts['host'] ) ) {
+		return '';
+	}
+	// With ASCII letters in place of the others, all other checks must pass.
+	$stand = skyphusion_ai_worker_origin( (string) preg_replace( '/[\x80-\xFF]+/', 'z', (string) $url ) );
+	if ( '' === $stand ) {
+		return '';
+	}
+	$port = 1 === preg_match( '/:[0-9]+\z/', $stand, $found ) ? $found[0] : '';
+	return substr( $stand, 0, strpos( $stand, '://' ) + 3 ) . strtolower( (string) $parts['host'] ) . $port;
+}
+
+/**
  * True for an origin that the Worker can compare with the Origin header.
  *
  * @param string $origin Origin.
@@ -1195,6 +1222,9 @@ function skyphusion_ai_worker_credentials() {
  */
 function skyphusion_ai_worker_site_key( $url ) {
 	$origin = skyphusion_ai_worker_origin( $url );
+	if ( '' === $origin ) {
+		$origin = skyphusion_ai_worker_raw_origin( $url );
+	}
 	if ( '' === $origin ) {
 		return '';
 	}

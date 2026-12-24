@@ -126,6 +126,7 @@ The origin is the scheme, the host and the port of the Site Address in Settings,
 The chat works only on that address, with its exact scheme and host.
 A site that also answers on a second host, such as `www`, needs a redirect to the saved host.
 A host with letters that are not ASCII is saved in its `xn--` form. That step needs the PHP `intl` extension.
+Without it, the plugin does not deploy for such a host. It can still remove the Worker of this site.
 The deploy stops when the Site Address does not give an origin that the Worker can check.
 Deploy again after you change the Site Address.
 This stops other web pages in a browser.

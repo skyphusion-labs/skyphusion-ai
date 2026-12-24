@@ -984,7 +984,8 @@ putenv('CLOUDFLARE_API_KEY=' . $worker_key);
 $worker_uninstall_run = static function ($case) {
     $lines = array();
     $code = 1;
-    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' ' . escapeshellarg($case) . ' 2>&1', $lines, $code);
+    $off = str_starts_with($case, 'nointl') ? ' -d disable_functions=idn_to_ascii' : '';
+    exec(escapeshellarg(PHP_BINARY) . $off . ' ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' ' . escapeshellarg($case) . ' 2>&1', $lines, $code);
     $result = json_decode((string) end($lines), true);
     if (0 !== $code || !is_array($result)) {
         fwrite(STDERR, implode("\n", $lines) . "\n");
@@ -1004,6 +1005,20 @@ foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credent
     expect('uninstall, ' . $worker_case . ': calls', count($worker_ran['calls']), $worker_count);
     expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
 }
+
+// Issue #336. With no intl, a site can still remove its own Worker.
+$worker_ran = $worker_uninstall_run('nointl_ours');
+expect('no intl: the case has no idn_to_ascii', $worker_ran['has_idn'] ?? null, false);
+expect('no intl: the own Worker is this site', $worker_ran['state'] ?? null, 'same');
+expect('no intl: the removal deletes the own Worker', array_column($worker_ran['calls'], 'method'), array('GET', 'DELETE'));
+expect('no intl: a deploy has no origin', $worker_ran['origin'] ?? null, '');
+expect('no intl: a deploy refuses with no call', array(strpos($worker_ran['deploy'][0] ?? '', 'Check it in Settings, General.') !== false, $worker_ran['deploy'][1] ?? null), array(true, array()));
+expect('no intl: a fullwidth solidus keeps its bytes', $worker_ran['keys']['solidus'] ?? null, bin2hex("a.example\xef\xbc\x8fx"));
+expect('no intl: it is not the key of the ASCII address', array($worker_ran['keys']['ascii'] ?? null, $worker_ran['keys']['colon'] ?? null), array('a.example/x', false));
+expect('no intl: the raw key keeps the port and the path', $worker_ran['keys']['port'] ?? null, bin2hex("b\xc3\xbccher.example:8443/blog"));
+expect('no intl: another fault gives no key', array($worker_ran['keys']['space'] ?? null, $worker_ran['keys']['zero_port'] ?? null), array('', ''));
+$worker_ran = $worker_uninstall_run('nointl_other');
+expect('no intl: another host is another site', array($worker_ran['state'] ?? null, array_column($worker_ran['calls'], 'method')), array('other', array('GET')));
 
 // Issue #312. A deploy does not replace the Worker of another site.
 if (!function_exists('is_multisite')) {
