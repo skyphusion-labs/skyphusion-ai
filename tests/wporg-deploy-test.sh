@@ -8,6 +8,16 @@
 # MEASURE (a tool is missing). Exit 2 is never a pass.
 set -uo pipefail
 
+# Git in this test, and in the deploy script it runs, must not read the caller's
+# configuration or identity (tag.gpgSign there would break the fixture tags).
+# --local-env-vars names GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_PARAMETERS,
+# GIT_CONFIG_COUNT (which switches off its KEY_n/VALUE_n pairs) and the like.
+# XDG_CONFIG_HOME, set below, covers the per-user ignore and attributes files.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null) GIT_TEMPLATE_DIR \
+    "${!GIT_AUTHOR_@}" "${!GIT_COMMITTER_@}"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SCRIPT="$ROOT/.github/scripts/wporg-deploy.sh"
 for tool in svn svnadmin rsync unzip git gitleaks tar curl; do
@@ -23,6 +33,7 @@ done
 
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
+export XDG_CONFIG_HOME="$T/xdg"
 FAILS=0
 CHECKS=0
 check() {
