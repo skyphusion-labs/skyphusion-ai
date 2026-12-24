@@ -6,7 +6,7 @@ This file is the guide for any coding agent and any contributor. Follow it.
 
 Skyphusion AI is a WordPress plugin. The license is GPL-2.0-or-later. It connects WordPress and WooCommerce to Cloudflare Workers AI, AI Gateway, and AI Search. The visitor page does not hold an API token. Read [README.md](README.md) and `readme.txt`.
 
-The release names use `skyphusion-ai` and `skyphusion_ai_`. That covers the zip directory, the main file, the function prefix, the option key, and the WP-CLI command. `includes/deprecated.php` keeps the old `cloudflare_ai_search_*` names for one release. Leave that file until the storefront has moved. Do not change the shipped prefix as a side effect.
+The release names use `skyphusion-ai` and `skyphusion_ai_`. That covers the zip directory, the main file, the function prefix, the option key, and the WP-CLI command. `includes/deprecated.php` keeps the old `cloudflare_ai_search_*` and `cloudflare_ai_provider_*` names for one release. No other shipped file calls an old function name. Leave that file until the storefront has moved. Do not change the shipped prefix as a side effect.
 
 The optional assistant Worker script name is `skyphusion-ai`. The source file is `worker/index.js`. This repo has no Wrangler config. `wp skyphusion-ai worker deploy` uses the same deploy as the settings button.
 

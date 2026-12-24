@@ -14,7 +14,7 @@ require_once __DIR__ . '/budget.php';
 require_once __DIR__ . '/prompt-cache.php';
 require_once __DIR__ . '/models.php';
 
-function cloudflare_ai_provider_boot() {
+function skyphusion_ai_provider_boot() {
 	if ( ! class_exists( 'WordPress\\AiClient\\AiClient' ) ) {
 		return;
 	}
@@ -28,11 +28,11 @@ function cloudflare_ai_provider_boot() {
 	if ( interface_exists( $speech ) ) {
 		require_once __DIR__ . '/provider-speech.php';
 	}
-	add_action( 'init', 'cloudflare_ai_provider_register', 5 );
+	add_action( 'init', 'skyphusion_ai_provider_register', 5 );
 }
-add_action( 'plugins_loaded', 'cloudflare_ai_provider_boot' );
+add_action( 'plugins_loaded', 'skyphusion_ai_provider_boot' );
 
-function cloudflare_ai_provider_register() {
+function skyphusion_ai_provider_register() {
 	if ( ! class_exists( 'Cloudflare_AI_Provider' ) || ! class_exists( 'WordPress\\AiClient\\AiClient' ) ) {
 		return;
 	}
@@ -52,7 +52,7 @@ function cloudflare_ai_provider_register() {
  * @param array<int, string> $texts
  * @return array<int, array<int, float>>|WP_Error
  */
-function cloudflare_ai_provider_embeddings( $texts ) {
+function skyphusion_ai_provider_embeddings( $texts ) {
 	if ( ! is_array( $texts ) ) {
 		return new WP_Error( 'cloudflare_ai_embeddings', __( 'Embeddings need a list of texts.', 'skyphusion-ai' ) );
 	}
@@ -63,14 +63,14 @@ function cloudflare_ai_provider_embeddings( $texts ) {
 		return skyphusion_ai_bridge_embeddings( $texts );
 	}
 	$settings    = skyphusion_ai_settings();
-	$key         = cloudflare_ai_provider_connector_key();
-	$credentials = cloudflare_ai_provider_resolve_credentials( $key, $settings['account_id'] );
-	$url         = cloudflare_ai_provider_run_url(
+	$key         = skyphusion_ai_provider_connector_key();
+	$credentials = skyphusion_ai_provider_resolve_credentials( $key, $settings['account_id'] );
+	$url         = skyphusion_ai_provider_run_url(
 		$credentials['account_id'],
 		$settings['gateway_id'],
-		cloudflare_ai_provider_embeddings_model()
+		skyphusion_ai_provider_embeddings_model()
 	);
-	$body        = cloudflare_ai_provider_embeddings_body( $texts );
+	$body        = skyphusion_ai_provider_embeddings_body( $texts );
 	if ( $url === '' || $credentials['token'] === '' || ! $body['text'] ) {
 		return new WP_Error( 'cloudflare_ai_embeddings', __( 'Add the Cloudflare account ID and API token before embedding text.', 'skyphusion-ai' ) );
 	}
@@ -98,9 +98,9 @@ function cloudflare_ai_provider_embeddings( $texts ) {
 	$status  = (int) wp_remote_retrieve_response_code( $response );
 	$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 	if ( $status < 200 || $status >= 300 ) {
-		return new WP_Error( 'cloudflare_ai_embeddings', cloudflare_ai_provider_error_message( $status, $decoded ) );
+		return new WP_Error( 'cloudflare_ai_embeddings', skyphusion_ai_provider_error_message( $status, $decoded ) );
 	}
-	return cloudflare_ai_provider_read_embeddings( $decoded );
+	return skyphusion_ai_provider_read_embeddings( $decoded );
 }
 
 /**
@@ -495,7 +495,7 @@ function skyphusion_ai_lead_answer( $question ) {
 	return $result;
 }
 
-function cloudflare_ai_provider_connector_key() {
+function skyphusion_ai_provider_connector_key() {
 	// The settings screen reports this same decision via
 	// skyphusion_ai_token_source(). "Set" means a non-empty string.
 	// Environment, then the constant, then the key the AI Client holds for

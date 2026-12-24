@@ -343,7 +343,7 @@ expect('a save that omits the field keeps the stored cap', $cfais_absent['neuron
 
 $cfais_provider = (string) file_get_contents(dirname(__DIR__) . '/includes/provider.php');
 $cfais_models = (string) file_get_contents(dirname(__DIR__) . '/includes/provider-models.php');
-$cfais_post = cfais_fn_body($cfais_models, 'cloudflare_ai_provider_post');
+$cfais_post = cfais_fn_body($cfais_models, 'skyphusion_ai_provider_post');
 $cfais_gate = strpos($cfais_post, 'skyphusion_ai_neuron_closed_message');
 $cfais_send = strpos($cfais_post, 'getHttpTransporter');
 $cfais_note = strpos($cfais_post, 'skyphusion_ai_neuron_note');
@@ -352,7 +352,7 @@ expect(
     $cfais_gate !== false && $cfais_send !== false && $cfais_note !== false && $cfais_gate < $cfais_send && $cfais_send < $cfais_note,
     true
 );
-$cfais_embeddings = cfais_fn_body($cfais_provider, 'cloudflare_ai_provider_embeddings');
+$cfais_embeddings = cfais_fn_body($cfais_provider, 'skyphusion_ai_provider_embeddings');
 expect(
     'embeddings() does not dial on its own',
     strpos($cfais_embeddings, 'wp_remote_post'),

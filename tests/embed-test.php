@@ -818,8 +818,8 @@ $embed_search_fn = substr($embed_src, (int) strpos($embed_src, 'function skyphus
 expect('a test search does not write the index', strpos($embed_search_fn, 'upsert') === false && strpos($embed_search_fn, 'delete_by_ids') === false, true);
 $embed_related = (string) file_get_contents(dirname(__DIR__) . '/includes/related.php');
 $embed_links = (string) file_get_contents(dirname(__DIR__) . '/includes/links.php');
-expect('related posts do not call the embeddings model', strpos($embed_related, 'cloudflare_ai_provider_embeddings') === false, true);
-expect('the link box does not call the embeddings model', strpos($embed_links, 'cloudflare_ai_provider_embeddings') === false && strpos($embed_links, 'skyphusion_ai_embed_search') === false, true);
+expect('related posts do not call the embeddings model', strpos($embed_related, 'skyphusion_ai_provider_embeddings') === false, true);
+expect('the link box does not call the embeddings model', strpos($embed_links, 'skyphusion_ai_provider_embeddings') === false && strpos($embed_links, 'skyphusion_ai_embed_search') === false, true);
 expect('the embed cli marker is present', strpos($embed_src, 'embed-cli') !== false, true);
 expect('cli does not add a backfill command', strpos($embed_cli, 'function backfill') === false, true);
 expect('cli does not add a translation command', strpos($embed_cli, 'function translate') === false, true);

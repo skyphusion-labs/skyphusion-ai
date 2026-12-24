@@ -33,10 +33,10 @@ function skyphusion_ai_defaults_writing_id() {
  * @return bool
  */
 function skyphusion_ai_defaults_account_has( $id ) {
-	if ( ! function_exists( 'skyphusion_ai_account_models_current' ) || ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_account_models_current' ) || ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 		return false;
 	}
-	$id = cloudflare_ai_provider_model_id( $id );
+	$id = skyphusion_ai_provider_model_id( $id );
 	if ( '' === $id ) {
 		return false;
 	}

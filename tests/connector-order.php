@@ -43,4 +43,4 @@ require $argv[1];
 putenv('CLOUDFLARE_API_KEY');
 define('CLOUDFLARE_API_KEY', 'constant-value-wins');
 
-echo cloudflare_ai_provider_connector_key();
+echo skyphusion_ai_provider_connector_key();

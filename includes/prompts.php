@@ -329,10 +329,10 @@ function skyphusion_ai_prompt_model() {
  * @return string
  */
 function skyphusion_ai_prompt_read( $decoded ) {
-	if ( ! is_array( $decoded ) || ! function_exists( 'cloudflare_ai_provider_read_text' ) ) {
+	if ( ! is_array( $decoded ) || ! function_exists( 'skyphusion_ai_provider_read_text' ) ) {
 		return '';
 	}
-	$read = cloudflare_ai_provider_read_text( $decoded );
+	$read = skyphusion_ai_provider_read_text( $decoded );
 	if ( isset( $read['candidates'][0]['text'] ) ) {
 		return trim( (string) $read['candidates'][0]['text'] );
 	}
@@ -385,16 +385,16 @@ function skyphusion_ai_prompt_test( $key ) {
 	$url = '';
 	if ( function_exists( 'skyphusion_ai_gateway_text_url' ) ) {
 		$url = skyphusion_ai_gateway_text_url( $credentials['account_id'], $gateway, $model );
-	} elseif ( function_exists( 'cloudflare_ai_provider_run_url' ) ) {
-		$url = cloudflare_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
+	} elseif ( function_exists( 'skyphusion_ai_provider_run_url' ) ) {
+		$url = skyphusion_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
 	}
 	$failed = __( 'The prompt test could not run.', 'skyphusion-ai' );
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_remote_post' ) ) {
 		return skyphusion_ai_prompt_remember( $key, 0, '', $failed );
 	}
 	$body = array();
-	if ( function_exists( 'cloudflare_ai_provider_chat_body' ) ) {
-		$body = cloudflare_ai_provider_chat_body(
+	if ( function_exists( 'skyphusion_ai_provider_chat_body' ) ) {
+		$body = skyphusion_ai_provider_chat_body(
 			array(
 				'model'    => $model,
 				'messages' => array(

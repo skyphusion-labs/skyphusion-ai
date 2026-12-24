@@ -66,10 +66,10 @@ function skyphusion_ai_model_choice( $job ) {
 	}
 	$settings = skyphusion_ai_settings();
 	$key      = 'model_' . $job;
-	if ( ! isset( $settings[ $key ] ) || ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+	if ( ! isset( $settings[ $key ] ) || ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 		return $fallback;
 	}
-	$chosen = cloudflare_ai_provider_model_id( $settings[ $key ] );
+	$chosen = skyphusion_ai_provider_model_id( $settings[ $key ] );
 	if ( '' === $chosen ) {
 		return $fallback;
 	}
@@ -94,14 +94,14 @@ function skyphusion_ai_short_tasks() {
  * @return string
  */
 function skyphusion_ai_model_light_id() {
-	if ( ! function_exists( 'skyphusion_ai_settings' ) || ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_settings' ) || ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 		return '';
 	}
 	$settings = skyphusion_ai_settings();
 	if ( ! is_array( $settings ) || ! isset( $settings['model_light'] ) ) {
 		return '';
 	}
-	$id = cloudflare_ai_provider_model_id( $settings['model_light'] );
+	$id = skyphusion_ai_provider_model_id( $settings['model_light'] );
 	if ( '' === $id || ! skyphusion_ai_model_id_allowed( $id, 'writing' ) ) {
 		return '';
 	}
@@ -129,8 +129,8 @@ function skyphusion_ai_light_model() {
  * @return string
  */
 function skyphusion_ai_model_for_task( $task, $picked = '' ) {
-	if ( function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		$picked = cloudflare_ai_provider_model_id( $picked );
+	if ( function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		$picked = skyphusion_ai_provider_model_id( $picked );
 	} else {
 		$picked = '';
 	}
@@ -152,8 +152,8 @@ function skyphusion_ai_model_for_task( $task, $picked = '' ) {
  */
 function skyphusion_ai_model_light_stored( $original, $posted ) {
 	$previous = '';
-	if ( is_array( $original ) && isset( $original['model_light'] ) && function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		$kept = cloudflare_ai_provider_model_id( $original['model_light'] );
+	if ( is_array( $original ) && isset( $original['model_light'] ) && function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		$kept = skyphusion_ai_provider_model_id( $original['model_light'] );
 		if ( '' !== $kept && skyphusion_ai_model_id_allowed( $kept, 'writing' ) ) {
 			$previous = $kept;
 		}
@@ -165,7 +165,7 @@ function skyphusion_ai_model_light_stored( $original, $posted ) {
 	if ( '' === $typed ) {
 		return '';
 	}
-	$id = function_exists( 'cloudflare_ai_provider_model_id' ) ? cloudflare_ai_provider_model_id( $typed ) : '';
+	$id = function_exists( 'skyphusion_ai_provider_model_id' ) ? skyphusion_ai_provider_model_id( $typed ) : '';
 	if ( '' === $id || ! skyphusion_ai_model_id_allowed( $id, 'writing' ) ) {
 		if ( function_exists( 'skyphusion_ai_reject' ) ) {
 			skyphusion_ai_reject(
@@ -210,15 +210,15 @@ function skyphusion_ai_account_models_from_body( $decoded ) {
 	}
 	$out = array();
 	foreach ( $rows as $row ) {
-		if ( ! is_array( $row ) || ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+		if ( ! is_array( $row ) || ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 			continue;
 		}
 		$id = '';
 		if ( isset( $row['id'] ) ) {
-			$id = cloudflare_ai_provider_model_id( $row['id'] );
+			$id = skyphusion_ai_provider_model_id( $row['id'] );
 		}
 		if ( '' === $id && isset( $row['name'] ) ) {
-			$id = cloudflare_ai_provider_model_id( $row['name'] );
+			$id = skyphusion_ai_provider_model_id( $row['name'] );
 		}
 		if ( '' === $id ) {
 			continue;
@@ -524,11 +524,11 @@ function skyphusion_ai_model_credentials() {
 		$account  = isset( $settings['account_id'] ) ? (string) $settings['account_id'] : '';
 	}
 	$key = '';
-	if ( function_exists( 'cloudflare_ai_provider_connector_key' ) ) {
-		$key = (string) cloudflare_ai_provider_connector_key();
+	if ( function_exists( 'skyphusion_ai_provider_connector_key' ) ) {
+		$key = (string) skyphusion_ai_provider_connector_key();
 	}
-	if ( function_exists( 'cloudflare_ai_provider_resolve_credentials' ) ) {
-		return cloudflare_ai_provider_resolve_credentials( $key, $account );
+	if ( function_exists( 'skyphusion_ai_provider_resolve_credentials' ) ) {
+		return skyphusion_ai_provider_resolve_credentials( $key, $account );
 	}
 	return array(
 		'account_id' => '',
@@ -693,10 +693,10 @@ function skyphusion_ai_account_models_current() {
  * @return array|null
  */
 function skyphusion_ai_model_resolved_entry( $model_id ) {
-	if ( ! function_exists( 'cloudflare_ai_provider_catalog_entry' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_catalog_entry' ) ) {
 		return null;
 	}
-	$entry = cloudflare_ai_provider_catalog_entry( $model_id );
+	$entry = skyphusion_ai_provider_catalog_entry( $model_id );
 	if ( null === $entry ) {
 		$entry = skyphusion_ai_account_model_entry( $model_id );
 	}
@@ -715,14 +715,14 @@ function skyphusion_ai_model_resolved_entry( $model_id ) {
  * @return array{id: string, name: string, kind: string, tools: bool, vision: bool, json: bool}|null
  */
 function skyphusion_ai_account_model_entry( $model_id ) {
-	if ( ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 		return null;
 	}
-	$model_id = cloudflare_ai_provider_model_id( $model_id );
+	$model_id = skyphusion_ai_provider_model_id( $model_id );
 	if ( '' === $model_id ) {
 		return null;
 	}
-	if ( function_exists( 'cloudflare_ai_provider_catalog_entry' ) && null !== cloudflare_ai_provider_catalog_entry( $model_id ) ) {
+	if ( function_exists( 'skyphusion_ai_provider_catalog_entry' ) && null !== skyphusion_ai_provider_catalog_entry( $model_id ) ) {
 		return null;
 	}
 	foreach ( skyphusion_ai_account_models_current() as $model ) {
@@ -742,18 +742,18 @@ function skyphusion_ai_account_model_entry( $model_id ) {
  * @return bool
  */
 function skyphusion_ai_model_id_allowed( $id, $job, $models = null ) {
-	if ( ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 		return false;
 	}
-	$id = cloudflare_ai_provider_model_id( $id );
+	$id = skyphusion_ai_provider_model_id( $id );
 	if ( '' === $id ) {
 		return false;
 	}
 	if ( skyphusion_ai_model_default( $job ) === $id ) {
 		return true;
 	}
-	if ( function_exists( 'cloudflare_ai_provider_catalog_entry' ) ) {
-		$entry = cloudflare_ai_provider_catalog_entry( $id );
+	if ( function_exists( 'skyphusion_ai_provider_catalog_entry' ) ) {
+		$entry = skyphusion_ai_provider_catalog_entry( $id );
 		if ( is_array( $entry ) && skyphusion_ai_model_matches( $job, $entry['kind'], ! empty( $entry['vision'] ) ) ) {
 			return true;
 		}
@@ -815,8 +815,8 @@ function skyphusion_ai_model_options( $job, $models = null ) {
 		$default = skyphusion_ai_model_default( 'embeddings' );
 		$add( $default, $default );
 	}
-	if ( function_exists( 'cloudflare_ai_provider_catalog' ) ) {
-		foreach ( cloudflare_ai_provider_catalog() as $entry ) {
+	if ( function_exists( 'skyphusion_ai_provider_catalog' ) ) {
+		foreach ( skyphusion_ai_provider_catalog() as $entry ) {
 			if ( skyphusion_ai_model_matches( $job, $entry['kind'], ! empty( $entry['vision'] ) ) ) {
 				$add( $entry['id'], $entry['name'] );
 			}
@@ -880,9 +880,9 @@ function skyphusion_ai_model_promote( $rows, $choices ) {
  * @return array<int, array<string, mixed>>
  */
 function skyphusion_ai_model_directory_rows() {
-	$rows = function_exists( 'cloudflare_ai_provider_catalog' ) ? cloudflare_ai_provider_catalog() : array();
+	$rows = function_exists( 'skyphusion_ai_provider_catalog' ) ? skyphusion_ai_provider_catalog() : array();
 	foreach ( skyphusion_ai_account_models_current() as $model ) {
-		$known = function_exists( 'cloudflare_ai_provider_catalog_entry' ) ? cloudflare_ai_provider_catalog_entry( $model['id'] ) : null;
+		$known = function_exists( 'skyphusion_ai_provider_catalog_entry' ) ? skyphusion_ai_provider_catalog_entry( $model['id'] ) : null;
 		if ( null !== $known ) {
 			continue;
 		}
@@ -932,8 +932,8 @@ function skyphusion_ai_model_sanitize_option( $value, $option = '', $original = 
 		$key      = 'model_' . $job;
 		$fallback = skyphusion_ai_model_default( $job );
 		$previous = $fallback;
-		if ( is_array( $original ) && isset( $original[ $key ] ) && function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-			$kept = cloudflare_ai_provider_model_id( $original[ $key ] );
+		if ( is_array( $original ) && isset( $original[ $key ] ) && function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+			$kept = skyphusion_ai_provider_model_id( $original[ $key ] );
 			if ( '' !== $kept ) {
 				$previous = $kept;
 			}
@@ -947,7 +947,7 @@ function skyphusion_ai_model_sanitize_option( $value, $option = '', $original = 
 			$value[ $key ] = $fallback;
 			continue;
 		}
-		$id = function_exists( 'cloudflare_ai_provider_model_id' ) ? cloudflare_ai_provider_model_id( $typed ) : '';
+		$id = function_exists( 'skyphusion_ai_provider_model_id' ) ? skyphusion_ai_provider_model_id( $typed ) : '';
 		if ( '' === $id || ! skyphusion_ai_model_id_allowed( $id, $job ) ) {
 			if ( function_exists( 'skyphusion_ai_reject' ) ) {
 				skyphusion_ai_reject( $key, __( 'That model id was not kept. The previous model stays.', 'skyphusion-ai' ) );
@@ -1291,8 +1291,8 @@ function skyphusion_ai_model_licence_stored() {
 	$clean = array();
 	foreach ( array_keys( $stored ) as $key ) {
 		$id = '';
-		if ( function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-			$id = cloudflare_ai_provider_model_id( is_string( $key ) ? $key : '' );
+		if ( function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+			$id = skyphusion_ai_provider_model_id( is_string( $key ) ? $key : '' );
 		}
 		if ( '' === $id ) {
 			continue;
@@ -1313,10 +1313,10 @@ function skyphusion_ai_model_licence_record( $model_id, $message ) {
 	if ( is_string( $message ) && false !== stripos( $message, 'Bearer ' ) ) {
 		$message = '';
 	}
-	if ( ! function_exists( 'cloudflare_ai_provider_model_id' ) || ! function_exists( 'update_option' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_model_id' ) || ! function_exists( 'update_option' ) ) {
 		return;
 	}
-	$model_id = cloudflare_ai_provider_model_id( $model_id );
+	$model_id = skyphusion_ai_provider_model_id( $model_id );
 	if ( '' === $model_id ) {
 		return;
 	}
@@ -1337,8 +1337,8 @@ function skyphusion_ai_model_licence_note( $model_or_url, $decoded ) {
 		return;
 	}
 	$id = '';
-	if ( function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		$id = cloudflare_ai_provider_model_id( $model_or_url );
+	if ( function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		$id = skyphusion_ai_provider_model_id( $model_or_url );
 	}
 	if ( '' === $id && is_string( $model_or_url ) && 1 === preg_match( '#(@cf/[a-z0-9][a-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*)#', $model_or_url, $match ) ) {
 		$id = $match[1];
@@ -1400,10 +1400,10 @@ function skyphusion_ai_model_licence_accept( $model_id, $asked ) {
 	if ( true !== $asked ) {
 		return $quiet;
 	}
-	if ( ! function_exists( 'cloudflare_ai_provider_model_id' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_model_id' ) ) {
 		return $quiet;
 	}
-	$model_id = cloudflare_ai_provider_model_id( $model_id );
+	$model_id = skyphusion_ai_provider_model_id( $model_id );
 	if ( '' === $model_id || ! isset( skyphusion_ai_model_licence_stored()[ $model_id ] ) ) {
 		return $quiet;
 	}
@@ -1413,10 +1413,10 @@ function skyphusion_ai_model_licence_accept( $model_id, $asked ) {
 	$credentials = skyphusion_ai_model_credentials();
 	$account     = $credentials['account_id'];
 	$token       = $credentials['token'];
-	if ( '' === $account || '' === $token || ! function_exists( 'cloudflare_ai_provider_run_url' ) ) {
+	if ( '' === $account || '' === $token || ! function_exists( 'skyphusion_ai_provider_run_url' ) ) {
 		return $quiet;
 	}
-	$url = cloudflare_ai_provider_run_url( $account, '', $model_id );
+	$url = skyphusion_ai_provider_run_url( $account, '', $model_id );
 	if ( '' === $url ) {
 		return $quiet;
 	}

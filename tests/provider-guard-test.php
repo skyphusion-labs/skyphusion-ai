@@ -72,7 +72,7 @@ expect(
  * file.
  */
 $pg_before = get_included_files();
-cloudflare_ai_provider_boot();
+skyphusion_ai_provider_boot();
 $pg_after = get_included_files();
 $pg_added = array_values(array_diff($pg_after, $pg_before));
 
@@ -100,7 +100,7 @@ expect(
  * because the alternative is nothing noticing at all.
  */
 $pg_register_returned = false;
-cloudflare_ai_provider_register();
+skyphusion_ai_provider_register();
 $pg_register_returned = true;
 expect(
     'register() returns instead of fatalling when the provider class is absent',
@@ -118,7 +118,7 @@ expect(
  */
 $pg_calls_before = isset($GLOBALS['cfais_calls']) ? (int) $GLOBALS['cfais_calls'] : 0;
 
-$pg_not_a_list = cloudflare_ai_provider_embeddings('a string, not a list');
+$pg_not_a_list = skyphusion_ai_provider_embeddings('a string, not a list');
 expect('embeddings() refuses a non-array', is_wp_error($pg_not_a_list), true);
 expect(
     'and refuses it under the documented error code',
@@ -151,7 +151,7 @@ $pg_saved_key = getenv('CLOUDFLARE_API_KEY');
 $pg_sentinel = 'sentinel-token-must-not-appear-in-any-message';
 putenv('CLOUDFLARE_API_KEY=' . $pg_sentinel);
 
-$pg_unconfigured = cloudflare_ai_provider_embeddings(array('one text'));
+$pg_unconfigured = skyphusion_ai_provider_embeddings(array('one text'));
 expect('embeddings() refuses when it is not configured', is_wp_error($pg_unconfigured), true);
 expect(
     'and it is the CONFIGURATION refusal, not the list one',

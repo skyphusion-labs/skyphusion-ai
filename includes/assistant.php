@@ -724,8 +724,8 @@ function skyphusion_ai_assistant_text( $prompt, $regenerate = false ) {
 		return new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) );
 	}
 	$read = array();
-	if ( function_exists( 'cloudflare_ai_provider_read_text' ) ) {
-		$read = cloudflare_ai_provider_read_text( is_array( $decoded ) ? $decoded : array() );
+	if ( function_exists( 'skyphusion_ai_provider_read_text' ) ) {
+		$read = skyphusion_ai_provider_read_text( is_array( $decoded ) ? $decoded : array() );
 	}
 	$text = '';
 	if ( function_exists( 'skyphusion_ai_worker_sse_text' ) ) {
@@ -1071,15 +1071,15 @@ function skyphusion_ai_assistant_safety_ok( $question ) {
 		}
 	}
 	$url = '';
-	if ( function_exists( 'cloudflare_ai_provider_chat_url' ) ) {
-		$url = cloudflare_ai_provider_chat_url( $credentials['account_id'], $gateway );
+	if ( function_exists( 'skyphusion_ai_provider_chat_url' ) ) {
+		$url = skyphusion_ai_provider_chat_url( $credentials['account_id'], $gateway );
 	}
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_remote_post' ) ) {
 		return false;
 	}
 	$body = array();
-	if ( function_exists( 'cloudflare_ai_provider_chat_body' ) ) {
-		$body = cloudflare_ai_provider_chat_body(
+	if ( function_exists( 'skyphusion_ai_provider_chat_body' ) ) {
+		$body = skyphusion_ai_provider_chat_body(
 			array(
 				'model'    => $model,
 				'messages' => array(
@@ -1133,8 +1133,8 @@ function skyphusion_ai_assistant_safety_ok( $question ) {
 		return false;
 	}
 	$read = array();
-	if ( function_exists( 'cloudflare_ai_provider_read_text' ) ) {
-		$read = cloudflare_ai_provider_read_text( is_array( $decoded ) ? $decoded : array() );
+	if ( function_exists( 'skyphusion_ai_provider_read_text' ) ) {
+		$read = skyphusion_ai_provider_read_text( is_array( $decoded ) ? $decoded : array() );
 	}
 	$text = '';
 	if ( isset( $read['candidates'][0]['text'] ) ) {
@@ -1652,15 +1652,15 @@ function skyphusion_ai_assistant_stream_spec( $prompt ) {
 		}
 	}
 	$url = '';
-	if ( function_exists( 'cloudflare_ai_provider_chat_url' ) ) {
-		$url = cloudflare_ai_provider_chat_url( $credentials['account_id'], $gateway );
+	if ( function_exists( 'skyphusion_ai_provider_chat_url' ) ) {
+		$url = skyphusion_ai_provider_chat_url( $credentials['account_id'], $gateway );
 	}
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_json_encode' ) ) {
 		return new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) );
 	}
 	$body = array();
-	if ( function_exists( 'cloudflare_ai_provider_chat_body' ) ) {
-		$body = cloudflare_ai_provider_chat_body(
+	if ( function_exists( 'skyphusion_ai_provider_chat_body' ) ) {
+		$body = skyphusion_ai_provider_chat_body(
 			array(
 				'model'    => $model,
 				'messages' => array(

@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * 32 hex characters, or an empty string.
  */
-function cloudflare_ai_provider_account_id( $value ) {
+function skyphusion_ai_provider_account_id( $value ) {
 	$value = strtolower( trim( (string) $value ) );
 	if ( ! preg_match( '/^[a-f0-9]{32}$/', $value ) ) {
 		return '';
@@ -28,7 +28,7 @@ function cloudflare_ai_provider_account_id( $value ) {
 /**
  * Gateway slug, or an empty string when the call should go direct to Workers AI.
  */
-function cloudflare_ai_provider_gateway_id( $value ) {
+function skyphusion_ai_provider_gateway_id( $value ) {
 	$value = trim( (string) $value );
 	if ( ! preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/', $value ) ) {
 		return '';
@@ -42,7 +42,7 @@ function cloudflare_ai_provider_gateway_id( $value ) {
 /**
  * A Workers AI model id, or an empty string. The id is a path, so this rejects anything else.
  */
-function cloudflare_ai_provider_model_id( $value ) {
+function skyphusion_ai_provider_model_id( $value ) {
 	$value = trim( (string) $value );
 	if ( ! preg_match( '#^@cf/[a-z0-9][a-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$#', $value ) ) {
 		return '';
@@ -55,17 +55,17 @@ function cloudflare_ai_provider_model_id( $value ) {
  *
  * @return array{account_id: string, token: string}
  */
-function cloudflare_ai_provider_credentials( $api_key, $account_id, $fallback_account_id = '' ) {
+function skyphusion_ai_provider_credentials( $api_key, $account_id, $fallback_account_id = '' ) {
 	$api_key = trim( (string) $api_key );
-	$account = cloudflare_ai_provider_account_id( $account_id );
+	$account = skyphusion_ai_provider_account_id( $account_id );
 	$token   = $api_key;
 
 	if ( preg_match( '/^([a-f0-9]{32}):(.+)$/i', $api_key, $match ) ) {
-		$account = cloudflare_ai_provider_account_id( $match[1] );
+		$account = skyphusion_ai_provider_account_id( $match[1] );
 		$token   = (string) $match[2];
 	}
 	if ( $account === '' ) {
-		$account = cloudflare_ai_provider_account_id( $fallback_account_id );
+		$account = skyphusion_ai_provider_account_id( $fallback_account_id );
 	}
 	if ( $token === '' || strpos( $token, ' ' ) !== false ) {
 		$token = '';
@@ -82,7 +82,7 @@ function cloudflare_ai_provider_credentials( $api_key, $account_id, $fallback_ac
  *
  * Environment, then the PHP constant. Same order WordPress uses for a Connectors key.
  */
-function cloudflare_ai_provider_fallback_account_id() {
+function skyphusion_ai_provider_fallback_account_id() {
 	$env = getenv( 'CLOUDFLARE_ACCOUNT_ID' );
 	if ( is_string( $env ) && $env !== '' ) {
 		return $env;
@@ -96,20 +96,20 @@ function cloudflare_ai_provider_fallback_account_id() {
 /**
  * @return array{account_id: string, token: string}
  */
-function cloudflare_ai_provider_resolve_credentials( $api_key, $account_id ) {
-	return cloudflare_ai_provider_credentials(
+function skyphusion_ai_provider_resolve_credentials( $api_key, $account_id ) {
+	return skyphusion_ai_provider_credentials(
 		$api_key,
 		$account_id,
-		cloudflare_ai_provider_fallback_account_id()
+		skyphusion_ai_provider_fallback_account_id()
 	);
 }
 
-function cloudflare_ai_provider_chat_url( $account_id, $gateway_id ) {
-	$account_id = cloudflare_ai_provider_account_id( $account_id );
+function skyphusion_ai_provider_chat_url( $account_id, $gateway_id ) {
+	$account_id = skyphusion_ai_provider_account_id( $account_id );
 	if ( $account_id === '' ) {
 		return '';
 	}
-	$gateway_id = cloudflare_ai_provider_gateway_id( $gateway_id );
+	$gateway_id = skyphusion_ai_provider_gateway_id( $gateway_id );
 	if ( $gateway_id === '' ) {
 		return 'https://api.cloudflare.com/client/v4/accounts/' . $account_id . '/ai/v1/chat/completions';
 	}
@@ -117,13 +117,13 @@ function cloudflare_ai_provider_chat_url( $account_id, $gateway_id ) {
 	return 'https://gateway.ai.cloudflare.com/v1/' . $account_id . '/' . $gateway_id . '/workers-ai/v1/chat/completions';
 }
 
-function cloudflare_ai_provider_run_url( $account_id, $gateway_id, $model ) {
-	$account_id = cloudflare_ai_provider_account_id( $account_id );
-	$model      = cloudflare_ai_provider_model_id( $model );
+function skyphusion_ai_provider_run_url( $account_id, $gateway_id, $model ) {
+	$account_id = skyphusion_ai_provider_account_id( $account_id );
+	$model      = skyphusion_ai_provider_model_id( $model );
 	if ( $account_id === '' || $model === '' ) {
 		return '';
 	}
-	$gateway_id = cloudflare_ai_provider_gateway_id( $gateway_id );
+	$gateway_id = skyphusion_ai_provider_gateway_id( $gateway_id );
 	if ( $gateway_id === '' ) {
 		return 'https://api.cloudflare.com/client/v4/accounts/' . $account_id . '/ai/run/' . $model;
 	}
@@ -131,7 +131,7 @@ function cloudflare_ai_provider_run_url( $account_id, $gateway_id, $model ) {
 	return 'https://gateway.ai.cloudflare.com/v1/' . $account_id . '/' . $gateway_id . '/workers-ai/' . $model;
 }
 
-function cloudflare_ai_provider_embeddings_model() {
+function skyphusion_ai_provider_embeddings_model() {
 	$fallback = '@cf/baai/bge-large-en-v1.5';
 	if ( function_exists( 'skyphusion_ai_model_choice' ) ) {
 		return skyphusion_ai_model_choice( 'embeddings' );
@@ -143,7 +143,7 @@ function cloudflare_ai_provider_embeddings_model() {
  * @param array<int, string> $texts
  * @return array{text: array<int, string>}
  */
-function cloudflare_ai_provider_embeddings_body( $texts ) {
+function skyphusion_ai_provider_embeddings_body( $texts ) {
 	$clean = array();
 	foreach ( $texts as $text ) {
 		$text = trim( (string) $text );
@@ -158,8 +158,8 @@ function cloudflare_ai_provider_embeddings_body( $texts ) {
  * @param array<string, mixed> $spec
  * @return array<string, mixed>
  */
-function cloudflare_ai_provider_chat_body( $spec ) {
-	$model    = cloudflare_ai_provider_model_id( isset( $spec['model'] ) ? $spec['model'] : '' );
+function skyphusion_ai_provider_chat_body( $spec ) {
+	$model    = skyphusion_ai_provider_model_id( isset( $spec['model'] ) ? $spec['model'] : '' );
 	$messages = array();
 	$system   = isset( $spec['system'] ) ? trim( (string) $spec['system'] ) : '';
 	if ( $system !== '' ) {
@@ -185,7 +185,7 @@ function cloudflare_ai_provider_chat_body( $spec ) {
 			$messages[] = array(
 				'role'         => 'tool',
 				'tool_call_id' => isset( $message['tool_call_id'] ) ? (string) $message['tool_call_id'] : '',
-				'content'      => cloudflare_ai_provider_tool_content( isset( $message['content'] ) ? $message['content'] : '' ),
+				'content'      => skyphusion_ai_provider_tool_content( isset( $message['content'] ) ? $message['content'] : '' ),
 			);
 			continue;
 		}
@@ -308,7 +308,7 @@ function cloudflare_ai_provider_chat_body( $spec ) {
 	return $body;
 }
 
-function cloudflare_ai_provider_tool_content( $content ) {
+function skyphusion_ai_provider_tool_content( $content ) {
 	if ( is_string( $content ) ) {
 		return $content;
 	}
@@ -323,7 +323,7 @@ function cloudflare_ai_provider_tool_content( $content ) {
  * @param array<string, mixed>|null $decoded
  * @return array{id: string, candidates: array<int, array{text: string, finish: string, tool_calls: array<int, array{id: string, name: string, arguments: mixed}>}>, usage: array{prompt: int, completion: int, total: int}}
  */
-function cloudflare_ai_provider_read_text( $decoded ) {
+function skyphusion_ai_provider_read_text( $decoded ) {
 	$empty = array(
 		'id'         => '',
 		'candidates' => array(),
@@ -416,7 +416,7 @@ function cloudflare_ai_provider_read_text( $decoded ) {
 /**
  * Base64 image bytes from a Workers AI run response, without a data-URI prefix.
  */
-function cloudflare_ai_provider_read_image( $decoded ) {
+function skyphusion_ai_provider_read_image( $decoded ) {
 	if ( ! is_array( $decoded ) ) {
 		return '';
 	}
@@ -436,7 +436,7 @@ function cloudflare_ai_provider_read_image( $decoded ) {
  * @param array<string, mixed>|array<int, mixed>|null $decoded
  * @return array<int, array<int, float>>
  */
-function cloudflare_ai_provider_read_embeddings( $decoded ) {
+function skyphusion_ai_provider_read_embeddings( $decoded ) {
 	if ( ! is_array( $decoded ) ) {
 		return array();
 	}
@@ -467,7 +467,7 @@ function cloudflare_ai_provider_read_embeddings( $decoded ) {
 /**
  * @return array{text: string, encoding: string, speaker?: string}
  */
-function cloudflare_ai_provider_speech_body( $text, $voice ) {
+function skyphusion_ai_provider_speech_body( $text, $voice ) {
 	$body   = array(
 		'text'     => (string) $text,
 		'encoding' => 'mp3',
@@ -493,7 +493,7 @@ function cloudflare_ai_provider_speech_body( $text, $voice ) {
 	return $body;
 }
 
-function cloudflare_ai_provider_error_message( $status, $decoded ) {
+function skyphusion_ai_provider_error_message( $status, $decoded ) {
 	$message = '';
 	if ( is_array( $decoded ) ) {
 		if ( isset( $decoded['errors'][0]['message'] ) ) {
@@ -518,8 +518,8 @@ function cloudflare_ai_provider_error_message( $status, $decoded ) {
  *
  * @return array<string, string>
  */
-function cloudflare_ai_provider_links( $account_id ) {
-	$account_id = cloudflare_ai_provider_account_id( $account_id );
+function skyphusion_ai_provider_links( $account_id ) {
+	$account_id = skyphusion_ai_provider_account_id( $account_id );
 	if ( $account_id === '' ) {
         // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- dashboard link, not a remote asset.
 		$dash = 'https://dash.cloudflare.com/?to=/:account/ai/';
@@ -550,7 +550,7 @@ function cloudflare_ai_provider_links( $account_id ) {
  *
  * @return array<int, array{id: string, name: string, kind: string, tools: bool, vision: bool, json: bool}>
  */
-function cloudflare_ai_provider_catalog() {
+function skyphusion_ai_provider_catalog() {
 	return array(
 		array(
 			'id'     => '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
@@ -614,9 +614,9 @@ function cloudflare_ai_provider_catalog() {
 /**
  * @return array{id: string, name: string, kind: string, tools: bool, vision: bool, json: bool}|null
  */
-function cloudflare_ai_provider_catalog_entry( $model_id ) {
-	$model_id = cloudflare_ai_provider_model_id( $model_id );
-	foreach ( cloudflare_ai_provider_catalog() as $entry ) {
+function skyphusion_ai_provider_catalog_entry( $model_id ) {
+	$model_id = skyphusion_ai_provider_model_id( $model_id );
+	foreach ( skyphusion_ai_provider_catalog() as $entry ) {
 		if ( $entry['id'] === $model_id ) {
 			return $entry;
 		}

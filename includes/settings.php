@@ -50,8 +50,8 @@ function skyphusion_ai_settings() {
 	$settings['hide_checkout'] = (bool) $settings['hide_checkout'];
 	$settings['hide_branding'] = (bool) $settings['hide_branding'];
 	$settings['lead_search']   = (bool) $settings['lead_search'];
-	$settings['account_id']    = cloudflare_ai_provider_account_id( $settings['account_id'] );
-	$settings['gateway_id']    = cloudflare_ai_provider_gateway_id( $settings['gateway_id'] );
+	$settings['account_id']    = skyphusion_ai_provider_account_id( $settings['account_id'] );
+	$settings['gateway_id']    = skyphusion_ai_provider_gateway_id( $settings['gateway_id'] );
 	$settings['max_results']   = (int) $settings['max_results'];
 	if ( 'shortcode' !== $settings['placement'] ) {
 		$settings['placement'] = 'top';
@@ -233,7 +233,7 @@ function skyphusion_ai_sanitize( $input ) {
 	if ( '' === $typed_account ) {
 		$clean['account_id'] = '';
 	} else {
-		$account = cloudflare_ai_provider_account_id( $typed_account );
+		$account = skyphusion_ai_provider_account_id( $typed_account );
 		if ( '' === $account ) {
 			skyphusion_ai_reject( 'account_id', __( 'Account ID has to be 32 hex characters. The previous account ID was kept.', 'skyphusion-ai' ) );
 			$clean['account_id'] = $old['account_id'];
@@ -246,7 +246,7 @@ function skyphusion_ai_sanitize( $input ) {
 	if ( '' === $typed_gateway ) {
 		$clean['gateway_id'] = '';
 	} else {
-		$gateway = cloudflare_ai_provider_gateway_id( $typed_gateway );
+		$gateway = skyphusion_ai_provider_gateway_id( $typed_gateway );
 		if ( '' === $gateway ) {
 			skyphusion_ai_reject( 'gateway_id', __( 'Gateway ID has to be a slug of letters, numbers, hyphens, or underscores. The previous gateway ID was kept.', 'skyphusion-ai' ) );
 			$clean['gateway_id'] = $old['gateway_id'];
@@ -278,7 +278,7 @@ function skyphusion_ai_section_connection() {
  * The return is a label key. It is never the value, and never anything
  * derived from the value. No prefix, no length, no mask. An input that is
  * not a non-empty string is absent, which is the same rule
- * cloudflare_ai_provider_connector_key() uses. Environment, then the
+ * skyphusion_ai_provider_connector_key() uses. Environment, then the
  * constant, then the key the AI Client holds. This does not change that order.
  *
  *   env       environment
@@ -717,7 +717,7 @@ add_action( 'admin_notices', 'skyphusion_ai_search_outcome_notice' );
 
 function skyphusion_ai_render_product_links() {
 	$settings = skyphusion_ai_settings();
-	$links    = cloudflare_ai_provider_links( $settings['account_id'] );
+	$links    = skyphusion_ai_provider_links( $settings['account_id'] );
 	$products = array(
 		array( 'Workers AI', $links['workers_ai'], $links['workers_ai_docs'] ),
 		array( 'AI Gateway', $links['gateway'], $links['gateway_docs'] ),

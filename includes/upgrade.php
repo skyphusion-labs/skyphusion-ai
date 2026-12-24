@@ -31,7 +31,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Copy the legacy settings option once per plugin version.
  *
- * Priority 1 so this runs before cloudflare_ai_provider_boot(), which is
+ * Priority 1 so this runs before skyphusion_ai_provider_boot(), which is
  * on the same hook at the default priority. Nothing in this plugin reads
  * settings while the files are loading. The copy still lands before init,
  * which is where the storefront and the admin read them.

@@ -144,7 +144,7 @@ expect('a direct refusal does not start the hour', skyphusion_ai_gateway_fallbac
 skyphusion_ai_gateway_mark($cfais_gateway_url, 'text');
 expect('a gateway refusal starts the hour', skyphusion_ai_gateway_fallback_active(), true);
 $cfais_gateway_until = skyphusion_ai_gateway_fallback_until();
-$cfais_gateway_direct_run = cloudflare_ai_provider_run_url('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'store', '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+$cfais_gateway_direct_run = skyphusion_ai_provider_run_url('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'store', '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
 expect('the hour uses the direct API', strpos($cfais_gateway_direct_run, 'api.cloudflare.com') !== false, true);
 expect('the hour leaves the gateway host', strpos($cfais_gateway_direct_run, 'gateway.ai.cloudflare.com') === false, true);
 expect('the notice names the direct API', strpos(skyphusion_ai_gateway_notice_text(), 'api.cloudflare.com') !== false, true);
@@ -235,20 +235,20 @@ $cfais_gateway_routed = skyphusion_ai_gateway_apply_route(array(
 ));
 expect('a saved route sets the request model', $cfais_gateway_routed['model'], 'dynamic/route1');
 expect('a saved route does not put the prompt in the model', $cfais_gateway_routed['model'] === $cfais_gateway_prompt, false);
-$cfais_gateway_image = cloudflare_ai_provider_run_url(
+$cfais_gateway_image = skyphusion_ai_provider_run_url(
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'store',
     '@cf/black-forest-labs/flux-1-schnell'
 );
 expect('an image call keeps the model path', strpos($cfais_gateway_image, '/workers-ai/@cf/black-forest-labs/flux-1-schnell') !== false, true);
 expect('an image call does not use the dynamic model', strpos($cfais_gateway_image, 'dynamic/') === false, true);
-$cfais_gateway_speech = cloudflare_ai_provider_run_url(
+$cfais_gateway_speech = skyphusion_ai_provider_run_url(
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'store',
     '@cf/deepgram/aura-1'
 );
 expect('a speech call keeps the model path', strpos($cfais_gateway_speech, '/workers-ai/@cf/deepgram/aura-1') !== false, true);
-$cfais_gateway_embed_url = cloudflare_ai_provider_run_url(
+$cfais_gateway_embed_url = skyphusion_ai_provider_run_url(
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'store',
     '@cf/baai/bge-large-en-v1.5'
@@ -256,7 +256,7 @@ $cfais_gateway_embed_url = cloudflare_ai_provider_run_url(
 expect('an embeddings call keeps the model path', strpos($cfais_gateway_embed_url, '/workers-ai/@cf/baai/bge-large-en-v1.5') !== false, true);
 $cfais_gateway_translate = (string) file_get_contents(dirname(__DIR__) . '/includes/translate.php');
 expect('translation stays on the model path', strpos($cfais_gateway_translate, 'skyphusion_ai_gateway_text_url') === false, true);
-expect('translation still builds a run url', strpos($cfais_gateway_translate, 'cloudflare_ai_provider_run_url') !== false, true);
+expect('translation still builds a run url', strpos($cfais_gateway_translate, 'skyphusion_ai_provider_run_url') !== false, true);
 expect('translation names the translate tool', strpos($cfais_gateway_translate, "'translate'") !== false, true);
 $cfais_gateway_tool_files = array(
     'includes/assistant.php' => 'assistant',

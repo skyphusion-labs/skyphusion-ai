@@ -106,7 +106,7 @@ expect('English into each Indian language uses IndicTrans2', $translate_pair_mis
 expect('Hindi into English stays on M2M100', skyphusion_ai_translate_model_for('en', 'hi'), skyphusion_ai_translate_model());
 expect('the text job has no model', skyphusion_ai_model_choice('text'), '');
 $translate_catalog_hit = array();
-foreach (cloudflare_ai_provider_catalog() as $translate_row) {
+foreach (skyphusion_ai_provider_catalog() as $translate_row) {
     $translate_row_id = isset($translate_row['id']) ? (string) $translate_row['id'] : '';
     if ($translate_row_id === skyphusion_ai_translate_model() || $translate_row_id === skyphusion_ai_translate_indic_model()) {
         $translate_catalog_hit[] = $translate_row_id;

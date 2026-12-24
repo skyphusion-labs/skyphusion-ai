@@ -279,7 +279,7 @@ $related_src = (string) file_get_contents(dirname(__DIR__) . '/includes/related.
 expect('related posts do not name another vector store', stripos($related_src, 'qdrant') === false && stripos($related_src, 'postgres') === false, true);
 expect('the shortcode is registered', strpos($related_src, "add_shortcode( 'skyphusion_ai_related'") !== false, true);
 expect('the content filter is registered', strpos($related_src, "'the_content'") !== false, true);
-expect('a page view does not call the embeddings function', strpos($related_src, 'cloudflare_ai_provider_embeddings') === false, true);
+expect('a page view does not call the embeddings function', strpos($related_src, 'skyphusion_ai_provider_embeddings') === false, true);
 expect('related cli is registered', strpos($related_src, "WP_CLI::add_command( 'skyphusion-ai related'") !== false, true);
 
 related_store(1, 1);

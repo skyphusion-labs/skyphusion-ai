@@ -25,24 +25,24 @@ use WordPress\AiClient\Results\Enums\FinishReasonEnum;
 class Cloudflare_AI_Speech_Model extends AbstractApiBasedModel implements SpeechGenerationModelInterface {
 
 	public function generateSpeechResult( array $prompt ): GenerativeAiResult {
-		$text = cloudflare_ai_provider_prompt_text( $prompt );
+		$text = skyphusion_ai_provider_prompt_text( $prompt );
 		if ( $text === '' ) {
 			throw new InvalidArgumentException( esc_html__( 'Speech generation needs text.', 'skyphusion-ai' ) );
 		}
 		$voice   = $this->getConfig()->getOutputSpeechVoice();
-		$account = cloudflare_ai_provider_request_account( $this );
-		$url     = cloudflare_ai_provider_run_url(
+		$account = skyphusion_ai_provider_request_account( $this );
+		$url     = skyphusion_ai_provider_run_url(
 			$account['account_id'],
-			cloudflare_ai_provider_gateway_from_settings(),
+			skyphusion_ai_provider_gateway_from_settings(),
 			$this->metadata()->getId()
 		);
-		$posted  = cloudflare_ai_provider_post(
+		$posted  = skyphusion_ai_provider_post(
 			$this,
 			$url,
-			cloudflare_ai_provider_speech_body( $text, $voice === null ? '' : $voice )
+			skyphusion_ai_provider_speech_body( $text, $voice === null ? '' : $voice )
 		);
 
-		$audio = cloudflare_ai_provider_audio_data_uri( $posted['content_type'], $posted['body'], $posted['data'] );
+		$audio = skyphusion_ai_provider_audio_data_uri( $posted['content_type'], $posted['body'], $posted['data'] );
 		if ( $audio === '' ) {
 			throw new RuntimeException( esc_html__( 'Cloudflare returned no audio.', 'skyphusion-ai' ) );
 		}
@@ -65,7 +65,7 @@ class Cloudflare_AI_Speech_Model extends AbstractApiBasedModel implements Speech
 /**
  * @param array<string, mixed>|null $decoded
  */
-function cloudflare_ai_provider_audio_data_uri( $content_type, $body, $decoded ) {
+function skyphusion_ai_provider_audio_data_uri( $content_type, $body, $decoded ) {
 	$content_type = strtolower( (string) $content_type );
 	$body         = (string) $body;
 	if ( $body !== '' && ( strpos( $content_type, 'audio/' ) === 0 || strpos( $content_type, 'application/octet-stream' ) === 0 ) ) {

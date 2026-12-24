@@ -329,7 +329,7 @@ $GLOBALS['cfais_stored']['cache'] = '1';
 $GLOBALS['cfais_stored']['log_prompts'] = '1';
 $GLOBALS['cfais_options']['skyphusion_ai_gateway_down'] = time() + 3600;
 expect('the worker keeps the gateway id during the direct hour', skyphusion_ai_worker_gateway_id(), 'store');
-expect('php hides the gateway id during the direct hour', cloudflare_ai_provider_gateway_id('store'), '');
+expect('php hides the gateway id during the direct hour', skyphusion_ai_provider_gateway_id('store'), '');
 unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down']);
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_status'] = 200;

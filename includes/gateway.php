@@ -196,13 +196,13 @@ function skyphusion_ai_gateway_apply_route( $body ) {
  * @return string
  */
 function skyphusion_ai_gateway_text_url( $account_id, $gateway_id, $model ) {
-	if ( '' !== skyphusion_ai_gateway_dynamic_model() && function_exists( 'cloudflare_ai_provider_chat_url' ) ) {
-		return cloudflare_ai_provider_chat_url( $account_id, $gateway_id );
+	if ( '' !== skyphusion_ai_gateway_dynamic_model() && function_exists( 'skyphusion_ai_provider_chat_url' ) ) {
+		return skyphusion_ai_provider_chat_url( $account_id, $gateway_id );
 	}
-	if ( ! function_exists( 'cloudflare_ai_provider_run_url' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_run_url' ) ) {
 		return '';
 	}
-	return cloudflare_ai_provider_run_url( $account_id, $gateway_id, $model );
+	return skyphusion_ai_provider_run_url( $account_id, $gateway_id, $model );
 }
 
 /**
@@ -452,8 +452,8 @@ function skyphusion_ai_gateway_note( $url, $feature, $response ) {
  */
 function skyphusion_ai_gateway_metadata( $feature, $model, $tool = '' ) {
 	$clean_model = '';
-	if ( function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		$clean_model = cloudflare_ai_provider_model_id( $model );
+	if ( function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		$clean_model = skyphusion_ai_provider_model_id( $model );
 	}
 	return array(
 		'site'    => skyphusion_ai_gateway_site(),
