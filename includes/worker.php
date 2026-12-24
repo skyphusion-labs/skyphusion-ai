@@ -596,6 +596,11 @@ function skyphusion_ai_worker_deploy_locked() {
 	);
 	if ( is_wp_error( $uploaded ) ) {
 		if ( 'skyphusion_ai_worker_lost' === $uploaded->get_error_code() ) {
+			// The Worker may be live. The account id alone keeps it tracked. The
+			// new secret is not saved, because the upload is not confirmed.
+			if ( array() === skyphusion_ai_worker_saved() ) {
+				skyphusion_ai_worker_save( array( 'account_id' => $account ) );
+			}
 			return new WP_Error( 'skyphusion_ai_worker', __( 'The reply from Cloudflare was lost. The Worker may hold a new secret while this site keeps the old one. Deploy the Worker again.', 'skyphusion-ai' ) );
 		}
 		// The upload holds the new secret, so an error text could repeat it.

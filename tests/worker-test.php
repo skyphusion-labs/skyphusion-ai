@@ -651,6 +651,61 @@ $GLOBALS['cfais_cli_success'] = '';
 skyphusion_ai_worker_cli_remove();
 expect('the command names the account it removed from', $GLOBALS['cfais_cli_success'], 'The Worker is not on Cloudflare account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa now.');
 
+// The reply to a first upload can be lost while the Worker is live. The account
+// id alone is saved, so the Worker stays tracked.
+$worker_account = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+$worker_only_account = array('account_id' => $worker_account);
+$worker_lose = static function ($transport, $status, $body) {
+    $GLOBALS['cfais_transport_error'] = $transport;
+    $GLOBALS['cfais_status'] = $status;
+    $GLOBALS['cfais_bodies'] = array($body);
+    $result = skyphusion_ai_worker_deploy();
+    $GLOBALS['cfais_transport_error'] = false;
+    $GLOBALS['cfais_status'] = 200;
+    return $result;
+};
+$worker_losses = array(
+    'a transport error' => array(true, 200, $worker_refused),
+    'a server error' => array(false, 502, $worker_refused),
+    'an unreadable reply' => array(false, 200, '<html>Gateway</html>'),
+);
+foreach ($worker_losses as $worker_case => $worker_how) {
+    unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+    $worker_result = $worker_lose($worker_how[0], $worker_how[1], $worker_how[2]);
+    expect('a first deploy with ' . $worker_case . ' is an error', is_wp_error($worker_result) && strpos($worker_result->message, 'reply from Cloudflare was lost') !== false, true);
+    expect('a first deploy with ' . $worker_case . ' saves only the account id', get_option('skyphusion_ai_worker', array()), $worker_only_account);
+}
+foreach (array('an older record' => $worker_legacy, 'a full record' => $worker_record) as $worker_case => $worker_kept_record) {
+    $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_kept_record;
+    // The older record reads the workers.dev name before the upload.
+    $GLOBALS['cfais_bodies'] = isset($worker_kept_record['account_id']) ? array('<html></html>') : array($worker_name('example-sub'), '<html></html>');
+    skyphusion_ai_worker_deploy();
+    expect('a lost reply leaves ' . $worker_case . ' unchanged', get_option('skyphusion_ai_worker', array()), $worker_kept_record);
+}
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+$GLOBALS['cfais_bodies'] = array($worker_refused);
+skyphusion_ai_worker_deploy();
+expect('a refused first upload saves nothing', get_option('skyphusion_ai_worker', array()), array());
+// The rest of the plugin copes with a record that has only the account id.
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_only_account;
+expect('it has no address and no secret, so search, the hourly task and the chat stay off', array(skyphusion_ai_worker_url(), skyphusion_ai_worker_secret(), skyphusion_ai_worker_stale()), array('', '', false));
+ob_start();
+skyphusion_ai_worker_render();
+$worker_screen = (string) ob_get_clean();
+expect('the screen names the account and no address', strpos($worker_screen, 'Cloudflare account: ' . $worker_account . '. Address: not saved.') !== false, true);
+$worker_result = skyphusion_ai_worker_forget();
+expect('forget says the address was not saved', is_string($worker_result) && strpos($worker_result, 'Address: not saved.') !== false, true);
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+$GLOBALS['cfais_request_urls'] = array();
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_only_account;
+expect('a second deploy on the same account works', is_wp_error(skyphusion_ai_worker_deploy()), false);
+expect('it has no address to compare, so it starts at the upload', $GLOBALS['cfais_request_urls'][0] ?? '', $worker_script_url);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('account_id' => str_repeat('b', 32));
+$GLOBALS['cfais_calls'] = 0;
+expect('a deploy on another account is refused', array(is_wp_error(skyphusion_ai_worker_deploy()), $GLOBALS['cfais_calls']), array(true, 0));
+expect('a missing script clears it', $worker_legacy_run('remove', $worker_only_account, array($worker_none), array(404)), true);
+expect('the record is then gone', get_option('skyphusion_ai_worker', array()), array());
+
 // A deploy to another account is refused, so the old Worker stays tracked.
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_elsewhere;
 $GLOBALS['cfais_bodies'] = $worker_ok_bodies;

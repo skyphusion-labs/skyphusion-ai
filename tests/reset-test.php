@@ -72,7 +72,7 @@ $GLOBALS['skyphusion_ai_backfill_aioseo'][4] = 'All in One SEO text.';
 $reset_meta_before = $GLOBALS['cfais_embed_meta'][4];
 
 // Issue #294. A saved Worker stops the reset, with or without an address.
-foreach (array('an address' => array('url' => 'https://skyphusion-ai.example.workers.dev'), 'a secret only' => array('secret' => str_repeat('a', 32))) as $reset_case => $reset_record) {
+foreach (array('an address' => array('url' => 'https://skyphusion-ai.example.workers.dev'), 'a secret only' => array('secret' => str_repeat('a', 32)), 'an account id only' => array('account_id' => str_repeat('a', 32))) as $reset_case => $reset_record) {
     $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $reset_record;
     $reset_blocked = skyphusion_ai_reset_apply();
     expect('a Worker with ' . $reset_case . ' stops the reset', $reset_blocked['blocked'], true);

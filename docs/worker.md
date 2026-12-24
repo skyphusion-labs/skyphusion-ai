@@ -112,6 +112,9 @@ Your site saves it, and the old one stops working.
 If the reply from Cloudflare is lost, the Worker may hold the new secret.
 Your site then keeps the old one and still accepts it.
 Member search and the hourly task stop until you deploy again.
+If the reply to a first deploy is lost, your site saves only the Cloudflare account id.
+The address shows as not saved, and reset does not run.
+Deploy again, or select Remove the Worker.
 Only one deploy or removal runs at a time.
 A Worker that an older plugin version deployed keeps the secret as plain text.
 Deploy again to replace it.
