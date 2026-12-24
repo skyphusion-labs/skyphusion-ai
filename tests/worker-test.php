@@ -960,6 +960,7 @@ $worker_unknown = array(
     '300 bytes' => array($worker_site_row('https://shop.example/' . str_repeat('a', 280))),
     'an empty text' => array($worker_site_row('')),
     'no scheme' => array($worker_site_row('shop.example')),
+    'an ftp scheme' => array($worker_site_row('ftp://shop.example')),
     'a text that is not a string' => array($worker_site_row(array('https://shop.example'))),
 );
 foreach ($worker_unknown as $worker_case => $worker_rows) {
@@ -994,6 +995,8 @@ expect('another site is named, with the flag', strpos($worker_result->message, '
 foreach (array('no binding' => $worker_unknown['no binding'], 'two bindings' => $worker_unknown['two bindings'], 'an ESC byte' => $worker_unknown['an ESC byte']) as $worker_case => $worker_rows) {
     $worker_stopped($worker_case, $worker_run(array_merge(array($worker_reply($worker_rows)), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
 }
+// Issue #326. This host with another scheme is not this site.
+$worker_stopped('this host with the ftp scheme', $worker_run(array_merge(array($worker_binding('ftp://shop.example')), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
 // N3. No script deploys. Each other reply stops.
 $worker_result = $worker_run(array_merge(array($worker_none), $worker_upload), '', array(404));
 expect('a missing script deploys', is_wp_error($worker_result), false);

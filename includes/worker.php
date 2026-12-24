@@ -907,6 +907,10 @@ function skyphusion_ai_worker_live_key( $bindings ) {
 	if ( ! is_array( $parts ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
 		return '';
 	}
+	// This plugin writes a web address. Another scheme is not from it.
+	if ( ! isset( $parts['scheme'] ) || ! in_array( strtolower( (string) $parts['scheme'] ), array( 'http', 'https' ), true ) ) {
+		return '';
+	}
 	return skyphusion_ai_worker_site_key( $text );
 }
 
