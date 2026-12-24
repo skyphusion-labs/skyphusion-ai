@@ -361,6 +361,18 @@ $GLOBALS['pl_index']['a:skyphusion-ai']['p25'] = array('id' => 'p25');
 skyphusion_ai_embed_place_accepted(25, $pl_a, 'skyphusion-ai', 1, 'h');
 pl_only_places(25);
 
+// The image sync selects on the place record too (issue #334).
+pl_fresh();
+$pl_posts = $GLOBALS['cfais_wp_posts'] ?? null;
+pl_write(28, 1, 'A', array('post_status' => 'private'));
+$pl_image = pl_write(29, 1, 'A', array('post_type' => 'attachment', 'post_status' => 'inherit', 'post_parent' => 28));
+$GLOBALS['pl_index']['a:skyphusion-ai']['p29'] = array('id' => 'p29');
+skyphusion_ai_embed_place_accepted(29, $pl_a, 'skyphusion-ai', 1, 'h');
+$GLOBALS['cfais_wp_posts'] = array($pl_image);
+skyphusion_ai_embed_sync_images(array('ID' => 28));
+expect('an image with only a place record is removed with its hidden parent', array(pl_held('a:skyphusion-ai'), pl_places(29)), array(array(), array()));
+$GLOBALS['cfais_wp_posts'] = $pl_posts;
+
 // A 0.9.1 record keeps its own text hash when another place gets newer text.
 pl_fresh();
 pl_legacy(26);
@@ -488,6 +500,40 @@ expect('N33 the reset keeps all three', count(array_intersect(array('skyphusion_
 $GLOBALS['pl_log'] = array();
 pl_hide(19);
 expect('N33 a removal after a reset goes to the recorded index', pl_sent('delete_by_ids'), array('POST a:other-index delete_by_ids'));
+
+// Issue #318: the run stops early on an error code. It reads no message text.
+$pl_sentence = 'The site could not reach Cloudflare.';
+$pl_strings = $GLOBALS['cfai_stock_test_strings'];
+foreach (array('as written' => $pl_sentence, 'translated' => 'Other words.') as $pl_case => $pl_words) {
+    pl_fresh();
+    $GLOBALS['cfai_stock_test_strings'][$pl_sentence] = $pl_words;
+    $GLOBALS['cfais_transport_error'] = true;
+    $pl_result = skyphusion_ai_embed_sync_post(pl_write(20, 1));
+    $GLOBALS['cfais_transport_error'] = false;
+    expect('no reply stops the run: ' . $pl_case, array($pl_result['state'], !empty($pl_result['unreached'])), array('blocked', true));
+}
+$GLOBALS['cfai_stock_test_strings'] = $pl_strings;
+foreach (array('the same sentence' => $pl_sentence, 'another sentence' => 'No.') as $pl_case => $pl_words) {
+    pl_fresh();
+    $GLOBALS['cfais_status'] = 500;
+    $GLOBALS['cfais_body_from_request'] = static function () use ($pl_words) {
+        return json_encode(array('errors' => array(array('message' => $pl_words))));
+    };
+    $pl_result = skyphusion_ai_embed_sync_post(pl_write(21, 1));
+    expect('a refusal does not stop the run: ' . $pl_case, array($pl_result['state'], !empty($pl_result['unreached'])), array('blocked', false));
+}
+$GLOBALS['cfais_status'] = 200;
+expect('the code decides, with any text', array(
+    skyphusion_ai_embed_unreached(new WP_Error('cloudflare_ai_embeddings_unreached', 'Other words.')),
+    skyphusion_ai_embed_unreached(new WP_Error('cloudflare_ai_embeddings', $pl_sentence)),
+), array(true, false));
+$pl_compared = array();
+foreach (glob(dirname(__DIR__) . '/includes/embed*.php') as $pl_file) {
+    if (preg_match('/[!=]==?[^;{]*get_error_message\(|get_error_message\(\)\s*[!=]=/', (string) file_get_contents($pl_file))) {
+        $pl_compared[] = basename($pl_file);
+    }
+}
+expect('no embed file compares a message', $pl_compared, array());
 
 unset($GLOBALS['cfais_body_from_request'], $GLOBALS['skyphusion_ai_embed_posts']);
 $GLOBALS['cfais_options'] = $pl_prev['options'];

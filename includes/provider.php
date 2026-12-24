@@ -91,7 +91,7 @@ function skyphusion_ai_provider_embeddings( $texts ) {
 			return $response;
 		}
 		return new WP_Error(
-			'cloudflare_ai_embeddings',
+			'cloudflare_ai_embeddings_unreached',
 			__( 'The site could not reach Cloudflare.', 'skyphusion-ai' )
 		);
 	}

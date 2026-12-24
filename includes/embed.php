@@ -1392,7 +1392,7 @@ function skyphusion_ai_bridge_embeddings( $texts ) {
 		if ( function_exists( 'skyphusion_ai_neuron_record' ) ) {
 			skyphusion_ai_neuron_record( 'embeddings', $model, $reply );
 		}
-		return new WP_Error( 'cloudflare_ai_embeddings', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
+		return new WP_Error( 'cloudflare_ai_embeddings_unreached', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
 	}
 	$decoded = $reply;
 	if ( isset( $reply['data'] ) && is_array( $reply['data'] ) && ! isset( $reply['result'] ) ) {
@@ -1408,7 +1408,7 @@ function skyphusion_ai_bridge_embeddings( $texts ) {
 	}
 	$vectors = skyphusion_ai_provider_read_embeddings( $decoded );
 	if ( array() === $vectors ) {
-		return new WP_Error( 'cloudflare_ai_embeddings', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
+		return new WP_Error( 'cloudflare_ai_embeddings_unreached', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
 	}
 	return $vectors;
 }
@@ -1901,14 +1901,29 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token ) {
 }
 
 /**
- * True when an error has the given code.
+ * The error codes that the embed run decides on. The list is closed.
  *
- * @param mixed  $error Error from a Vectorize request.
- * @param string $code  Error code.
+ * A message is for the person who reads it. No branch reads it.
+ *
+ * @return array<string, array<int, string>> Codes for each kind of decision.
+ */
+function skyphusion_ai_embed_error_codes() {
+	return array(
+		'unreached' => array( 'skyphusion_ai_embed_unreached', 'cloudflare_ai_embeddings_unreached' ),
+		'no_index'  => array( 'skyphusion_ai_embed_no_index' ),
+	);
+}
+
+/**
+ * True when an error has a code of the given kind.
+ *
+ * @param mixed  $error Error from a request.
+ * @param string $kind  A key of the code list.
  * @return bool
  */
-function skyphusion_ai_embed_error_is( $error, $code ) {
-	return is_object( $error ) && method_exists( $error, 'get_error_code' ) && $code === $error->get_error_code();
+function skyphusion_ai_embed_error_is( $error, $kind ) {
+	$codes = skyphusion_ai_embed_error_codes();
+	return is_object( $error ) && method_exists( $error, 'get_error_code' ) && in_array( $error->get_error_code(), $codes[ $kind ], true );
 }
 
 /**
@@ -1918,7 +1933,7 @@ function skyphusion_ai_embed_error_is( $error, $code ) {
  * @return bool
  */
 function skyphusion_ai_embed_unreached( $error ) {
-	return skyphusion_ai_embed_error_is( $error, 'skyphusion_ai_embed_unreached' );
+	return skyphusion_ai_embed_error_is( $error, 'unreached' );
 }
 
 /**
@@ -1938,7 +1953,7 @@ function skyphusion_ai_embed_index_missing( $account, $index, $token ) {
 	}
 	$url = skyphusion_ai_vectorize_url( $account, $index, '' );
 	$one = skyphusion_ai_vectorize_request( 'GET', $url, $token, '', 'application/json' );
-	return skyphusion_ai_embed_error_is( $one, 'skyphusion_ai_embed_no_index' );
+	return skyphusion_ai_embed_error_is( $one, 'no_index' );
 }
 
 /**
@@ -2278,7 +2293,7 @@ function skyphusion_ai_embed_passage_vectors( $passages ) {
 	while ( $total > $offset ) {
 		$batch = array_slice( $passages, $offset, 100 );
 		$got   = skyphusion_ai_provider_embeddings( $batch );
-		if ( is_wp_error( $got ) && method_exists( $got, 'get_error_message' ) && __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) === $got->get_error_message() ) {
+		if ( is_wp_error( $got ) && skyphusion_ai_embed_unreached( $got ) ) {
 			return new WP_Error( 'skyphusion_ai_embed_unreached', 'The site could not reach Cloudflare.' );
 		}
 		if ( is_wp_error( $got ) || ! is_array( $got ) || count( $got ) !== count( $batch ) ) {
