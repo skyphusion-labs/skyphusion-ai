@@ -108,7 +108,14 @@ $reset_notice = get_transient('skyphusion_ai_check_' . get_current_user_id());
 expect('the busy reset says why', array($reset_notice['ok'], strpos($reset_notice['message'], 'already running') !== false), array(false, true));
 $GLOBALS['cfais_locks'] = array();
 $GLOBALS['cfais_deleted_locked'] = array();
+$GLOBALS['cfais_options']['skyphusion_ai_embed_removed_at'] = time();
+$GLOBALS['cfais_options']['skyphusion_ai_embed_unremoved_5_abc'] = array('count' => 1, 'account' => str_repeat('a', 32), 'index' => 'skyphusion-ai');
+$reset_saved_wpdb = $GLOBALS['wpdb'] ?? null;
+$GLOBALS['wpdb'] = new Cfais_Meta_Db();
 $reset_result = skyphusion_ai_reset_apply();
+$GLOBALS['wpdb'] = $reset_saved_wpdb;
+expect('the last removal time stays', isset($GLOBALS['cfais_options']['skyphusion_ai_embed_removed_at']), true);
+expect('a kept removal stays', isset($GLOBALS['cfais_options']['skyphusion_ai_embed_unremoved_5_abc']), true);
 expect('a reset with no Worker runs', $reset_result['blocked'], false);
 expect('the reset holds the lock while it clears', $GLOBALS['cfais_deleted_locked']['skyphusion_ai_prompts'] ?? false, true);
 expect('the reset releases the lock', $GLOBALS['cfais_locks'], array());
@@ -156,6 +163,22 @@ $reset_hidden = ob_get_clean();
 expect('the button is hidden without manage_options', $reset_hidden, '');
 
 expect('reset sent no mail', isset($GLOBALS['cfais_mail']) ? count($GLOBALS['cfais_mail']) : 0, $reset_mail_before);
+
+// The index is kept, so a kept removal still stops a deploy after the reset.
+$reset_saved_account = getenv('CLOUDFLARE_ACCOUNT_ID');
+$reset_saved_assistant = $GLOBALS['cfais_options']['skyphusion_ai_assistant'] ?? null;
+$reset_saved_status = $GLOBALS['cfais_status'] ?? 200;
+putenv('CLOUDFLARE_ACCOUNT_ID=' . str_repeat('a', 32));
+skyphusion_ai_assistant_apply(array('enabled' => '1', 'audience' => 'public'));
+$GLOBALS['wpdb'] = new Cfais_Meta_Db();
+$GLOBALS['cfais_status'] = 500;
+$reset_deploy = skyphusion_ai_worker_deploy();
+expect('a deploy after the reset is stopped by the kept removal', is_wp_error($reset_deploy) && strpos($reset_deploy->message, 'could not be removed from the index') !== false, true);
+$GLOBALS['wpdb'] = $reset_saved_wpdb;
+$GLOBALS['cfais_status'] = $reset_saved_status;
+$GLOBALS['cfais_options']['skyphusion_ai_assistant'] = $reset_saved_assistant;
+putenv(false === $reset_saved_account ? 'CLOUDFLARE_ACCOUNT_ID' : 'CLOUDFLARE_ACCOUNT_ID=' . $reset_saved_account);
+unset($GLOBALS['cfais_options']['skyphusion_ai_embed_unremoved_5_abc'], $GLOBALS['cfais_options']['skyphusion_ai_embed_removed_at']);
 
 $GLOBALS['cfais_stored'] = $reset_saved_stored;
 unset($GLOBALS['cfais_options']['connectors_ai_cloudflare_api_key']);

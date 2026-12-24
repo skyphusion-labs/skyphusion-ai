@@ -4,7 +4,8 @@
  *
  * Settings, prompt edits, usage, backfill progress, caches, and search
  * logs are deleted. Meta descriptions, alt text, and the embed hash
- * stay. The Vectorize index is not deleted. A credential in wp-config
+ * stay. The Vectorize index is not deleted, so the unfinished removals
+ * and the time of the last removal stay too. A credential in wp-config
  * stays. This does not print a secret and it does not send mail.
  *
  * Reset does not run while a Worker is saved. Deleting the record would

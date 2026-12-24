@@ -38,7 +38,7 @@ skyphusion_ai_assistant_stream_emit($stream_lines, function ($piece) use (&$stre
     $stream_writes[] = $piece;
 });
 expect('the first piece is written before the next line', $stream_seen, 1);
-$stream_stored = get_transient('skyphusion_ai_assistant_last');
+$stream_stored = get_transient(skyphusion_ai_assistant_last_key());
 $stream_stored_answer = '';
 if (is_array($stream_stored) && isset($stream_stored['answer'])) {
     $stream_stored_answer = (string) $stream_stored['answer'];
@@ -151,7 +151,7 @@ if (null === $stream_gateway_was) {
     $GLOBALS['cfais_stored']['gateway_id'] = $stream_gateway_was;
 }
 
-unset($GLOBALS['cfais_store']['skyphusion_ai_assistant_last']);
+unset($GLOBALS['cfais_store'][skyphusion_ai_assistant_last_key()]);
 if (!defined('SKYPHUSION_AI_VERSION')) {
     define('SKYPHUSION_AI_VERSION', '0.0.0-test');
 }
@@ -219,10 +219,13 @@ expect('the page still shows the answer', strpos(skyphusion_ai_assistant_html($s
 $stream_fields = skyphusion_ai_assistant_turn_fields($stream_long);
 expect('the fields still repeat the oldest turn', strpos($stream_fields, 'compact-oldest-phrase') !== false, true);
 expect('the fields still hide the address', strpos($stream_fields, '203.0.113.9') === false, true);
-set_transient('skyphusion_ai_assistant_last', $stream_eleven, 120);
+$stream_reader_was = $GLOBALS['cfais_user_id'] ?? 0;
+$GLOBALS['cfais_user_id'] = 7;
+set_transient(skyphusion_ai_assistant_last_key(), $stream_eleven, 120);
 $stream_saved_form = skyphusion_ai_assistant_shortcode();
 expect('the blank page still shows the oldest turn', strpos($stream_saved_form, 'compact-oldest-phrase') !== false, true);
-unset($GLOBALS['cfais_store']['skyphusion_ai_assistant_last']);
+unset($GLOBALS['cfais_store'][skyphusion_ai_assistant_last_key()]);
+$GLOBALS['cfais_user_id'] = $stream_reader_was;
 
 stream_clear();
 $GLOBALS['cfais_bodies'] = array($stream_embed, $stream_embed, $stream_query, $stream_answer);

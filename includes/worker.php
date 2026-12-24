@@ -535,6 +535,15 @@ function skyphusion_ai_worker_lock() {
 }
 
 /**
+ * The time in seconds, for the deploy time limit.
+ *
+ * @return int
+ */
+function skyphusion_ai_worker_clock() {
+	return (int) apply_filters( 'skyphusion_ai_worker_clock', time() );
+}
+
+/**
  * The deploy. Call skyphusion_ai_worker_deploy(), which holds the lock.
  *
  * @return array<string, mixed>|WP_Error
@@ -561,6 +570,16 @@ function skyphusion_ai_worker_deploy_locked() {
 	$same = skyphusion_ai_worker_check_address( $account, $token );
 	if ( is_wp_error( $same ) ) {
 		return $same;
+	}
+	// Inside the deploy lock, and before any call that changes the Worker.
+	$started = skyphusion_ai_worker_clock();
+	$refusal = skyphusion_ai_embed_worker_refusal();
+	if ( null !== $refusal ) {
+		return $refusal;
+	}
+	// The lock lasts 600 seconds. A slow check leaves too little of it for the upload.
+	if ( skyphusion_ai_worker_clock() - $started > 300 ) {
+		return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker was not deployed. The check of the index took too long. Deploy again.', 'skyphusion-ai' ) );
 	}
 	$script = '';
 	$path   = dirname( __DIR__ ) . '/worker/index.js';
@@ -921,7 +940,7 @@ function skyphusion_ai_worker_forget() {
 		if ( ! skyphusion_ai_worker_clear_record() ) {
 			return new WP_Error( 'skyphusion_ai_worker', __( 'This site could not clear the Worker record. Try again.', 'skyphusion-ai' ) );
 		}
-		return __( 'The saved Worker record is cleared. This does not stop a live Worker.', 'skyphusion-ai' ) . ' ' . $record . ' ' . __( 'If that Worker serves this site, delete it in the Cloudflare dashboard, under Workers and Pages.', 'skyphusion-ai' );
+		return __( 'The saved Worker record is cleared. This does not stop a live Worker.', 'skyphusion-ai' ) . ' ' . $record . ' ' . __( 'If that Worker serves this site, delete it in the Cloudflare dashboard, under Workers and Pages.', 'skyphusion-ai' ) . ' ' . __( 'Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted.', 'skyphusion-ai' );
 	} finally {
 		WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
 	}
@@ -1388,6 +1407,7 @@ function skyphusion_ai_worker_render_forget() {
 	}
 	echo '<h3>' . esc_html__( 'Forget this Worker', 'skyphusion-ai' ) . '</h3>';
 	echo '<p>' . esc_html__( 'Use this only when you cannot reach the account, or the Worker is already deleted. It clears the saved record on this site. It does not stop a live Worker.', 'skyphusion-ai' ) . '</p>';
+	echo '<p>' . esc_html__( 'Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted.', 'skyphusion-ai' ) . '</p>';
 	echo '<p>' . esc_html( skyphusion_ai_worker_record_text() ) . '</p>';
 	echo '<p>' . esc_html__( 'If that Worker serves this site, delete it in the Cloudflare dashboard, under Workers and Pages.', 'skyphusion-ai' ) . '</p>';
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';

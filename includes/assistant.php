@@ -1946,14 +1946,27 @@ function skyphusion_ai_assistant_stream_citations( $rows ) {
 }
 
 /**
- * Keep the latest result for the next view.
+ * Name for the latest result of the signed-in reader.
+ *
+ * A signed-out visitor has no name of their own, so nothing is kept for one.
+ *
+ * @return string Empty for a signed-out visitor.
+ */
+function skyphusion_ai_assistant_last_key() {
+	$user = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+	return 0 < $user ? 'skyphusion_ai_assistant_last_' . $user : '';
+}
+
+/**
+ * Keep the latest result for the next view of a signed-in reader.
  *
  * @param mixed $result Ask result.
  * @return void
  */
 function skyphusion_ai_assistant_stream_store( $result ) {
-	if ( function_exists( 'set_transient' ) && is_array( $result ) ) {
-		set_transient( 'skyphusion_ai_assistant_last', $result, 120 );
+	$key = skyphusion_ai_assistant_last_key();
+	if ( '' !== $key && function_exists( 'set_transient' ) && is_array( $result ) ) {
+		set_transient( $key, $result, 120 );
 	}
 }
 
@@ -2124,8 +2137,9 @@ function skyphusion_ai_assistant_shortcode() {
 	}
 	$html = '';
 	$last = array();
-	if ( function_exists( 'get_transient' ) ) {
-		$stored = get_transient( 'skyphusion_ai_assistant_last' );
+	$key  = skyphusion_ai_assistant_last_key();
+	if ( '' !== $key && function_exists( 'get_transient' ) ) {
+		$stored = get_transient( $key );
 		if ( is_array( $stored ) ) {
 			$last  = $stored;
 			$html .= skyphusion_ai_assistant_html( $last );
@@ -2207,9 +2221,7 @@ function skyphusion_ai_assistant_handle() {
 		);
 	}
 	$result = skyphusion_ai_assistant_ask( $question, $consent, $history );
-	if ( function_exists( 'set_transient' ) ) {
-		set_transient( 'skyphusion_ai_assistant_last', $result, 120 );
-	}
+	skyphusion_ai_assistant_stream_store( $result );
 	if ( function_exists( 'wp_safe_redirect' ) ) {
 		$target = function_exists( 'wp_get_referer' ) ? wp_get_referer() : '';
 		if ( ! is_string( $target ) || '' === $target ) {

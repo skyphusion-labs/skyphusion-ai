@@ -64,6 +64,7 @@ for ($related_i = 7; $related_i <= 12; $related_i++) {
         'values' => array(0.1),
         'score' => 0.64,
         'metadata' => array(
+            'post_id' => (string) $related_i,
             'title' => 'Other ' . $related_i,
             'url' => 'https://example.test/p' . $related_i,
         ),
@@ -155,6 +156,7 @@ $GLOBALS['cfais_bodies'] = array($related_got, wp_json_encode(array(
             array(
                 'id' => 'p9',
                 'metadata' => array(
+                    'post_id' => '9',
                     'title' => 'Script page',
                     'url' => 'javascript:alert(1)',
                 ),
@@ -172,6 +174,7 @@ $GLOBALS['cfais_bodies'] = array($related_got, wp_json_encode(array(
             array(
                 'id' => 'p9',
                 'metadata' => array(
+                    'post_id' => '9',
                     'title' => 'Script page',
                     'url' => 'javascript:alert(1)',
                 ),
@@ -361,6 +364,7 @@ $related_term_query = wp_json_encode(array(
         'id' => 'p7',
         'score' => 0.64,
         'metadata' => array(
+            'post_id' => '7',
             'title' => 'Other 7',
             'url' => 'https://example.test/p7',
             'terms' => 'Cotton, Wool',

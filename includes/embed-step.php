@@ -595,7 +595,7 @@ function skyphusion_ai_embed_left( $ids, $after ) {
  * @return void
  */
 function skyphusion_ai_embed_schedule( $state ) {
-	if ( 'step' !== $state && 'limit' !== $state && 'busy' !== $state ) {
+	if ( 'step' !== $state && 'limit' !== $state && 'busy' !== $state && 'removal' !== $state ) {
 		return;
 	}
 	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
@@ -604,18 +604,28 @@ function skyphusion_ai_embed_schedule( $state ) {
 	if ( wp_next_scheduled( skyphusion_ai_embed_step_hook() ) ) {
 		return;
 	}
-	$wait = 'limit' === $state ? 3600 : 60;
+	$waits = array(
+		'limit'   => 3600,
+		'removal' => 300,
+	);
+	$wait  = isset( $waits[ $state ] ) ? $waits[ $state ] : 60;
 	wp_schedule_single_event( time() + $wait, skyphusion_ai_embed_step_hook() );
 }
 
 /**
  * Cron callback. One step, then queue the next.
  *
- * A pass stops while embeddings are off.
+ * A pass stops while embeddings are off. Kept removals are tried first,
+ * also with no pass.
  *
  * @return void
  */
 function skyphusion_ai_embed_on_step_event() {
+	skyphusion_ai_embed_retry_removals();
+	// A list that cannot be read may still hold removals.
+	if ( array() !== skyphusion_ai_embed_pending_here() ) {
+		skyphusion_ai_embed_schedule( 'removal' );
+	}
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( empty( $cursor['active'] ) ) {
 		return;

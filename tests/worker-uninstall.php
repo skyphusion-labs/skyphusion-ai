@@ -22,6 +22,8 @@ $GLOBALS['options'] = array(
     'skyphusion_ai_settings' => array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
     'skyphusion_ai_worker' => array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
     'skyphusion_ai_worker_deploy.lock' => 1,
+    'skyphusion_ai_embed_removed_at' => 1,
+    'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
 );
 
 class WP_Error
@@ -63,13 +65,23 @@ class Uninstall_Wpdb
     {
         return $text;
     }
+    private $args = array();
     public function prepare($query, ...$args)
     {
+        $this->args = $args;
         return $query;
     }
     public function get_col($query)
     {
-        return array();
+        $found = array();
+        foreach (array_keys($GLOBALS['options']) as $name) {
+            foreach ($this->args as $like) {
+                if (str_starts_with($name, rtrim($like, '%'))) {
+                    $found[] = $name;
+                }
+            }
+        }
+        return $found;
     }
 }
 $GLOBALS['wpdb'] = new Uninstall_Wpdb();
