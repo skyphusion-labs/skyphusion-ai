@@ -77,8 +77,8 @@ if (isset($GLOBALS['cfais_options']['skyphusion_ai_neurons']['tools']) && is_arr
     $GLOBALS['cfais_options']['skyphusion_ai_neurons']['tools']['embeddings'] = 0;
 }
 $activity_embed_model = '@cf/baai/bge-large-en-v1.5';
-if (function_exists('cloudflare_ai_provider_embeddings_model')) {
-    $activity_embed_model = cloudflare_ai_provider_embeddings_model();
+if (function_exists('skyphusion_ai_provider_embeddings_model')) {
+    $activity_embed_model = skyphusion_ai_provider_embeddings_model();
 }
 $activity_embed_url = 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/' . $activity_embed_model;
 $activity_embed_token = 'activity-transport-token-not-stored';

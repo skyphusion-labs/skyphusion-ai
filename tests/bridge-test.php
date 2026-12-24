@@ -62,7 +62,7 @@ if (getenv('SKYPHUSION_AI_BRIDGE_CHILD') !== '1') {
         '{"result":{"data":[[0.25,0.5]]}}',
     );
     $GLOBALS['cfais_last_post'] = array();
-    $bridge_off_vectors = cloudflare_ai_provider_embeddings(array('red bats'));
+    $bridge_off_vectors = skyphusion_ai_provider_embeddings(array('red bats'));
     expect('absent embeddings return the REST vector', is_array($bridge_off_vectors) ? $bridge_off_vectors[0][0] : null, 0.25);
     expect('absent embeddings do not call the worker', $GLOBALS['bridge_calls'], array());
     expect('absent embeddings use the Workers AI REST host', strpos((string) $GLOBALS['cfais_last_post']['url'], 'https://api.cloudflare.com/') === 0, true);
@@ -460,7 +460,7 @@ bridge_expect('delete index: index delete does not call the worker', bridge_call
 
 $GLOBALS['bridge_calls'] = array();
 $GLOBALS['bridge_http'] = array();
-$bridge_vectors = cloudflare_ai_provider_embeddings(array('red bats'));
+$bridge_vectors = skyphusion_ai_provider_embeddings(array('red bats'));
 $bridge_embed_message = bridge_last_message();
 bridge_expect('embed: aiEmbed returns the vector and does not use HTTP', is_array($bridge_vectors) ? $bridge_vectors[0][0] : null, 0.25);
 bridge_expect('embed: no HTTP', bridge_http(), 0);
@@ -487,7 +487,7 @@ $GLOBALS['bridge_options']['skyphusion_ai_neurons'] = array(
     'mailed_100' => 1,
 );
 $GLOBALS['bridge_calls'] = array();
-$bridge_capped = cloudflare_ai_provider_embeddings(array('red bats'));
+$bridge_capped = skyphusion_ai_provider_embeddings(array('red bats'));
 bridge_expect('cap: a spent budget does not call the worker', bridge_calls(), 0);
 bridge_expect('cap: the error is the neuron cap', is_wp_error($bridge_capped) ? $bridge_capped->get_error_code() : '', 'skyphusion_ai_neuron_cap');
 $GLOBALS['bridge_options']['skyphusion_ai_neurons'] = array(

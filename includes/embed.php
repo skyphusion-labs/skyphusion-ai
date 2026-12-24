@@ -857,8 +857,8 @@ function skyphusion_ai_embed_estimate_from( $tally, $config ) {
 	$tokens        = intdiv( $chars, 4 );
 
 	$model = '@cf/baai/bge-large-en-v1.5';
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) ) {
-		$model = cloudflare_ai_provider_embeddings_model();
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
+		$model = skyphusion_ai_provider_embeddings_model();
 	}
 	$rate    = skyphusion_ai_neuron_rate( $model );
 	$neurons = skyphusion_ai_neuron_from_tokens( $tokens, (int) $rate[0] );
@@ -1316,7 +1316,7 @@ function skyphusion_ai_vectorize_via_bridge( $method, $url, $token, $body, $cont
  * @return array<int, array<int, float>>|WP_Error
  */
 function skyphusion_ai_bridge_embeddings( $texts ) {
-	$body = cloudflare_ai_provider_embeddings_body( $texts );
+	$body = skyphusion_ai_provider_embeddings_body( $texts );
 	if ( empty( $body['text'] ) ) {
 		return new WP_Error( 'cloudflare_ai_embeddings', __( 'Add the Cloudflare account ID and API token before embedding text.', 'skyphusion-ai' ) );
 	}
@@ -1333,8 +1333,8 @@ function skyphusion_ai_bridge_embeddings( $texts ) {
 		}
 	}
 	$model = '@cf/baai/bge-large-en-v1.5';
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) ) {
-		$model = cloudflare_ai_provider_embeddings_model();
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
+		$model = skyphusion_ai_provider_embeddings_model();
 	}
 	$reply = skyphusion_ai_worker_op(
 		'aiEmbed',
@@ -1361,7 +1361,7 @@ function skyphusion_ai_bridge_embeddings( $texts ) {
 	if ( function_exists( 'skyphusion_ai_neuron_record' ) ) {
 		skyphusion_ai_neuron_record( 'embeddings', $model, $decoded );
 	}
-	$vectors = cloudflare_ai_provider_read_embeddings( $decoded );
+	$vectors = skyphusion_ai_provider_read_embeddings( $decoded );
 	if ( array() === $vectors ) {
 		return new WP_Error( 'cloudflare_ai_embeddings', __( 'The site could not reach Cloudflare.', 'skyphusion-ai' ) );
 	}
@@ -1411,16 +1411,16 @@ function skyphusion_ai_embed_credentials() {
 		$account = (string) $settings['account_id'];
 	}
 	$key = '';
-	if ( function_exists( 'cloudflare_ai_provider_connector_key' ) ) {
-		$key = cloudflare_ai_provider_connector_key();
+	if ( function_exists( 'skyphusion_ai_provider_connector_key' ) ) {
+		$key = skyphusion_ai_provider_connector_key();
 	}
-	if ( ! function_exists( 'cloudflare_ai_provider_resolve_credentials' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_resolve_credentials' ) ) {
 		$resolved = array(
 			'account_id' => '',
 			'token'      => '',
 		);
 	} else {
-		$resolved = cloudflare_ai_provider_resolve_credentials( $key, $account );
+		$resolved = skyphusion_ai_provider_resolve_credentials( $key, $account );
 	}
 	if ( ! skyphusion_ai_cf_bridge_on() ) {
 		return $resolved;
@@ -1444,7 +1444,7 @@ function skyphusion_ai_embed_credentials() {
  * @return string
  */
 function skyphusion_ai_vectorize_url( $account, $index, $suffix ) {
-	$account = cloudflare_ai_provider_account_id( $account );
+	$account = skyphusion_ai_provider_account_id( $account );
 	if ( '' === $account ) {
 		return '';
 	}
@@ -1514,8 +1514,8 @@ function skyphusion_ai_vectorize_request( $method, $url, $token, $body, $content
  */
 function skyphusion_ai_embed_ensure( $config ) {
 	$model = '@cf/baai/bge-large-en-v1.5';
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) ) {
-		$model = cloudflare_ai_provider_embeddings_model();
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
+		$model = skyphusion_ai_provider_embeddings_model();
 	}
 	if ( ! empty( $config['created'] ) ) {
 		if ( isset( $config['model'] ) && $config['model'] === $model ) {
@@ -1709,7 +1709,7 @@ function skyphusion_ai_embed_passage_vectors( $passages ) {
 	$total   = count( $passages );
 	while ( $total > $offset ) {
 		$batch = array_slice( $passages, $offset, 100 );
-		$got   = cloudflare_ai_provider_embeddings( $batch );
+		$got   = skyphusion_ai_provider_embeddings( $batch );
 		if ( is_wp_error( $got ) || ! is_array( $got ) || count( $got ) !== count( $batch ) ) {
 			return new WP_Error( 'skyphusion_ai_embed', 'The embeddings model did not return a vector for every passage.' );
 		}
@@ -1781,8 +1781,8 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		return array( 'state' => 'unchanged' );
 	}
 	$model = '@cf/baai/bge-large-en-v1.5';
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) ) {
-		$model = cloudflare_ai_provider_embeddings_model();
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
+		$model = skyphusion_ai_provider_embeddings_model();
 	}
 	if ( ! isset( $config['model'] ) || $config['model'] !== $model ) {
 		return array( 'state' => 'blocked' );
@@ -1803,7 +1803,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		}
 		return $removed;
 	}
-	if ( ! function_exists( 'cloudflare_ai_provider_embeddings' ) ) {
+	if ( ! function_exists( 'skyphusion_ai_provider_embeddings' ) ) {
 		return array( 'state' => 'blocked' );
 	}
 	if ( skyphusion_ai_embed_limit_blocked( skyphusion_ai_embed_config() ) ) {
@@ -2308,10 +2308,10 @@ function skyphusion_ai_embed_search( $query, $limit ) {
 		return array( 'state' => 'not_created' );
 	}
 	$query = trim( $query );
-	if ( '' === $query || ! function_exists( 'cloudflare_ai_provider_embeddings' ) ) {
+	if ( '' === $query || ! function_exists( 'skyphusion_ai_provider_embeddings' ) ) {
 		return array( 'state' => 'blocked' );
 	}
-	$vectors = cloudflare_ai_provider_embeddings( array( $query ) );
+	$vectors = skyphusion_ai_provider_embeddings( array( $query ) );
 	if ( is_wp_error( $vectors ) || ! isset( $vectors[0] ) || ! is_array( $vectors[0] ) ) {
 		return array( 'state' => 'blocked' );
 	}

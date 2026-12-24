@@ -516,8 +516,8 @@ function skyphusion_ai_health_embeddings() {
 	}
 	$config   = function_exists( 'skyphusion_ai_embed_config' ) ? skyphusion_ai_embed_config() : array();
 	$selected = '';
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) ) {
-		$selected = (string) cloudflare_ai_provider_embeddings_model();
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
+		$selected = (string) skyphusion_ai_provider_embeddings_model();
 	}
 	$built = isset( $config['model'] ) ? (string) $config['model'] : '';
 	if ( '' !== $built && '' !== $selected && $built !== $selected ) {

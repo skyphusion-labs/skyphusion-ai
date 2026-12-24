@@ -16,7 +16,7 @@
  *
  *   skyphusion_ai_cli_truthy()        a flag parser, 1 of 2 cold in cli.php
  *   skyphusion_ai_token_source_now()  cold, and see below
- *   cloudflare_ai_provider_connector_key()   cold, and must agree with the above
+ *   skyphusion_ai_provider_connector_key()   cold, and must agree with the above
  *   skyphusion_ai_stock_allowed_html() cold, and see below
  *
  * A test added to raise a coverage number and incapable of failing is worse
@@ -142,7 +142,7 @@ expect(
 );
 expect(
     'and the provider returns the value from that same source',
-    cloudflare_ai_provider_connector_key(),
+    skyphusion_ai_provider_connector_key(),
     $cold_path_token
 );
 /*
@@ -154,7 +154,7 @@ expect(
 expect(
     'the label and the value agree about which source won',
     skyphusion_ai_token_source_now() === 'env'
-        && cloudflare_ai_provider_connector_key() === getenv('CLOUDFLARE_API_KEY'),
+        && skyphusion_ai_provider_connector_key() === getenv('CLOUDFLARE_API_KEY'),
     true
 );
 
@@ -176,13 +176,13 @@ expect(
 );
 expect(
     'and the provider returns an empty value rather than a false or a null',
-    cloudflare_ai_provider_connector_key(),
+    skyphusion_ai_provider_connector_key(),
     ''
 );
 expect(
     'the label and the value agree that nothing is set',
     skyphusion_ai_token_source_now() === 'none'
-        && cloudflare_ai_provider_connector_key() === '',
+        && skyphusion_ai_provider_connector_key() === '',
     true
 );
 

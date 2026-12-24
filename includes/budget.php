@@ -1530,14 +1530,14 @@ function skyphusion_ai_neuron_receipt_get( $user_id ) {
  * @return string
  */
 function skyphusion_ai_neuron_model_from_call( $url, $payload ) {
-	if ( is_array( $payload ) && isset( $payload['model'] ) && function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		$model = cloudflare_ai_provider_model_id( (string) $payload['model'] );
+	if ( is_array( $payload ) && isset( $payload['model'] ) && function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		$model = skyphusion_ai_provider_model_id( (string) $payload['model'] );
 		if ( '' !== $model ) {
 			return $model;
 		}
 	}
-	if ( is_string( $url ) && preg_match( '/(@cf\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/', $url, $match ) && function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		return cloudflare_ai_provider_model_id( $match[1] );
+	if ( is_string( $url ) && preg_match( '/(@cf\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/', $url, $match ) && function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		return skyphusion_ai_provider_model_id( $match[1] );
 	}
 	return '';
 }
@@ -1577,12 +1577,12 @@ function skyphusion_ai_neuron_payload_has_image( $payload ) {
  * @return string
  */
 function skyphusion_ai_neuron_feature( $model, $payload ) {
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) && cloudflare_ai_provider_embeddings_model() === $model ) {
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) && skyphusion_ai_provider_embeddings_model() === $model ) {
 		return 'embeddings';
 	}
 	$entry = null;
-	if ( function_exists( 'cloudflare_ai_provider_catalog_entry' ) ) {
-		$entry = cloudflare_ai_provider_catalog_entry( $model );
+	if ( function_exists( 'skyphusion_ai_provider_catalog_entry' ) ) {
+		$entry = skyphusion_ai_provider_catalog_entry( $model );
 	}
 	if ( ! is_array( $entry ) && function_exists( 'skyphusion_ai_account_model_entry' ) ) {
 		$entry = skyphusion_ai_account_model_entry( $model );
@@ -1677,8 +1677,8 @@ function skyphusion_ai_neuron_embeddings_post( $url, $token, $body ) {
 		return $tool_refusal;
 	}
 	$model = '@cf/baai/bge-large-en-v1.5';
-	if ( function_exists( 'cloudflare_ai_provider_embeddings_model' ) ) {
-		$model = cloudflare_ai_provider_embeddings_model();
+	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
+		$model = skyphusion_ai_provider_embeddings_model();
 	}
 	$headers = array(
 		'Content-Type'  => 'application/json',

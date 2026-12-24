@@ -882,16 +882,16 @@ function skyphusion_ai_link_ask( $post_id, $question ) {
 	$url = '';
 	if ( function_exists( 'skyphusion_ai_gateway_text_url' ) ) {
 		$url = skyphusion_ai_gateway_text_url( $credentials['account_id'], $gateway, $model );
-	} elseif ( function_exists( 'cloudflare_ai_provider_run_url' ) ) {
-		$url = cloudflare_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
+	} elseif ( function_exists( 'skyphusion_ai_provider_run_url' ) ) {
+		$url = skyphusion_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
 	}
 	$failed = __( 'The link chat could not run.', 'skyphusion-ai' );
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_remote_post' ) ) {
 		return new WP_Error( 'skyphusion_ai_link_http', $failed );
 	}
 	$body = array();
-	if ( function_exists( 'cloudflare_ai_provider_chat_body' ) ) {
-		$body = cloudflare_ai_provider_chat_body(
+	if ( function_exists( 'skyphusion_ai_provider_chat_body' ) ) {
+		$body = skyphusion_ai_provider_chat_body(
 			array(
 				'model'    => $model,
 				'messages' => array(

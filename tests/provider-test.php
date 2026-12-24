@@ -9,55 +9,55 @@ $other = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 $model = '@cf/baai/bge-large-en-v1.5';
 $llama = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
-expect('account accepted', cloudflare_ai_provider_account_id(strtoupper($account)), $account);
-expect('account rejected', cloudflare_ai_provider_account_id('not-an-account'), '');
-expect('gateway accepted', cloudflare_ai_provider_gateway_id('store_1'), 'store_1');
-expect('gateway rejected', cloudflare_ai_provider_gateway_id('../store'), '');
-expect('gateway capital rejected', cloudflare_ai_provider_gateway_id('Store'), '');
-expect('model accepted', cloudflare_ai_provider_model_id($model), $model);
-expect('model traversal rejected', cloudflare_ai_provider_model_id('@cf/meta/../../etc'), '');
-expect('model url rejected', cloudflare_ai_provider_model_id('https://evil.example/ai'), '');
+expect('account accepted', skyphusion_ai_provider_account_id(strtoupper($account)), $account);
+expect('account rejected', skyphusion_ai_provider_account_id('not-an-account'), '');
+expect('gateway accepted', skyphusion_ai_provider_gateway_id('store_1'), 'store_1');
+expect('gateway rejected', skyphusion_ai_provider_gateway_id('../store'), '');
+expect('gateway capital rejected', skyphusion_ai_provider_gateway_id('Store'), '');
+expect('model accepted', skyphusion_ai_provider_model_id($model), $model);
+expect('model traversal rejected', skyphusion_ai_provider_model_id('@cf/meta/../../etc'), '');
+expect('model url rejected', skyphusion_ai_provider_model_id('https://evil.example/ai'), '');
 
-$split = cloudflare_ai_provider_credentials(strtoupper($account) . ':only-the-token', $other);
+$split = skyphusion_ai_provider_credentials(strtoupper($account) . ':only-the-token', $other);
 expect('prefix account wins', $split['account_id'], $account);
 expect('token is the suffix', $split['token'], 'only-the-token');
 
-$plain = cloudflare_ai_provider_credentials('plain-token', $account);
+$plain = skyphusion_ai_provider_credentials('plain-token', $account);
 expect('plain token kept', $plain['token'], 'plain-token');
 expect('setting account used', $plain['account_id'], $account);
 
-$spaced = cloudflare_ai_provider_credentials($account . ':bad token', '');
+$spaced = skyphusion_ai_provider_credentials($account . ':bad token', '');
 expect('spaced token rejected', $spaced['token'], '');
 
 expect(
     'chat direct',
-    cloudflare_ai_provider_chat_url($account, ''),
+    skyphusion_ai_provider_chat_url($account, ''),
     'https://api.cloudflare.com/client/v4/accounts/' . $account . '/ai/v1/chat/completions'
 );
 expect(
     'chat gateway',
-    cloudflare_ai_provider_chat_url($account, 'store'),
+    skyphusion_ai_provider_chat_url($account, 'store'),
     'https://gateway.ai.cloudflare.com/v1/' . $account . '/store/workers-ai/v1/chat/completions'
 );
-expect('chat without account', cloudflare_ai_provider_chat_url('nope', 'store'), '');
+expect('chat without account', skyphusion_ai_provider_chat_url('nope', 'store'), '');
 expect(
     'run direct',
-    cloudflare_ai_provider_run_url($account, '', $model),
+    skyphusion_ai_provider_run_url($account, '', $model),
     'https://api.cloudflare.com/client/v4/accounts/' . $account . '/ai/run/' . $model
 );
 expect(
     'run gateway',
-    cloudflare_ai_provider_run_url($account, 'store', $model),
+    skyphusion_ai_provider_run_url($account, 'store', $model),
     'https://gateway.ai.cloudflare.com/v1/' . $account . '/store/workers-ai/' . $model
 );
-expect('run bad model', cloudflare_ai_provider_run_url($account, '', '@cf/meta/../../etc'), '');
+expect('run bad model', skyphusion_ai_provider_run_url($account, '', '@cf/meta/../../etc'), '');
 
-$catalog = cloudflare_ai_provider_catalog();
+$catalog = skyphusion_ai_provider_catalog();
 expect('default text model first', $catalog[0]['id'], $llama);
 expect('vision model second', $catalog[1]['id'], '@cf/mistralai/mistral-small-3.1-24b-instruct');
-expect('embeddings model', cloudflare_ai_provider_embeddings_model(), $model);
+expect('embeddings model', skyphusion_ai_provider_embeddings_model(), $model);
 
-$chat = cloudflare_ai_provider_chat_body(array(
+$chat = skyphusion_ai_provider_chat_body(array(
     'model' => $llama,
     'system' => 'Be brief',
     'messages' => array(
@@ -79,7 +79,7 @@ expect(
     true
 );
 
-$text = cloudflare_ai_provider_read_text(array(
+$text = skyphusion_ai_provider_read_text(array(
     'id' => 'gen-1',
     'choices' => array(
         array(
@@ -92,22 +92,22 @@ $text = cloudflare_ai_provider_read_text(array(
 expect('openai text', $text['candidates'][0]['text'], 'A shirt');
 expect('openai usage', $text['usage']['total'], 5);
 
-$envelope = cloudflare_ai_provider_read_text(array(
+$envelope = skyphusion_ai_provider_read_text(array(
     'result' => array('response' => 'From the run endpoint'),
 ));
 expect('run text', $envelope['candidates'][0]['text'], 'From the run endpoint');
 
 expect(
     'image prefix stripped',
-    cloudflare_ai_provider_read_image(array('result' => array('image' => 'data:image/jpeg;base64,QUJD'))),
+    skyphusion_ai_provider_read_image(array('result' => array('image' => 'data:image/jpeg;base64,QUJD'))),
     'QUJD'
 );
 
-$vectors = cloudflare_ai_provider_read_embeddings(array(
+$vectors = skyphusion_ai_provider_read_embeddings(array(
     'result' => array('data' => array(array(0.5, 1))),
 ));
 expect('bge vector', $vectors, array(array(0.5, 1.0)));
-$openai_vectors = cloudflare_ai_provider_read_embeddings(array(
+$openai_vectors = skyphusion_ai_provider_read_embeddings(array(
     'data' => array(array('embedding' => array(0.25))),
 ));
 expect('openai vector', $openai_vectors, array(array(0.25)));
@@ -158,7 +158,7 @@ expect('content parts', $parts['sources'], array("First part\nSecond part"));
 
 expect(
     'bearer redacted',
-    cloudflare_ai_provider_error_message(401, array('errors' => array(array('message' => 'Bad Bearer stand-in-token')))),
+    skyphusion_ai_provider_error_message(401, array('errors' => array(array('message' => 'Bad Bearer stand-in-token')))),
     'Bad Bearer [redacted]'
 );
 
@@ -168,26 +168,26 @@ expect(
 // above. One uncovered branch is all it takes.
 expect(
     'no message falls back to the status sentence',
-    cloudflare_ai_provider_error_message(503, array()),
+    skyphusion_ai_provider_error_message(503, array()),
     'Cloudflare returned HTTP 503.'
 );
 expect(
     'and an undecodable body does the same',
-    cloudflare_ai_provider_error_message(502, null),
+    skyphusion_ai_provider_error_message(502, null),
     'Cloudflare returned HTTP 502.'
 );
 
-$speech = cloudflare_ai_provider_speech_body('Hello', 'Angus');
+$speech = skyphusion_ai_provider_speech_body('Hello', 'Angus');
 expect('speech speaker', $speech['speaker'], 'angus');
 expect('speech encoding', $speech['encoding'], 'mp3');
-$unknown = cloudflare_ai_provider_speech_body('Hello', 'nobody');
+$unknown = skyphusion_ai_provider_speech_body('Hello', 'nobody');
 expect('unknown voice omitted', isset($unknown['speaker']), false);
 
-$links = cloudflare_ai_provider_links($account);
+$links = skyphusion_ai_provider_links($account);
 expect('workers link', $links['workers_ai'], 'https://dash.cloudflare.com/' . $account . '/ai/workers-ai');
 expect('gateway link', $links['gateway'], 'https://dash.cloudflare.com/' . $account . '/ai/ai-gateway');
 expect('search link', $links['search'], 'https://dash.cloudflare.com/' . $account . '/ai/ai-search');
-$empty_links = cloudflare_ai_provider_links('');
+$empty_links = skyphusion_ai_provider_links('');
 expect(
     'workers link without account',
     $empty_links['workers_ai'],
@@ -195,7 +195,7 @@ expect(
 );
 
 putenv('CLOUDFLARE_ACCOUNT_ID=' . $other);
-$from_env = cloudflare_ai_provider_resolve_credentials('plain-token', '');
+$from_env = skyphusion_ai_provider_resolve_credentials('plain-token', '');
 expect('account from env', $from_env['account_id'], $other);
 putenv('CLOUDFLARE_ACCOUNT_ID');
 

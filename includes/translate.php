@@ -253,9 +253,9 @@ function skyphusion_ai_translate( $text, $target, $source = '', $regenerate = fa
 		}
 	}
 	$url = '';
-	if ( function_exists( 'cloudflare_ai_provider_run_url' ) && is_array( $credentials ) ) {
+	if ( function_exists( 'skyphusion_ai_provider_run_url' ) && is_array( $credentials ) ) {
 		$account = isset( $credentials['account_id'] ) ? (string) $credentials['account_id'] : '';
-		$url     = cloudflare_ai_provider_run_url( $account, $gateway, $model );
+		$url     = skyphusion_ai_provider_run_url( $account, $gateway, $model );
 	}
 	$token = ( is_array( $credentials ) && isset( $credentials['token'] ) ) ? (string) $credentials['token'] : '';
 	if ( '' === $url || '' === $token || ! function_exists( 'wp_remote_post' ) ) {

@@ -603,15 +603,15 @@ function skyphusion_ai_insight_write_next() {
 	$failed = __( 'The topic list could not run.', 'skyphusion-ai' );
 	if ( function_exists( 'skyphusion_ai_gateway_text_url' ) ) {
 		$url = skyphusion_ai_gateway_text_url( $credentials['account_id'], $gateway, $model );
-	} elseif ( function_exists( 'cloudflare_ai_provider_run_url' ) ) {
-		$url = cloudflare_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
+	} elseif ( function_exists( 'skyphusion_ai_provider_run_url' ) ) {
+		$url = skyphusion_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
 	}
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_remote_post' ) ) {
 		return new WP_Error( 'skyphusion_ai_insight_http', $failed );
 	}
 	$body = array();
-	if ( function_exists( 'cloudflare_ai_provider_chat_body' ) ) {
-		$body = cloudflare_ai_provider_chat_body(
+	if ( function_exists( 'skyphusion_ai_provider_chat_body' ) ) {
+		$body = skyphusion_ai_provider_chat_body(
 			array(
 				'model'    => $model,
 				'messages' => array(

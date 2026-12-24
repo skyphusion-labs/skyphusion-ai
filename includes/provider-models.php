@@ -22,7 +22,7 @@
  * reassuring direction, so it was declined rather than deferred.
  *
  * What IS covered is the path that protects a site without the SDK:
- * tests/provider-guard-test.php asserts cloudflare_ai_provider_boot() never
+ * tests/provider-guard-test.php asserts skyphusion_ai_provider_boot() never
  * requires this file while the AI Client is absent. The risk this file
  * carries is being loaded without its types, and that is the assertion.
  *
@@ -123,7 +123,7 @@ class Cloudflare_AI_Provider_Availability implements ProviderAvailabilityInterfa
 			$settings = skyphusion_ai_settings();
 			$account  = $settings['account_id'];
 		}
-		$credentials = cloudflare_ai_provider_resolve_credentials( $key, $account );
+		$credentials = skyphusion_ai_provider_resolve_credentials( $key, $account );
 		return $credentials['account_id'] !== '' && $credentials['token'] !== '';
 	}
 }
@@ -136,7 +136,7 @@ class Cloudflare_AI_Model_Directory implements ModelMetadataDirectoryInterface {
 			if ( $entry['kind'] === 'speech' && ! class_exists( 'Cloudflare_AI_Speech_Model', false ) ) {
 				continue;
 			}
-			$models[] = cloudflare_ai_provider_model_metadata( $entry );
+			$models[] = skyphusion_ai_provider_model_metadata( $entry );
 		}
 		return $models;
 	}
@@ -150,7 +150,7 @@ class Cloudflare_AI_Model_Directory implements ModelMetadataDirectoryInterface {
 		if ( $entry === null ) {
 			throw new InvalidArgumentException( esc_html__( 'That Cloudflare model is not in the catalog.', 'skyphusion-ai' ) );
 		}
-		return cloudflare_ai_provider_model_metadata( $entry );
+		return skyphusion_ai_provider_model_metadata( $entry );
 	}
 
 	private function find( string $modelId ): ?array {
@@ -165,7 +165,7 @@ class Cloudflare_AI_Model_Directory implements ModelMetadataDirectoryInterface {
 	}
 }
 
-function cloudflare_ai_provider_model_metadata( array $entry ): ModelMetadata {
+function skyphusion_ai_provider_model_metadata( array $entry ): ModelMetadata {
 	$capabilities = array();
 	$options      = array();
 	if ( $entry['kind'] === 'text' ) {
@@ -207,7 +207,7 @@ function cloudflare_ai_provider_model_metadata( array $entry ): ModelMetadata {
  *
  * @return array{status: int, data: array<string, mixed>|null, body: string, content_type: string}
  */
-function cloudflare_ai_provider_post( AbstractApiBasedModel $model, $url, array $payload ) {
+function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $url, array $payload ) {
 	if ( $url === '' ) {
 		throw new RuntimeException( esc_html__( 'Add the Cloudflare account ID before using Workers AI.', 'skyphusion-ai' ) );
 	}
@@ -234,7 +234,7 @@ function cloudflare_ai_provider_post( AbstractApiBasedModel $model, $url, array 
 	if ( function_exists( 'skyphusion_ai_settings' ) ) {
 		$account = skyphusion_ai_settings()['account_id'];
 	}
-	$credentials = cloudflare_ai_provider_resolve_credentials( $key, $account );
+	$credentials = skyphusion_ai_provider_resolve_credentials( $key, $account );
 	if ( $credentials['token'] === '' || $credentials['account_id'] === '' ) {
 		throw new RuntimeException( esc_html__( 'Cloudflare Workers AI is not connected. Add the account ID and the API token on Connectors.', 'skyphusion-ai' ) );
 	}
@@ -255,7 +255,7 @@ function cloudflare_ai_provider_post( AbstractApiBasedModel $model, $url, array 
 			}
 			skyphusion_ai_gateway_mark( $url, $skyphusion_ai_gateway_feature );
 		}
-		throw new RuntimeException( esc_html( cloudflare_ai_provider_error_message( $response->getStatusCode(), $data ) ) );
+		throw new RuntimeException( esc_html( skyphusion_ai_provider_error_message( $response->getStatusCode(), $data ) ) );
 	}
 	$type = $response->getHeaderAsString( 'Content-Type' );
 	return array(
@@ -266,14 +266,14 @@ function cloudflare_ai_provider_post( AbstractApiBasedModel $model, $url, array 
 	);
 }
 
-function cloudflare_ai_provider_gateway_from_settings() {
+function skyphusion_ai_provider_gateway_from_settings() {
 	if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
 		return '';
 	}
 	return skyphusion_ai_settings()['gateway_id'];
 }
 
-function cloudflare_ai_provider_account_from_settings() {
+function skyphusion_ai_provider_account_from_settings() {
 	if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
 		return '';
 	}
@@ -288,7 +288,7 @@ function cloudflare_ai_provider_account_from_settings() {
  *
  * @return array{account_id: string, token: string}
  */
-function cloudflare_ai_provider_request_account( AbstractApiBasedModel $model ) {
+function skyphusion_ai_provider_request_account( AbstractApiBasedModel $model ) {
 	$key = '';
 	try {
 		$auth = $model->getRequestAuthentication();
@@ -298,18 +298,18 @@ function cloudflare_ai_provider_request_account( AbstractApiBasedModel $model ) 
 	} catch ( RuntimeException $e ) {
 		$key = '';
 	}
-	return cloudflare_ai_provider_resolve_credentials( $key, cloudflare_ai_provider_account_from_settings() );
+	return skyphusion_ai_provider_resolve_credentials( $key, skyphusion_ai_provider_account_from_settings() );
 }
 
 class Cloudflare_AI_Text_Model extends AbstractApiBasedModel implements TextGenerationModelInterface {
 
 	public function generateTextResult( array $prompt ): GenerativeAiResult {
-		$entry  = cloudflare_ai_provider_catalog_entry( $this->metadata()->getId() );
+		$entry  = skyphusion_ai_provider_catalog_entry( $this->metadata()->getId() );
 		$config = $this->getConfig();
 		$spec   = array(
 			'model'             => $this->metadata()->getId(),
 			'system'            => $config->getSystemInstruction(),
-			'messages'          => cloudflare_ai_provider_prompt_messages( $prompt ),
+			'messages'          => skyphusion_ai_provider_prompt_messages( $prompt ),
 			'temperature'       => $config->getTemperature(),
 			'max_tokens'        => $config->getMaxTokens(),
 			'top_p'             => $config->getTopP(),
@@ -339,10 +339,10 @@ class Cloudflare_AI_Text_Model extends AbstractApiBasedModel implements TextGene
 			}
 		}
 
-		$account = cloudflare_ai_provider_request_account( $this );
-		$url     = cloudflare_ai_provider_chat_url( $account['account_id'], cloudflare_ai_provider_gateway_from_settings() );
-		$posted  = cloudflare_ai_provider_post( $this, $url, cloudflare_ai_provider_chat_body( $spec ) );
-		$parsed  = cloudflare_ai_provider_read_text( $posted['data'] );
+		$account = skyphusion_ai_provider_request_account( $this );
+		$url     = skyphusion_ai_provider_chat_url( $account['account_id'], skyphusion_ai_provider_gateway_from_settings() );
+		$posted  = skyphusion_ai_provider_post( $this, $url, skyphusion_ai_provider_chat_body( $spec ) );
+		$parsed  = skyphusion_ai_provider_read_text( $posted['data'] );
 		if ( ! $parsed['candidates'] ) {
 			throw new RuntimeException( esc_html__( 'Cloudflare returned no text.', 'skyphusion-ai' ) );
 		}
@@ -388,18 +388,18 @@ class Cloudflare_AI_Text_Model extends AbstractApiBasedModel implements TextGene
 class Cloudflare_AI_Image_Model extends AbstractApiBasedModel implements ImageGenerationModelInterface {
 
 	public function generateImageResult( array $prompt ): GenerativeAiResult {
-		$text = cloudflare_ai_provider_prompt_text( $prompt );
+		$text = skyphusion_ai_provider_prompt_text( $prompt );
 		if ( $text === '' ) {
 			throw new InvalidArgumentException( esc_html__( 'Image generation needs a text prompt.', 'skyphusion-ai' ) );
 		}
-		$account = cloudflare_ai_provider_request_account( $this );
-		$url     = cloudflare_ai_provider_run_url(
+		$account = skyphusion_ai_provider_request_account( $this );
+		$url     = skyphusion_ai_provider_run_url(
 			$account['account_id'],
-			cloudflare_ai_provider_gateway_from_settings(),
+			skyphusion_ai_provider_gateway_from_settings(),
 			$this->metadata()->getId()
 		);
-		$posted  = cloudflare_ai_provider_post( $this, $url, array( 'prompt' => $text ) );
-		$image   = cloudflare_ai_provider_read_image( $posted['data'] );
+		$posted  = skyphusion_ai_provider_post( $this, $url, array( 'prompt' => $text ) );
+		$image   = skyphusion_ai_provider_read_image( $posted['data'] );
 		if ( $image === '' ) {
 			throw new RuntimeException( esc_html__( 'Cloudflare returned no image.', 'skyphusion-ai' ) );
 		}
@@ -423,7 +423,7 @@ class Cloudflare_AI_Image_Model extends AbstractApiBasedModel implements ImageGe
  * @param list<Message> $prompt
  * @return array<int, array<string, mixed>>
  */
-function cloudflare_ai_provider_prompt_messages( array $prompt ) {
+function skyphusion_ai_provider_prompt_messages( array $prompt ) {
 	$messages = array();
 	foreach ( $prompt as $message ) {
 		$role           = $message->getRole()->isModel() ? 'assistant' : 'user';
@@ -487,9 +487,9 @@ function cloudflare_ai_provider_prompt_messages( array $prompt ) {
 /**
  * @param list<Message> $prompt
  */
-function cloudflare_ai_provider_prompt_text( array $prompt ) {
+function skyphusion_ai_provider_prompt_text( array $prompt ) {
 	$chunks = array();
-	foreach ( cloudflare_ai_provider_prompt_messages( $prompt ) as $message ) {
+	foreach ( skyphusion_ai_provider_prompt_messages( $prompt ) as $message ) {
 		if ( isset( $message['text'] ) && $message['text'] !== '' ) {
 			$chunks[] = $message['text'];
 		}

@@ -83,13 +83,13 @@ expect(
 $GLOBALS['cfais_stored']['model_embeddings'] = '@cf/baai/bge-small-en-v1.5';
 expect(
     'a stored embeddings id is the embeddings model',
-    cloudflare_ai_provider_embeddings_model(),
+    skyphusion_ai_provider_embeddings_model(),
     '@cf/baai/bge-small-en-v1.5'
 );
 unset($GLOBALS['cfais_stored']['model_embeddings']);
 expect(
     'clearing it returns the built-in embeddings model',
-    cloudflare_ai_provider_embeddings_model(),
+    skyphusion_ai_provider_embeddings_model(),
     '@cf/baai/bge-large-en-v1.5'
 );
 
@@ -150,7 +150,7 @@ expect('the embeddings picker still lists that model', in_array('@cf/example/new
 $GLOBALS['skyphusion_ai_models_runtime'] = $cfais_account_rows;
 
 $cfais_promoted = skyphusion_ai_model_promote(
-    cloudflare_ai_provider_catalog(),
+    skyphusion_ai_provider_catalog(),
     array('writing' => '@cf/meta/llama-3.2-11b-vision-instruct')
 );
 expect('the chosen writing model moves to the front', $cfais_promoted[0]['id'], '@cf/meta/llama-3.2-11b-vision-instruct');
@@ -287,9 +287,9 @@ $cfais_resolver_end = strpos($cfais_resolver_src, 'function skyphusion_ai_accoun
 $cfais_resolver = substr($cfais_resolver_src, $cfais_resolver_at, $cfais_resolver_end - $cfais_resolver_at);
 expect(
     'the resolver asks the account list when the catalog misses',
-    strpos($cfais_resolver, 'cloudflare_ai_provider_catalog_entry') !== false
+    strpos($cfais_resolver, 'skyphusion_ai_provider_catalog_entry') !== false
         && strpos($cfais_resolver, 'skyphusion_ai_account_model_entry') !== false
-        && strpos($cfais_resolver, 'cloudflare_ai_provider_catalog_entry') < strpos($cfais_resolver, 'skyphusion_ai_account_model_entry'),
+        && strpos($cfais_resolver, 'skyphusion_ai_provider_catalog_entry') < strpos($cfais_resolver, 'skyphusion_ai_account_model_entry'),
     true
 );
 

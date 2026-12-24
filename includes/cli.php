@@ -256,13 +256,13 @@ class Skyphusion_AI_CLI {
 		}
 		if ( array_key_exists( 'account-id', $assoc ) ) {
 			$typed = trim( (string) $assoc['account-id'] );
-			if ( $typed !== '' && cloudflare_ai_provider_account_id( $typed ) === '' ) {
+			if ( $typed !== '' && skyphusion_ai_provider_account_id( $typed ) === '' ) {
 				WP_CLI::error( __( 'Account ID has to be 32 hex characters.', 'skyphusion-ai' ) );
 			}
 		}
 		if ( array_key_exists( 'gateway-id', $assoc ) ) {
 			$typed = trim( (string) $assoc['gateway-id'] );
-			if ( $typed !== '' && cloudflare_ai_provider_gateway_id( $typed ) === '' ) {
+			if ( $typed !== '' && skyphusion_ai_provider_gateway_id( $typed ) === '' ) {
 				WP_CLI::error( __( 'Gateway ID has to be a slug of letters, numbers, hyphens, or underscores.', 'skyphusion-ai' ) );
 			}
 		}

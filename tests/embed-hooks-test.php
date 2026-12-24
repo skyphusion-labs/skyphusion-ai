@@ -139,19 +139,19 @@ function is_wp_error($value)
 {
     return $value instanceof WP_Error;
 }
-function cloudflare_ai_provider_connector_key()
+function skyphusion_ai_provider_connector_key()
 {
     return '';
 }
-function cloudflare_ai_provider_resolve_credentials($key, $account)
+function skyphusion_ai_provider_resolve_credentials($key, $account)
 {
     return array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'token' => 'hooks-test-token');
 }
-function cloudflare_ai_provider_account_id($account)
+function skyphusion_ai_provider_account_id($account)
 {
     return (string) $account;
 }
-function cloudflare_ai_provider_embeddings_model()
+function skyphusion_ai_provider_embeddings_model()
 {
     return '@cf/baai/bge-large-en-v1.5';
 }

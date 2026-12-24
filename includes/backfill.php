@@ -837,12 +837,12 @@ function skyphusion_ai_backfill_call( $prompt, $model, $feature, $image, $regene
 	$url    = '';
 	if ( is_array( $credentials ) ) {
 		$account = isset( $credentials['account_id'] ) ? (string) $credentials['account_id'] : '';
-		if ( $vision && function_exists( 'cloudflare_ai_provider_run_url' ) ) {
-			$url = cloudflare_ai_provider_run_url( $account, $gateway, $model );
+		if ( $vision && function_exists( 'skyphusion_ai_provider_run_url' ) ) {
+			$url = skyphusion_ai_provider_run_url( $account, $gateway, $model );
 		} elseif ( function_exists( 'skyphusion_ai_gateway_text_url' ) ) {
 			$url = skyphusion_ai_gateway_text_url( $account, $gateway, $model );
-		} elseif ( function_exists( 'cloudflare_ai_provider_run_url' ) ) {
-			$url = cloudflare_ai_provider_run_url( $account, $gateway, $model );
+		} elseif ( function_exists( 'skyphusion_ai_provider_run_url' ) ) {
+			$url = skyphusion_ai_provider_run_url( $account, $gateway, $model );
 		}
 	}
 	$token = ( is_array( $credentials ) && isset( $credentials['token'] ) ) ? (string) $credentials['token'] : '';
@@ -857,8 +857,8 @@ function skyphusion_ai_backfill_call( $prompt, $model, $feature, $image, $regene
 		$message['images'] = array( $image );
 	}
 	$body = array();
-	if ( function_exists( 'cloudflare_ai_provider_chat_body' ) ) {
-		$body = cloudflare_ai_provider_chat_body(
+	if ( function_exists( 'skyphusion_ai_provider_chat_body' ) ) {
+		$body = skyphusion_ai_provider_chat_body(
 			array(
 				'model'    => $model,
 				'messages' => array( $message ),
@@ -905,8 +905,8 @@ function skyphusion_ai_backfill_call( $prompt, $model, $feature, $image, $regene
 		return new WP_Error( 'skyphusion_ai_backfill', __( 'The text could not be written.', 'skyphusion-ai' ) );
 	}
 	$read = array();
-	if ( function_exists( 'cloudflare_ai_provider_read_text' ) ) {
-		$read = cloudflare_ai_provider_read_text( is_array( $decoded ) ? $decoded : array() );
+	if ( function_exists( 'skyphusion_ai_provider_read_text' ) ) {
+		$read = skyphusion_ai_provider_read_text( is_array( $decoded ) ? $decoded : array() );
 	}
 	$written = '';
 	if ( isset( $read['candidates'][0]['text'] ) ) {

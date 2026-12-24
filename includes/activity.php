@@ -60,8 +60,8 @@ function skyphusion_ai_activity_feature( $value ) {
  * @return string
  */
 function skyphusion_ai_activity_model( $value ) {
-	if ( function_exists( 'cloudflare_ai_provider_model_id' ) ) {
-		return cloudflare_ai_provider_model_id( $value );
+	if ( function_exists( 'skyphusion_ai_provider_model_id' ) ) {
+		return skyphusion_ai_provider_model_id( $value );
 	}
 	return '';
 }

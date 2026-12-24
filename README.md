@@ -149,12 +149,12 @@ With an AI Search address set, a complete SKU in the WooCommerce product search 
 ```php
 wp_ai_client_prompt( 'Write a product summary.' )->using_provider( 'skyphusion-ai' );
 
-$vectors = cloudflare_ai_provider_embeddings( array( 'linen shirt' ) );
+$vectors = skyphusion_ai_provider_embeddings( array( 'linen shirt' ) );
 
 $answer = skyphusion_ai_query( 'shipping times' );
 ```
 
-`cloudflare_ai_provider_embeddings()` returns a list of vectors, or a `WP_Error`. That error message never includes the token. The model is `@cf/baai/bge-large-en-v1.5`.
+`skyphusion_ai_provider_embeddings()` returns a list of vectors, or a `WP_Error`. That error message never includes the token. The model is `@cf/baai/bge-large-en-v1.5`.
 
 `skyphusion_ai_query()` posts to the public `{endpoint}/chat/completions` address. It returns `answer` and `sources`, or a `WP_Error`. It does not send a token. `{endpoint}/search` returns pages and no sentence. The connection check uses that path. `cloudflare_ai_search_query()` still calls the same helper.
 
