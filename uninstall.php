@@ -19,6 +19,7 @@ if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
 
 wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
 wp_clear_scheduled_hook( 'skyphusion_ai_embed_step_event' );
+wp_clear_scheduled_hook( 'skyphusion_ai_embed_hidden_event' );
 
 delete_option( 'skyphusion_ai_settings' );
 delete_option( 'cloudflare_ai_search_settings' );
@@ -26,12 +27,14 @@ delete_option( 'skyphusion_ai_db_version' );
 delete_option( 'skyphusion_ai_search_outcomes' );
 delete_option( 'skyphusion_ai_neurons' );
 delete_option( 'skyphusion_ai_vectorize' );
+delete_option( 'skyphusion_ai_embed_note_due' );
 delete_option( 'skyphusion_ai_embed_estimate' );
 delete_option( 'skyphusion_ai_embed_count' );
 delete_option( 'skyphusion_ai_embed_cursor' );
 delete_option( 'skyphusion_ai_embed_step_lock' );
 delete_option( 'skyphusion_ai_embed_schema' );
 delete_option( 'skyphusion_ai_embed_schema_pending' );
+delete_option( 'skyphusion_ai_embed_site' );
 delete_option( 'skyphusion_ai_gateway_down' );
 delete_option( 'skyphusion_ai_insights' );
 delete_option( 'skyphusion_ai_assistant' );

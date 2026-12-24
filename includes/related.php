@@ -176,6 +176,10 @@ function skyphusion_ai_related_stored( $post_id, $config, $credentials ) {
 		if ( isset( $row['metadata'] ) && is_array( $row['metadata'] ) ) {
 			$metadata = $row['metadata'];
 		}
+		// An entry of another site under this id is not the stored post.
+		if ( ! skyphusion_ai_embed_row_is_ours( $metadata ) ) {
+			continue;
+		}
 		return array(
 			'values'   => $values,
 			'metadata' => $metadata,
@@ -249,6 +253,9 @@ function skyphusion_ai_related_rows( $post ) {
 		$metadata = array();
 		if ( isset( $match['metadata'] ) && is_array( $match['metadata'] ) ) {
 			$metadata = $match['metadata'];
+		}
+		if ( ! skyphusion_ai_embed_row_is_ours( $metadata ) ) {
+			continue;
 		}
 		$neighbour = isset( $metadata['post_id'] ) ? (int) $metadata['post_id'] : 0;
 		if ( 0 < $neighbour && $neighbour === $post_id ) {

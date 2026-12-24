@@ -284,7 +284,7 @@ expect('a missing token does not echo a bearer', strpos((string) $stream_missing
 expect('a missing token does not put a bearer on the page', strpos(skyphusion_ai_assistant_shortcode(), 'Bearer') === false, true);
 putenv('CLOUDFLARE_API_KEY=' . $stream_token);
 
-update_option('skyphusion_ai_worker', array('url' => 'https://skyphusion-ai.example.workers.dev'), false);
+update_option('skyphusion_ai_worker', array('url' => 'https://skyphusion-ai.example.workers.dev', 'revision' => 2, 'site_key' => skyphusion_ai_embed_site_key(), 'site_url' => skyphusion_ai_worker_saved_home()), false);
 $stream_edge = skyphusion_ai_worker_edge_html('https://skyphusion-ai.example.workers.dev', $stream_model);
 expect('a saved worker url is still the edge page', skyphusion_ai_assistant_shortcode(), $stream_edge);
 expect('the edge page still names the worker', strpos($stream_edge, 'https://skyphusion-ai.example.workers.dev') !== false, true);

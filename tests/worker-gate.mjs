@@ -18,6 +18,7 @@ function check(label, actual, expected) {
 }
 
 const SITE = 'https://shop.example';
+const SITE_KEY = 'shop.example';
 const SECRET = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
@@ -33,6 +34,7 @@ function fakeEnv(overrides = {}, options = {}) {
 		ALLOWED_ORIGIN: SITE,
 		MODEL: MODEL,
 		SITE_URL: SITE,
+		SITE_KEY: SITE_KEY,
 		BACKFILL_SECRET: SECRET,
 		GATEWAY_ID: 'store',
 		RL_CLIENT: limiter('client', options.client !== false),
@@ -66,7 +68,9 @@ function fakeEnv(overrides = {}, options = {}) {
 // The test sends Content-Length itself. A browser and WordPress send it for a
 // string body.
 function request(body, options = {}) {
-	const text = typeof body === 'string' ? body : JSON.stringify(body);
+	// A chat from the site's own page names the site.
+	const own = body && typeof body === 'object' && !Array.isArray(body) ? { site: SITE_KEY, ...body } : body;
+	const text = typeof own === 'string' ? own : JSON.stringify(own);
 	const headers = {
 		Origin: SITE,
 		'CF-Connecting-IP': '203.0.113.7',
@@ -137,14 +141,25 @@ await refused('keep -1 is refused', await send({ ...ask, keep: -1 }), 400, KEEP)
 await refused('keep as a string is refused', await send({ ...ask, keep: '10' }), 400, KEEP);
 await refused('an unknown action is refused', await send({ ...ask, action: 'run' }), 400, 'The action is not known.');
 check('an unknown extra field is ignored', (await send({ ...ask, extra: 1 })).status, 200);
+// Two sites on one origin have the same Origin header. The site value decides.
+const OTHER = 'This chat does not belong to this site.';
+await refused('a chat with no site value is refused', await send({ ...ask, site: undefined }), 403, OTHER);
+await refused('a chat of a site in another path is refused', await send({ ...ask, site: SITE_KEY + '/a' }), 403, OTHER);
+await refused('a chat of the root site is refused by a subdirectory Worker', await send(ask, {}, { SITE_KEY: SITE_KEY + '/staging' }), 403, OTHER);
+await refused('a site value that is not a string is refused', await send({ ...ask, site: [SITE_KEY] }), 403, OTHER);
+await refused('a Worker with no site key answers no chat', await send({ ...ask, site: '' }, {}, { SITE_KEY: '' }), 403, OTHER);
+const siteCall = await send({ ...ask, action: 'retrieve', site: undefined }, { headers: { Origin: null, 'x-skyphusion-worker': SECRET } });
+check('the site call needs no site value', siteCall.status, 200);
+const stranger = await send({ ...ask, action: 'retrieve' }, { headers: { Origin: null, 'x-skyphusion-worker': 'b'.repeat(32) } });
+check('the site call needs the secret', [stranger.status, stranger.spent], [403, 0]);
 const marked = await send({ question: 'ZZMARK'.repeat(200) });
 check('a refusal holds no byte of the request', marked.text.indexOf('ZZMARK'), -1);
 await refused('a GET is refused', await send(ask, { method: 'GET' }), 405, 'Send a POST request.');
 
 // N3: body size.
 function sized(bytes) {
-	const empty = JSON.stringify({ question: 'q', pad: '' }).length;
-	return JSON.stringify({ question: 'q', pad: 'x'.repeat(bytes - empty) });
+	const empty = JSON.stringify({ question: 'q', site: SITE_KEY, pad: '' }).length;
+	return JSON.stringify({ question: 'q', site: SITE_KEY, pad: 'x'.repeat(bytes - empty) });
 }
 const LARGE = 'The request is too large.';
 const LENGTH = 'The request has no valid length.';
@@ -250,5 +265,45 @@ const source = readFileSync(new URL('../worker/index.js', import.meta.url), 'utf
 check('the script writes no log line', source.indexOf('console.'), -1);
 check('the gateway user tag is empty', good.ai.map((call) => call.extra.gateway.metadata.user), ['', '']);
 check('the address reaches no AI call', JSON.stringify(good.ai).indexOf('203.0.113.7'), -1);
+
+// The readers use only entries of this site. The key in the entry decides; an
+// entry with no key is judged by its address.
+const rowsOf = (list) => ({
+	VECTORIZE: { query: async () => ({ matches: list.map((metadata) => ({ metadata: metadata })) }) },
+});
+const retrieved = async (list, env = {}) => {
+	const made = await send({ question: 'q', action: 'retrieve' }, { headers: { Origin: null, 'x-skyphusion-worker': SECRET } }, { ...rowsOf(list), ...env });
+	return JSON.parse(made.text).pages.map((page) => page.title);
+};
+const entry = (title, more = {}) => ({ post_id: title, title: title, url: SITE + '/' + title, ...more });
+const KEY = 'shop.example';
+const keyed = { SITE_KEY: KEY };
+
+check('an entry of another site is dropped in retrieve', await retrieved([entry('theirs', { site: 'other.example' }), entry('ours', { site: KEY })], keyed), ['ours']);
+const chatted = await send(ask, {}, { ...rowsOf([entry('theirs', { site: 'other.example' }), entry('ours', { site: KEY })]), ...keyed });
+const prompts = JSON.stringify(chatted.ai.map((call) => call.input.messages || ''));
+check('an entry of another site is not in the chat', [chatted.text.indexOf('theirs'), prompts.indexOf('theirs'), prompts.indexOf('ours') !== -1], [-1, -1, true]);
+check('an entry of another site does not hide the own entry with its id', await retrieved([entry('theirs', { post_id: 7, site: 'other.example' }), entry('ours', { post_id: 7, site: KEY })], keyed), ['ours']);
+const five = (name, site) => [1, 2, 3, 4, 5].map((n) => entry(name + n, { site: site }));
+check('entries of another site take no place in the five', await retrieved([...five('theirs', 'other.example'), ...five('ours', KEY)], keyed), ['ours1', 'ours2', 'ours3', 'ours4', 'ours5']);
+check('the key decides over an address that looks like this site', await retrieved([entry('theirs', { site: 'shop.example/shop' })], keyed), []);
+check('an entry with the own key and no address is kept', await retrieved([{ post_id: 1, title: 'ours', site: KEY }], keyed), ['ours']);
+check('an empty SITE_KEY drops an entry with a key', await retrieved([entry('a', { site: KEY }), entry('b')], { SITE_KEY: '' }), ['b']);
+check('an empty SITE_URL drops an entry with no key', await retrieved([entry('a', { site: KEY }), entry('b')], { SITE_URL: '', SITE_KEY: KEY }), ['a']);
+
+const kept = async (base, url) => (await retrieved([{ post_id: 1, title: 't', url: url }], { SITE_URL: base })).length === 1;
+for (const url of ['https://ex.com/x/', 'http://ex.com/x/', 'https://EX.com/x', 'https://ex.com/?p=4', 'https://ex.com/index.php/x/']) {
+	check('an entry with no key is kept at the root: ' + url, await kept('https://ex.com', url), true);
+}
+for (const url of ['https://ex.com:8443/x', 'https://ex.com.evil.test/x', 'https://u@ex.com/x', 'ftp://ex.com/x', '', 'not a url']) {
+	check('an entry with no key is dropped at the root: ' + url, await kept('https://ex.com', url), false);
+}
+for (const url of ['https://ex.com/a', 'https://ex.com/a/', 'https://ex.com/a/?p=4']) {
+	check('an entry with no key is kept under a path: ' + url, await kept('https://ex.com/a', url), true);
+}
+for (const url of ['https://ex.com/ab', 'https://ex.com/']) {
+	check('an entry with no key is dropped outside the path: ' + url, await kept('https://ex.com/a', url), false);
+}
+check('a host in another form is the same host', await kept('https://b\u00fccher.example', 'https://xn--bcher-kva.example/x'), true);
 
 process.exit(failures > 0 ? 1 : 0);

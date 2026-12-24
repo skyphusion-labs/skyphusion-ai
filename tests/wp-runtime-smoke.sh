@@ -101,6 +101,22 @@ grep -qx 'network=0' <<<"$smoke"
 grep -qx "state=$client" <<<"$smoke"
 test "$(wp core version)" = "$wordpress"
 
+# Image events against a stand-in for Cloudflare. No request leaves the machine.
+mkdir -p "$site/wp-content/mu-plugins"
+cp "$root/tests/runtime-fake-cloudflare.php" "$site/wp-content/mu-plugins/"
+images="$(wp eval-file "$root/tests/runtime-images.php" --user=smoke)" || { printf '%s\n' "$images"; exit 1; }
+printf '%s\n' "$images"
+# The last line shows that no case ended the run early.
+grep -qx 'image cases done' <<<"$images"
+# Only core shows when it passes a Connectors key to the AI Client.
+if [[ "$client" == ready ]]; then
+	wp eval-file "$root/tests/runtime-connectors.php" set
+	noted="$(wp eval-file "$root/tests/runtime-connectors.php" check)" || { printf '%s\n' "$noted"; exit 1; }
+	printf '%s\n' "$noted"
+	grep -qx 'connectors case done' <<<"$noted"
+fi
+rm -- "$site/wp-content/mu-plugins/runtime-fake-cloudflare.php"
+
 fetch_pinned "https://downloads.wordpress.org/plugin/woocommerce.$woocommerce.zip" "$scratch/woocommerce.zip" "woocommerce.$woocommerce.zip"
 unzip -q "$scratch/woocommerce.zip" -d "$site/wp-content/plugins"
 wp plugin activate woocommerce

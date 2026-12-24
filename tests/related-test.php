@@ -45,7 +45,7 @@ $related_got = wp_json_encode(array(
         array(
             'id' => 'p6',
             'values' => array(0.25, 0.5),
-            'metadata' => array('title' => 'This page'),
+            'metadata' => array('title' => 'This page', 'site' => 'shop.example'),
         ),
     ),
 ));
@@ -54,6 +54,7 @@ $related_matches = array(
         'id' => 'p6',
         'metadata' => array(
             'title' => 'This page',
+            'site' => 'shop.example',
             'url' => 'https://example.test/this',
         ),
     ),
@@ -65,6 +66,7 @@ for ($related_i = 7; $related_i <= 12; $related_i++) {
         'score' => 0.64,
         'metadata' => array(
             'post_id' => (string) $related_i,
+            'site' => 'shop.example',
             'title' => 'Other ' . $related_i,
             'url' => 'https://example.test/p' . $related_i,
         ),
@@ -97,7 +99,7 @@ $related_url = isset($GLOBALS['cfais_last_request']['url']) ? (string) $GLOBALS[
 expect('a non numeric vector does not query', strpos($related_url, '/query') === false, true);
 
 related_clear();
-$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{"vectors":[{"id":"p6","values":[0.1,0.2]}]}}');
+$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{"vectors":[{"id":"p6","values":[0.1,0.2],"metadata":{"site":"shop.example"}}]}}');
 expect(
     'vectors are read from the stored list',
     skyphusion_ai_related_vector(6, skyphusion_ai_embed_config(), skyphusion_ai_embed_credentials()),
@@ -157,6 +159,7 @@ $GLOBALS['cfais_bodies'] = array($related_got, wp_json_encode(array(
                 'id' => 'p9',
                 'metadata' => array(
                     'post_id' => '9',
+                    'site' => 'shop.example',
                     'title' => 'Script page',
                     'url' => 'javascript:alert(1)',
                 ),
@@ -175,6 +178,7 @@ $GLOBALS['cfais_bodies'] = array($related_got, wp_json_encode(array(
                 'id' => 'p9',
                 'metadata' => array(
                     'post_id' => '9',
+                    'site' => 'shop.example',
                     'title' => 'Script page',
                     'url' => 'javascript:alert(1)',
                 ),
@@ -355,7 +359,7 @@ $related_term_got = wp_json_encode(array(
     'result' => array(array(
         'id' => 'p6',
         'values' => array(0.25, 0.5),
-        'metadata' => array('title' => 'This page', 'terms' => 'Linen, Cotton'),
+        'metadata' => array('title' => 'This page', 'site' => 'shop.example', 'terms' => 'Linen, Cotton'),
     )),
 ));
 $related_term_query = wp_json_encode(array(
@@ -365,6 +369,7 @@ $related_term_query = wp_json_encode(array(
         'score' => 0.64,
         'metadata' => array(
             'post_id' => '7',
+            'site' => 'shop.example',
             'title' => 'Other 7',
             'url' => 'https://example.test/p7',
             'terms' => 'Cotton, Wool',

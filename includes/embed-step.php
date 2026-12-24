@@ -82,7 +82,7 @@ function skyphusion_ai_embed_cursor() {
 		$stored = array();
 	}
 	$state = 'idle';
-	if ( isset( $stored['state'] ) && in_array( (string) $stored['state'], array( 'idle', 'running', 'done', 'limit', 'blocked' ), true ) ) {
+	if ( isset( $stored['state'] ) && in_array( (string) $stored['state'], array( 'idle', 'running', 'done', 'limit', 'blocked', 'failed' ), true ) ) {
 		$state = (string) $stored['state'];
 	}
 	return array(
@@ -91,7 +91,9 @@ function skyphusion_ai_embed_cursor() {
 		'active'   => empty( $stored['active'] ) ? 0 : 1,
 		'seen'     => isset( $stored['seen'] ) ? max( 0, (int) $stored['seen'] ) : 0,
 		'embedded' => isset( $stored['embedded'] ) ? max( 0, (int) $stored['embedded'] ) : 0,
+		'failed'   => isset( $stored['failed'] ) ? max( 0, (int) $stored['failed'] ) : 0,
 		'state'    => $state,
+		'reason'   => isset( $stored['reason'] ) && 'name_taken' === $stored['reason'] ? 'name_taken' : '',
 	);
 }
 
@@ -119,7 +121,9 @@ function skyphusion_ai_embed_cursor_start( $batch = 0 ) {
 	$cursor['active']   = 1;
 	$cursor['seen']     = 0;
 	$cursor['embedded'] = 0;
+	$cursor['failed']   = 0;
 	$cursor['state']    = 'running';
+	$cursor['reason']   = '';
 	if ( 0 < (int) $batch ) {
 		$cursor['batch'] = skyphusion_ai_embed_batch_size( $batch );
 	}
@@ -421,8 +425,10 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 		'batch'     => $size,
 	);
 
-	$ready = skyphusion_ai_embed_ensure( skyphusion_ai_embed_config() );
-	if ( 'ready' !== $ready['state'] ) {
+	$ready            = skyphusion_ai_embed_ensure( skyphusion_ai_embed_config() );
+	$cursor['reason'] = isset( $ready['reason'] ) ? $ready['reason'] : '';
+	$credentials      = skyphusion_ai_embed_credentials();
+	if ( 'ready' !== $ready['state'] || '' === $credentials['account_id'] || '' === $credentials['token'] ) {
 		$cursor['state'] = 'blocked';
 		skyphusion_ai_embed_cursor_save( $cursor );
 		return $result;
@@ -448,6 +454,8 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 			if ( 'embedded' === $state ) {
 				++$result['embedded'];
 				++$cursor['embedded'];
+			} elseif ( 'blocked' === $state && empty( $done['held'] ) ) {
+				++$cursor['failed'];
 			}
 		}
 		++$result['processed'];
@@ -462,10 +470,13 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 	if ( 0 === $result['remaining'] ) {
 		$cursor['after']  = 0;
 		$cursor['active'] = 0;
-		$cursor['state']  = 'done';
+		// A pass with a post that could not be stored or removed did not do its work.
+		$result['state'] = 0 < $cursor['failed'] ? 'failed' : 'done';
+		$cursor['state'] = $result['state'];
 		skyphusion_ai_embed_cursor_save( $cursor );
-		skyphusion_ai_embed_schema_settle();
-		$result['state'] = 'done';
+		if ( 'done' === $result['state'] ) {
+			skyphusion_ai_embed_schema_settle();
+		}
 		return $result;
 	}
 	$result['state'] = 'step';
@@ -625,10 +636,7 @@ function skyphusion_ai_embed_schedule( $state ) {
  */
 function skyphusion_ai_embed_on_step_event() {
 	skyphusion_ai_embed_retry_removals();
-	// A list that cannot be read may still hold removals.
-	if ( array() !== skyphusion_ai_embed_pending_here() ) {
-		skyphusion_ai_embed_schedule( 'removal' );
-	}
+	skyphusion_ai_embed_removal_ensure();
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( empty( $cursor['active'] ) ) {
 		return;
@@ -649,6 +657,7 @@ function skyphusion_ai_embed_on_step_event() {
  * @return array<string, mixed>
  */
 function skyphusion_ai_embed_step_now( $batch = 0 ) {
+	skyphusion_ai_embed_retry_removals();
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( empty( $cursor['active'] ) ) {
 		skyphusion_ai_embed_cursor_start( $batch );
@@ -738,7 +747,17 @@ function skyphusion_ai_embed_render_progress() {
 		echo '<p>' . esc_html__( 'An embedding step is already running.', 'skyphusion-ai' ) . '</p>';
 	}
 	$cursor = skyphusion_ai_embed_cursor();
+	if ( 'failed' === $cursor['state'] ) {
+		/* translators: %d is a number of posts. */
+		$sentence = __( 'The last run did not finish its work. Posts that failed: %d. Check the Cloudflare account ID, the API token and the index name, then press Run.', 'skyphusion-ai' );
+		echo '<p class="notice notice-warning inline">' . esc_html( sprintf( $sentence, (int) $cursor['failed'] ) ) . '</p>';
+		return;
+	}
 	if ( empty( $cursor['active'] ) ) {
+		return;
+	}
+	if ( 'blocked' === $cursor['state'] && 'name_taken' === $cursor['reason'] ) {
+		echo '<p class="notice notice-warning inline">' . esc_html( skyphusion_ai_embed_name_taken_text() ) . '</p>';
 		return;
 	}
 	if ( 'blocked' === $cursor['state'] ) {

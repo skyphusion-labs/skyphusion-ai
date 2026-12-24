@@ -40,7 +40,7 @@ function vis_match($id)
     return array(
         'id' => 'p' . $id,
         'score' => 0.5,
-        'metadata' => array('title' => 'Title ' . $id, 'post_id' => (string) $id, 'url' => 'https://example.test/p' . $id),
+        'metadata' => array('title' => 'Title ' . $id, 'post_id' => (string) $id, 'url' => 'https://example.test/p' . $id, 'site' => skyphusion_ai_embed_site_key()),
     );
 }
 
@@ -79,7 +79,7 @@ expect('a command line report lists every match', vis_ids(skyphusion_ai_embed_se
 
 // Related pages.
 $GLOBALS['cfais_user_id'] = 0;
-$vis_stored = json_encode(array('success' => true, 'result' => array(array('id' => 'p101', 'values' => array(0.25, 0.5), 'metadata' => array()))));
+$vis_stored = json_encode(array('success' => true, 'result' => array(array('id' => 'p101', 'values' => array(0.25, 0.5), 'metadata' => array('site' => skyphusion_ai_embed_site_key())))));
 $GLOBALS['cfais_bodies'] = array($vis_stored, json_encode(array('success' => true, 'result' => array('matches' => array_map('vis_match', array(102, 103, 104, 105))))));
 expect('related pages leave out a hidden neighbour', vis_ids(skyphusion_ai_related_rows($GLOBALS['cfais_posts_by_id'][101])), array(105));
 
@@ -104,15 +104,20 @@ expect('a stored list is checked again when it is read', array_column(skyphusion
 expect('the stored list was used', $GLOBALS['cfais_calls'], 0);
 
 // A Worker list names pages by address. It is used only when every page passes.
-$GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('url' => 'https://skyphusion-ai.example.workers.dev', 'secret' => 'fixture');
+// A page must be on this site, so the Site Address is that of the pages here.
+$GLOBALS['cfais_options']['home'] = 'https://shop.test';
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('url' => 'https://skyphusion-ai.example.workers.dev', 'secret' => 'fixture', 'revision' => 2, 'site_key' => 'shop.test', 'site_url' => 'https://shop.test');
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_bodies'] = array('{"pages":[{"title":"Open","url":"https://shop.test/product/hoodie/"}]}');
-expect('a Worker list of public pages is shown', array_column(skyphusion_ai_member_results('worker open'), 'title'), array('Open'));
+// The title is that of the post now, not the one the Worker sent.
+expect('a Worker list of public pages is shown', array_column(skyphusion_ai_member_results('worker open'), 'title'), array('Public shop page'));
 foreach (array('https://shop.test/product/cap/', 'https://example.test/unknown') as $vis_address) {
     vis_answers(array(102, 101));
     array_unshift($GLOBALS['cfais_bodies'], '{"pages":[{"title":"Unchecked","url":"' . $vis_address . '"}]}');
     expect('a Worker page that fails the check is replaced by a checked search: ' . $vis_address, array_column(skyphusion_ai_member_results('worker ' . $vis_address), 'title'), array('Public one'));
 }
+
+$GLOBALS['cfais_options']['home'] = 'https://shop.example';
 
 // Private posts stay off while a Worker is saved.
 unset($GLOBALS['cfais_store'][skyphusion_ai_embed_notice_key()]);

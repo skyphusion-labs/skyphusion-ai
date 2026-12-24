@@ -24,6 +24,7 @@ $GLOBALS['options'] = array(
     'skyphusion_ai_worker_deploy.lock' => 1,
     'skyphusion_ai_worker_pending' => 1700000000,
     'skyphusion_ai_embed_removed_at' => 1,
+    'skyphusion_ai_embed_site' => 'shop.example',
     'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
 );
 
@@ -177,6 +178,11 @@ $result = array(
 );
 if (str_starts_with($case, 'nointl')) {
     $result['has_idn'] = function_exists('idn_to_ascii');
+    $result['rows'] = array(
+        'stored_key' => array_key_exists('site', skyphusion_ai_embed_metadata(array('ID' => 5, 'post_title' => 't', 'post_type' => 'post'))),
+        'own_address' => skyphusion_ai_embed_row_is_ours(array('site' => 'xn--bcher-kva.example', 'url' => $own . '/x')),
+        'other_address' => skyphusion_ai_embed_row_is_ours(array('site' => 'xn--bcher-kva.example', 'url' => 'https://other.example/x')),
+    );
     $live = skyphusion_ai_worker_live('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'uninstall-stand-in-token');
     $result['state'] = $live['state'];
     $GLOBALS['calls'] = array();

@@ -2128,8 +2128,8 @@ function skyphusion_ai_assistant_shortcode() {
 	if ( empty( $config['enabled'] ) || ! skyphusion_ai_assistant_allowed( $config ) ) {
 		return '';
 	}
-	if ( function_exists( 'skyphusion_ai_worker_url' ) && function_exists( 'skyphusion_ai_worker_edge_html' ) ) {
-		$worker_url = skyphusion_ai_worker_url();
+	if ( function_exists( 'skyphusion_ai_worker_current_url' ) && function_exists( 'skyphusion_ai_worker_edge_html' ) ) {
+		$worker_url = skyphusion_ai_worker_current_url();
 		if ( '' !== $worker_url ) {
 			$model = function_exists( 'skyphusion_ai_assistant_model' ) ? skyphusion_ai_assistant_model() : '';
 			return skyphusion_ai_worker_edge_html( $worker_url, $model );

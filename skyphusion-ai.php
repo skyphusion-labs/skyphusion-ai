@@ -62,6 +62,9 @@ function skyphusion_ai_activate() {
 		add_option( 'skyphusion_ai_settings', skyphusion_ai_defaults() );
 	}
 
+	// Deactivation cleared the event that tries waiting removals.
+	skyphusion_ai_embed_removal_ensure();
+
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( ! empty( $cursor['active'] ) && skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		if ( 'running' === $cursor['state'] ) {
@@ -79,5 +82,6 @@ register_activation_hook( __FILE__, 'skyphusion_ai_activate' );
 function skyphusion_ai_deactivate() {
 	wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
 	wp_clear_scheduled_hook( skyphusion_ai_embed_step_hook() );
+	wp_clear_scheduled_hook( skyphusion_ai_embed_hidden_hook() );
 }
 register_deactivation_hook( __FILE__, 'skyphusion_ai_deactivate' );

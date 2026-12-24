@@ -413,10 +413,53 @@ function skyphusion_ai_worker_site_url() {
 }
 
 /**
+ * The saved Site Address, scheme included.
+ *
+ * It does not use home_url(), which other plugins change for each request.
+ *
+ * @return string
+ */
+function skyphusion_ai_worker_saved_home() {
+	return function_exists( 'get_option' ) ? rtrim( trim( (string) get_option( 'home', '' ) ), '/' ) : '';
+}
+
+/**
+ * True when the Worker was deployed for the address this site has now, scheme included.
+ *
+ * The site key has no scheme, but the Worker answers only the origin it was given.
+ *
+ * @param array<string, mixed> $saved Deploy record.
+ * @return bool
+ */
+function skyphusion_ai_worker_address_current( $saved ) {
+	return isset( $saved['site_url'] ) && skyphusion_ai_worker_saved_home() === $saved['site_url'];
+}
+
+/**
+ * The Worker address that visitors and member search may use. The deploy
+ * record must be revision 2 or later and name this site. A changed model or
+ * gateway does not stop the use.
+ *
+ * @return string Empty when the site must answer on its own.
+ */
+function skyphusion_ai_worker_current_url() {
+	$saved = skyphusion_ai_worker_saved();
+	$key   = skyphusion_ai_embed_site_key();
+	$named = isset( $saved['site_key'] ) ? (string) $saved['site_key'] : '';
+	if ( ! isset( $saved['revision'] ) || 2 > (int) $saved['revision'] ) {
+		return '';
+	}
+	if ( '' === $key || $key !== $named || ! skyphusion_ai_worker_address_current( $saved ) || '' !== skyphusion_ai_worker_other_account() ) {
+		return '';
+	}
+	return skyphusion_ai_worker_url();
+}
+
+/**
  * True when a live Worker does not match this site.
  *
  * No saved address is not stale. A deploy with no revision, or an older one,
- * is stale. So is a saved model or gateway choice that differs.
+ * is stale. So is a saved site key, model or gateway choice that differs.
  *
  * @return bool
  */
@@ -424,9 +467,18 @@ function skyphusion_ai_worker_stale() {
 	if ( '' === skyphusion_ai_worker_url() ) {
 		return false;
 	}
+	if ( '' !== skyphusion_ai_worker_other_account() ) {
+		return true;
+	}
 	$saved = skyphusion_ai_worker_saved();
 	$now   = skyphusion_ai_worker_gateway_env();
 	if ( ! isset( $saved['revision'] ) || SKYPHUSION_AI_WORKER_REVISION > (int) $saved['revision'] ) {
+		return true;
+	}
+	if ( ! isset( $saved['site_key'] ) || skyphusion_ai_embed_site_key() !== (string) $saved['site_key'] ) {
+		return true;
+	}
+	if ( ! skyphusion_ai_worker_address_current( $saved ) ) {
 		return true;
 	}
 	if ( ! isset( $saved['model'] ) || skyphusion_ai_worker_model() !== (string) $saved['model'] ) {
@@ -452,6 +504,11 @@ function skyphusion_ai_worker_stale() {
 function skyphusion_ai_worker_stale_text() {
 	if ( ! skyphusion_ai_worker_stale() ) {
 		return '';
+	}
+	$other = skyphusion_ai_worker_other_account();
+	if ( '' !== $other ) {
+		/* translators: %s: a Cloudflare account id. */
+		return sprintf( __( 'The saved Worker is on Cloudflare account %s, not the account that is set now. That Worker is still live, and the site does not use it. Set that account and remove the Worker.', 'skyphusion-ai' ), $other );
 	}
 	return __( 'The live Worker is behind this site. Deploy the Worker again.', 'skyphusion-ai' );
 }
@@ -504,6 +561,11 @@ function skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site
 					'type' => 'plain_text',
 					'name' => 'SITE_URL',
 					'text' => $site,
+				),
+				array(
+					'type' => 'plain_text',
+					'name' => 'SITE_KEY',
+					'text' => skyphusion_ai_embed_site_key(),
 				),
 				array(
 					'type' => 'secret_text',
@@ -854,6 +916,8 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 			'account_id'      => $account,
 			'secret'          => $secret,
 			'revision'        => SKYPHUSION_AI_WORKER_REVISION,
+			'site_key'        => skyphusion_ai_embed_site_key(),
+			'site_url'        => skyphusion_ai_worker_saved_home(),
 			'model'           => $model,
 			'gateway_id'      => $gateway['id'],
 			'gateway_route'   => $gateway['route'],
@@ -1074,7 +1138,7 @@ function skyphusion_ai_worker_shown_address( $key ) {
  * @param string $account Account id.
  * @param string $token   API token.
  * @param int    $timeout Seconds to wait for the Cloudflare call.
- * @return array{state: string, address: string}|WP_Error
+ * @return array{state: string, address: string, scheme: string, index: string}|WP_Error
  */
 function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
 	$settings = skyphusion_ai_worker_api( 'GET', skyphusion_ai_worker_script_url( $account ) . '/settings', $token, '', 'application/json', $timeout );
@@ -1084,6 +1148,7 @@ function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
 				'state'   => 'missing',
 				'address' => '',
 				'scheme'  => '',
+				'index'   => '',
 			);
 		}
 		return $settings;
@@ -1107,10 +1172,18 @@ function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
 			$scheme = strtolower( (string) wp_parse_url( $binding['text'], PHP_URL_SCHEME ) );
 		}
 	}
+	// The index of the live script, only when it has exactly one Vectorize binding.
+	$indexes = array();
+	foreach ( is_array( $bindings ) ? $bindings : array() as $binding ) {
+		if ( isset( $binding['type'] ) && 'vectorize' === $binding['type'] ) {
+			$indexes[] = isset( $binding['index_name'] ) && is_string( $binding['index_name'] ) ? $binding['index_name'] : '';
+		}
+	}
 	return array(
 		'state'   => $state,
 		'address' => 'unknown' === $state ? '' : $address,
 		'scheme'  => $scheme,
+		'index'   => 1 === count( $indexes ) ? $indexes[0] : '',
 	);
 }
 
@@ -1241,6 +1314,19 @@ function skyphusion_ai_worker_site_key( $url ) {
 function skyphusion_ai_worker_saved_account() {
 	$saved = skyphusion_ai_worker_saved();
 	return isset( $saved['account_id'] ) ? (string) $saved['account_id'] : '';
+}
+
+/**
+ * The account of the saved Worker when it is known and is not the account set now.
+ *
+ * @return string Empty when they match, or the record names no account.
+ */
+function skyphusion_ai_worker_other_account() {
+	$known = skyphusion_ai_worker_saved_account();
+	if ( '' === $known || 0 === strcasecmp( $known, (string) skyphusion_ai_embed_credentials()['account_id'] ) ) {
+		return '';
+	}
+	return $known;
 }
 
 /**
@@ -1876,7 +1962,7 @@ function skyphusion_ai_worker_render_forget() {
 		return;
 	}
 	echo '<h3>' . esc_html__( 'Forget this Worker', 'skyphusion-ai' ) . '</h3>';
-	echo '<p>' . esc_html__( 'Use this only when you cannot reach the account, or the Worker is already deleted. It clears the saved record on this site. It does not stop a live Worker.', 'skyphusion-ai' ) . '</p>';
+	echo '<p>' . esc_html__( 'Use this only when you cannot reach the account, the Worker is already deleted, or another site replaced it. It clears the saved record on this site. It does not stop a live Worker.', 'skyphusion-ai' ) . '</p>';
 	echo '<p>' . esc_html__( 'Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted.', 'skyphusion-ai' ) . '</p>';
 	echo '<p>' . esc_html( skyphusion_ai_worker_record_text() ) . '</p>';
 	echo '<p>' . esc_html__( 'If that Worker serves this site, delete it in the Cloudflare dashboard, under Workers and Pages.', 'skyphusion-ai' ) . '</p>';
@@ -2048,7 +2134,7 @@ function skyphusion_ai_worker_edge_html( $url, $model ) {
 	if ( 10 < $keep ) {
 		$keep = 10;
 	}
-	$html  = '<form class="skyphusion-ai-assistant-edge" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '">';
+	$html  = '<form class="skyphusion-ai-assistant-edge" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '" data-site="' . esc_attr( skyphusion_ai_embed_site_key() ) . '">';
 	$html .= '<div class="skyphusion-ai-assistant-transcript"></div>';
 	$html .= '<p><label>' . esc_html__( 'Ask this site', 'skyphusion-ai' ) . ' ';
 	$html .= '<input type="text" name="skyphusion_ai_assistant_question" value="" maxlength="500" /></label></p>';

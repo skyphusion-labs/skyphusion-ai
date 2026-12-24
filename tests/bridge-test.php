@@ -351,6 +351,9 @@ if (!function_exists('is_post_publicly_viewable')) {
 }
 require dirname(__DIR__) . '/includes/routes.php';
 require dirname(__DIR__) . '/includes/provider.php';
+// The site key of a stored entry uses the Worker file and the Site Address.
+require_once dirname(__DIR__) . '/includes/worker.php';
+$GLOBALS['bridge_options']['home'] = 'https://shop.example';
 
 function bridge_calls()
 {

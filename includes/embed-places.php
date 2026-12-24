@@ -40,6 +40,7 @@ function skyphusion_ai_embed_protected_meta( $is_protected, $key, $type = '' ) {
 		skyphusion_ai_embed_part_key(),
 		skyphusion_ai_embed_fail_key(),
 		skyphusion_ai_embed_places_key(),
+		'skyphusion_ai_related_list',
 	);
 	return $is_protected || in_array( $key, $keys, true );
 }
@@ -138,22 +139,30 @@ function skyphusion_ai_embed_places( $post_id ) {
 }
 
 /**
- * Save the places of one post.
+ * Save the places of one post. False means the record is not saved.
  *
  * @param int                              $post_id Post id.
  * @param array<int, array<string, mixed>> $places  Places.
- * @return void
+ * @return bool
  */
 function skyphusion_ai_embed_places_save( $post_id, $places ) {
 	if ( array() === $places ) {
 		if ( function_exists( 'delete_post_meta' ) ) {
 			delete_post_meta( (int) $post_id, skyphusion_ai_embed_places_key() );
 		}
-		return;
+		return true;
 	}
-	if ( function_exists( 'update_post_meta' ) ) {
-		update_post_meta( (int) $post_id, skyphusion_ai_embed_places_key(), array_values( $places ) );
+	if ( ! function_exists( 'update_post_meta' ) ) {
+		return false;
 	}
+	if ( update_post_meta( (int) $post_id, skyphusion_ai_embed_places_key(), array_values( $places ) ) ) {
+		return true;
+	}
+	// WordPress also returns false for a value that is already saved.
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( (int) $post_id, 'post_meta' );
+	}
+	return get_post_meta( (int) $post_id, skyphusion_ai_embed_places_key(), true ) === array_values( $places );
 }
 
 /**
@@ -189,21 +198,21 @@ function skyphusion_ai_embed_unknown_at( $places ) {
 }
 
 /**
- * Record a place after Cloudflare accepted a write there. Nothing else writes
- * a known place, except a read that found the entry.
+ * Record a place and what it holds. A store records it before the request as
+ * one that may hold the entry, and again after Cloudflare accepts the write.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id of the request URL.
  * @param string $index   Index name of the request URL.
  * @param int    $count   Passage count now held there.
  * @param string $hash    Hash of the text stored there.
- * @return void
+ * @return bool False when the record is not saved.
  */
 function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash ) {
 	$account = skyphusion_ai_provider_account_id( $account );
 	$index   = skyphusion_ai_embed_index_name( $index );
 	if ( '' === $account || '' === $index ) {
-		return;
+		return false;
 	}
 	$places = skyphusion_ai_embed_places( $post_id );
 	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
@@ -219,7 +228,236 @@ function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count,
 	} else {
 		$places[ $at ] = $place;
 	}
-	skyphusion_ai_embed_places_save( $post_id, $places );
+	return skyphusion_ai_embed_places_save( $post_id, $places );
+}
+
+/**
+ * Record that a place may hold this many passages, before a write to it.
+ *
+ * The hash is empty, so the next save stores the text again. The count never
+ * goes down here.
+ *
+ * @param int    $post_id Post id.
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @param int    $count   Passage count of the write.
+ * @return bool False when the record is not saved.
+ */
+function skyphusion_ai_embed_place_may_hold( $post_id, $account, $index, $count ) {
+	$count = max( (int) $count, skyphusion_ai_embed_place_count( $post_id, $account, $index ) );
+	return skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, '' );
+}
+
+/**
+ * True when an index may hold an entry of the post. A failed store with no
+ * place counts, because a reply can be lost after Cloudflare applied it.
+ *
+ * @param int $post_id Post id.
+ * @return bool
+ */
+function skyphusion_ai_embed_may_be_held( $post_id ) {
+	return array() !== skyphusion_ai_embed_places( $post_id ) || skyphusion_ai_embed_failed( $post_id );
+}
+
+/**
+ * Whether the text of a post that is not public may be stored now.
+ *
+ * The answer is allow, live (an assistant Worker can read this index) or
+ * cannot (the plugin cannot check). One answer is kept for 30 seconds at most.
+ *
+ * @param string $index The index that the text goes to. Empty means this site's index.
+ * @return string
+ */
+function skyphusion_ai_embed_private_rule( $index = '' ) {
+	if ( skyphusion_ai_embed_worker_in_use() ) {
+		return 'live';
+	}
+	$credentials = skyphusion_ai_embed_credentials();
+	$account     = skyphusion_ai_embed_account();
+	$token       = $credentials['token'];
+	if ( '' === $account || '' === $token || skyphusion_ai_bridge_token_is( $token ) || ! function_exists( 'skyphusion_ai_worker_live' ) ) {
+		return 'cannot';
+	}
+	$index = '' !== $index ? $index : (string) skyphusion_ai_embed_config()['index'];
+	$key   = md5( $account . '|' . $token . '|' . $index );
+	$kept  = isset( $GLOBALS['skyphusion_ai_embed_private_rule'] ) ? $GLOBALS['skyphusion_ai_embed_private_rule'] : null;
+	if ( is_array( $kept ) && $kept['key'] === $key && 30 > time() - $kept['at'] ) {
+		return $kept['answer'];
+	}
+	$live   = skyphusion_ai_worker_live( $account, $token, 5 );
+	$answer = 'live';
+	if ( is_wp_error( $live ) ) {
+		$answer = 'cannot';
+	} elseif ( 'missing' === $live['state'] || ( 'other' === $live['state'] && '' !== $live['index'] && $live['index'] !== $index ) ) {
+		// No script, or the script of another site that reads another index.
+		$answer = 'allow';
+	}
+	$GLOBALS['skyphusion_ai_embed_private_rule'] = array(
+		'key'    => $key,
+		'at'     => time(),
+		'answer' => $answer,
+	);
+	return $answer;
+}
+
+/**
+ * The name of the daily check for stored posts that are not public.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_hidden_hook() {
+	return 'skyphusion_ai_embed_hidden_event';
+}
+
+/**
+ * Schedule the daily check once there is an index.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_hidden_ensure() {
+	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_event' ) || empty( skyphusion_ai_embed_config()['created'] ) ) {
+		return;
+	}
+	if ( ! wp_next_scheduled( skyphusion_ai_embed_hidden_hook() ) ) {
+		wp_schedule_event( time() + 3600, 'daily', skyphusion_ai_embed_hidden_hook() );
+	}
+}
+
+/**
+ * The daily check. It removes stored posts that are not public when an assistant
+ * Worker can read them. It removes nothing when it cannot check.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_hidden_event() {
+	// A waiting removal has no place to find it by, so the private rule does not gate it.
+	skyphusion_ai_embed_retry_removals();
+	skyphusion_ai_embed_removal_ensure();
+	$config = skyphusion_ai_embed_config();
+	if ( empty( $config['created'] ) ) {
+		return;
+	}
+	$hidden = skyphusion_ai_embed_hidden_ids();
+	// With nothing to protect, no request is made.
+	if ( empty( $hidden ) || 'live' !== skyphusion_ai_embed_private_rule() ) {
+		return;
+	}
+	skyphusion_ai_embed_remove_hidden( $config );
+}
+
+/**
+ * Why private posts are not stored, when the owner asked for them.
+ *
+ * @return array{rule: string, held: int|null}|null Null when there is nothing to say.
+ */
+function skyphusion_ai_embed_private_blocked() {
+	$config = skyphusion_ai_embed_config();
+	if ( empty( $config['created'] ) || ! in_array( 'private', (array) $config['statuses'], true ) ) {
+		return null;
+	}
+	$rule = skyphusion_ai_embed_private_rule();
+	if ( 'allow' === $rule ) {
+		return null;
+	}
+	$hidden = skyphusion_ai_embed_hidden_ids();
+	$held   = null === $hidden ? null : count( $hidden );
+	return array(
+		'rule' => $rule,
+		'held' => $held,
+	);
+}
+
+/**
+ * Say on the settings screen why private posts are not stored.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_render_private() {
+	$blocked = skyphusion_ai_embed_private_blocked();
+	if ( null === $blocked || ! function_exists( 'esc_html' ) ) {
+		return;
+	}
+	$lines = array();
+	if ( 'live' === $blocked['rule'] ) {
+		$lines[] = __( 'Private posts are not stored, because an assistant Worker is live on this account.', 'skyphusion-ai' );
+	} else {
+		$lines[] = __( 'Private posts are not stored, because the plugin cannot check for a live assistant Worker. The API token needs the Workers Scripts, Read permission.', 'skyphusion-ai' );
+	}
+	if ( null !== $blocked['held'] && 0 < $blocked['held'] ) {
+		/* translators: %d is a number of posts. */
+		$lines[] = sprintf( __( 'Posts that are not public and are still in the index: %d.', 'skyphusion-ai' ), $blocked['held'] );
+	}
+	foreach ( $lines as $line ) {
+		echo '<p class="notice notice-warning inline skyphusion-ai-embed-private">' . esc_html( $line ) . '</p>';
+	}
+}
+
+/**
+ * Read a post and the settings again, without the object cache, and say whether
+ * the post may still be stored. Another request can change them during a store.
+ *
+ * @param int    $post_id   Post id.
+ * @param int    $parent_id Parent id at the start of the store, or zero.
+ * @param string $index     The index that the text went to. Empty means this site's index.
+ * @return bool
+ */
+function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = '' ) {
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		foreach ( array_filter( array( (int) $post_id, (int) $parent_id ) ) as $id ) {
+			wp_cache_delete( $id, 'posts' );
+			wp_cache_delete( $id, 'post_meta' );
+		}
+		foreach ( array( skyphusion_ai_embed_option_name(), 'skyphusion_ai_worker', 'alloptions', 'notoptions' ) as $name ) {
+			wp_cache_delete( $name, 'options' );
+		}
+	}
+	$post = skyphusion_ai_embed_load( $post_id );
+	if ( null === $post ) {
+		return false;
+	}
+	$config = skyphusion_ai_embed_config();
+	$fields = isset( $config['fields'] ) && is_array( $config['fields'] ) ? $config['fields'] : array();
+	if ( ! skyphusion_ai_embed_included( $post, $config ) || '' === skyphusion_ai_embed_text( $post, $fields ) ) {
+		return false;
+	}
+	return skyphusion_ai_embed_is_public( $post_id ) || 'allow' === skyphusion_ai_embed_private_rule( $index );
+}
+
+/**
+ * Remove a post that may no longer be stored, after the reply to its store.
+ *
+ * @param int                  $post_id     Post id.
+ * @param array<string, mixed> $credentials Account id and token.
+ * @param string               $account     Account of the store.
+ * @param string               $index       Index of the store.
+ * @param int                  $count       Highest passage count the index may hold.
+ * @param bool                 $unreached   True when the store had no reply.
+ * @return array<string, mixed>
+ */
+function skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $index, $count, $unreached ) {
+	skyphusion_ai_embed_place_may_hold( $post_id, $account, $index, $count );
+	$removed = skyphusion_ai_embed_remove( $post_id, skyphusion_ai_embed_config(), $credentials );
+	// A store with no reply can still arrive after this delete, so one more removal waits.
+	if ( $unreached ) {
+		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count );
+	}
+	return $removed;
+}
+
+/**
+ * Passages that the text of a post makes now, or zero.
+ *
+ * @param int $post_id Post id.
+ * @return int
+ */
+function skyphusion_ai_embed_current_passages( $post_id ) {
+	$post = skyphusion_ai_embed_load( $post_id );
+	if ( null === $post ) {
+		return 0;
+	}
+	$config = skyphusion_ai_embed_config();
+	$fields = isset( $config['fields'] ) && is_array( $config['fields'] ) ? $config['fields'] : array();
+	return count( skyphusion_ai_embed_passages( skyphusion_ai_embed_text( $post, $fields ) ) );
 }
 
 /**
@@ -388,7 +626,7 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 	$account = skyphusion_ai_embed_account();
 	$index   = (string) $config['index'];
 	$token   = (string) skyphusion_ai_embed_credentials()['token'];
-	if ( empty( $config['created'] ) || '' === $account || '' === $token ) {
+	if ( ! skyphusion_ai_embed_index_ours( $config ) || '' === $account || '' === $token ) {
 		return true;
 	}
 	$key    = skyphusion_ai_embed_place_key( $account, $index );
@@ -506,4 +744,8 @@ function skyphusion_ai_embed_render_unfinished() {
 
 if ( function_exists( 'add_filter' ) ) {
 	add_filter( 'is_protected_meta', 'skyphusion_ai_embed_protected_meta', 10, 3 );
+}
+if ( function_exists( 'add_action' ) ) {
+	add_action( 'admin_init', 'skyphusion_ai_embed_hidden_ensure' );
+	add_action( skyphusion_ai_embed_hidden_hook(), 'skyphusion_ai_embed_hidden_event' );
 }

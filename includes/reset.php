@@ -33,7 +33,9 @@ function skyphusion_ai_reset_option_names() {
 		'skyphusion_ai_search_outcomes',
 		'skyphusion_ai_neurons',
 		'skyphusion_ai_vectorize',
+		'skyphusion_ai_embed_note_due',
 		'skyphusion_ai_embed_count',
+		'skyphusion_ai_embed_cursor',
 		'skyphusion_ai_insights',
 		'skyphusion_ai_assistant',
 		'skyphusion_ai_assistant_chats',
@@ -273,6 +275,7 @@ function skyphusion_ai_reset_clear() {
 	$transients = skyphusion_ai_reset_sweep_transients();
 	if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
 		wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
+		wp_clear_scheduled_hook( 'skyphusion_ai_embed_hidden_event' );
 	}
 	skyphusion_ai_reset_approval();
 	return array(
