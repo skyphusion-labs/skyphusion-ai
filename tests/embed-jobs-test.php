@@ -216,6 +216,7 @@ $GLOBALS['cfais_body'] = json_encode(array('success' => true, 'result' => array(
 $GLOBALS['cfais_request_urls'] = array();
 $GLOBALS['cfais_last_post'] = array('marker' => 1);
 $GLOBALS['cfais_cli_log'] = array();
+embed_proven('shop-copy');
 skyphusion_ai_embed_cli(array('move'), array('index' => 'shop-copy'));
 $jobs_create = 0;
 $jobs_read = 0;

@@ -189,6 +189,12 @@ hooks_expect(
 );
 
 hooks_expect(
+    'hooks: the images of a post are checked after its delete',
+    array($hooks_registered['before_delete_post'] ?? array(), $hooks_registered['after_delete_post'] ?? array()),
+    array(array('skyphusion_ai_embed_on_delete'), array('skyphusion_ai_embed_after_delete'))
+);
+
+hooks_expect(
     'hooks: the protected meta filter is attached with three arguments',
     $GLOBALS['hooks_filters']['is_protected_meta'] ?? array(),
     array(array('skyphusion_ai_embed_protected_meta', 3))

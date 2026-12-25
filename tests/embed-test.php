@@ -67,6 +67,22 @@ if (!function_exists('delete_option')) {
         return true;
     }
 }
+// NOT atomic, like core: it reads the row, then writes. The race hook fires in the gap.
+if (!function_exists('add_option')) {
+    function add_option($name, $value = '', $deprecated = '', $autoload = 'yes')
+    {
+        $exists = array_key_exists($name, $GLOBALS['cfais_options']);
+        // embed-step-test.php, which loads later, sets the race.
+        if (function_exists('step_race_fire')) {
+            step_race_fire('insert');
+        }
+        if ($exists) {
+            return false;
+        }
+        $GLOBALS['cfais_options'][$name] = $value;
+        return true;
+    }
+}
 if (!function_exists('get_post_meta')) {
     function get_post_meta($post_id, $key, $single = false)
     {
@@ -105,6 +121,7 @@ if (!function_exists('get_post')) {
     {
         $GLOBALS['cfais_embed_loads'] = (int) ($GLOBALS['cfais_embed_loads'] ?? 0) + 1;
         $post_id = (int) $post_id;
+        $GLOBALS['cfais_embed_loaded'][$post_id] = true;
         if (isset($GLOBALS['cfais_posts_by_id']) && is_array($GLOBALS['cfais_posts_by_id'])) {
             if (array_key_exists($post_id, $GLOBALS['cfais_posts_by_id'])) {
                 return $GLOBALS['cfais_posts_by_id'][$post_id];
@@ -130,6 +147,11 @@ if (!function_exists('is_post_publicly_viewable')) {
     {
         $post = get_post($post_id);
         $post = is_object($post) ? get_object_vars($post) : $post;
+        // As in core: an image has the status of its parent, or publish when no parent is there.
+        if (is_array($post) && 'inherit' === ($post['post_status'] ?? '') && isset($post['post_parent'])) {
+            $parent = 0 < $post['post_parent'] ? get_post($post['post_parent']) : null;
+            $post = null === $parent ? array('post_status' => 'publish') : (array) $parent;
+        }
         return is_array($post) && 'publish' === ($post['post_status'] ?? '');
     }
 }
@@ -206,6 +228,26 @@ class Cfais_Meta_Db
     }
 }
 
+// A kept proof that the index in use is ours. These fixtures give one fixed
+// body to every request, so they cannot answer the proof itself. That is
+// tested in embed-places-test.php.
+function embed_proven($index = '')
+{
+    $place = '0|' . skyphusion_ai_embed_account() . '|' . ('' === $index ? skyphusion_ai_embed_config()['index'] : $index);
+    $GLOBALS['skyphusion_ai_embed_proof'] = array(md5($place . '|' . skyphusion_ai_embed_credentials()['token']) => time() + 3600);
+}
+
+// The reply of Cloudflare for an index that this site made.
+function embed_index_reply()
+{
+    return (string) json_encode(array('success' => true, 'result' => array(
+        'name' => 'skyphusion-ai',
+        'description' => skyphusion_ai_embed_mark(),
+        'created_on' => '2026-12-01T00:00:00.000000Z',
+        'config' => array('dimensions' => 1024, 'metric' => 'cosine'),
+    )));
+}
+
 function embed_ready()
 {
     update_option('skyphusion_ai_vectorize', array(
@@ -216,6 +258,7 @@ function embed_ready()
         'created' => 1,
         'account' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     ), false);
+    embed_proven();
 }
 
 // The saved Site Address. It gives each stored entry its site key.
@@ -368,6 +411,7 @@ skyphusion_ai_embed_rebuild_start(25);
 expect('a rebuild forgets the stored hash', isset($GLOBALS['cfais_embed_meta'][97]['skyphusion_ai_embed_hash']), false);
 expect('a rebuild alone does not mark the index current', skyphusion_ai_embed_schema_behind(), true);
 $GLOBALS['cfais_bodies'] = array(
+    embed_index_reply(),
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"success":true,"result":{"mutationId":"schema1"}}',
@@ -396,7 +440,8 @@ update_option('skyphusion_ai_vectorize', array(
     'created' => 0,
 ), false);
 unset($GLOBALS['cfais_options']['skyphusion_ai_embed_schema']);
-$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{"name":"skyphusion-ai"}}');
+$GLOBALS['cfais_statuses'] = array(404);
+$GLOBALS['cfais_bodies'] = array('{"success":false,"errors":[{"code":3000}]}', '{"success":true,"result":{"name":"skyphusion-ai"}}');
 skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
 expect('a new index records the current metadata version', (int) get_option('skyphusion_ai_embed_schema', 0), skyphusion_ai_embed_schema_now());
 expect('and is not behind', skyphusion_ai_embed_schema_behind(), false);
@@ -452,8 +497,11 @@ update_option('skyphusion_ai_vectorize', array(
     'created' => 0,
 ), false);
 $GLOBALS['cfais_calls'] = 0;
+$GLOBALS['cfais_statuses'] = array(404);
 $GLOBALS['cfais_bodies'] = array(
+    '{"success":false,"errors":[{"code":3000}]}',
     '{"success":true,"result":{"name":"skyphusion-ai"}}',
+    embed_index_reply(),
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"success":true,"result":{"mutationId":"m2"}}',
@@ -463,7 +511,7 @@ skyphusion_ai_embed_cursor_start(25);
 $embed_ran = skyphusion_ai_embed_step();
 expect('a step stores the post', $embed_ran['embedded'], 1);
 expect('the step finishes the pass', $embed_ran['state'], 'done');
-expect('a step creates the index and stores the post', $GLOBALS['cfais_calls'], 3);
+expect('a step looks for the index, creates it, checks it and stores the post', $GLOBALS['cfais_calls'], 5);
 expect('the index is marked created', skyphusion_ai_embed_config()['created'], 1);
 expect('the index records the model', skyphusion_ai_embed_config()['model'], '@cf/baai/bge-large-en-v1.5');
 
@@ -472,7 +520,7 @@ unset($GLOBALS['cfais_bodies']);
 skyphusion_ai_embed_cursor_start(25);
 $embed_again = skyphusion_ai_embed_step();
 expect('a second pass skips unchanged posts', $embed_again['embedded'], 0);
-expect('a second pass makes no request', $GLOBALS['cfais_calls'], 0);
+expect('a second pass makes one request, which checks the index', $GLOBALS['cfais_calls'], 1);
 update_option('skyphusion_ai_embed_cursor', array(), false);
 if (null === $embed_run_prev_posts) {
     unset($GLOBALS['skyphusion_ai_embed_posts']);
@@ -485,7 +533,7 @@ $embed_keep_index = skyphusion_ai_embed_delete_index(false);
 expect('delete waits for the admin', $embed_keep_index['state'], 'blocked');
 expect('delete makes no request yet', $GLOBALS['cfais_calls'], 0);
 expect('the index is still marked created', skyphusion_ai_embed_config()['created'], 1);
-$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}');
+$GLOBALS['cfais_bodies'] = array(embed_index_reply(), '{"success":true,"result":{}}');
 $embed_deleted = skyphusion_ai_embed_delete_index(true);
 expect('the admin can delete the index', $embed_deleted['state'], 'deleted');
 expect('the saved choice forgets the index', skyphusion_ai_embed_config()['created'], 0);
@@ -1035,6 +1083,7 @@ $GLOBALS['cfais_embed_meta'][95]['skyphusion_ai_embed_hash'] = 'stale';
 $GLOBALS['skyphusion_ai_embed_posts'] = array(embed_post(95, 'Rebuild', 'Fresh text'));
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_bodies'] = array(
+    embed_index_reply(),
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"result":{"data":[[0.25,0.5]]}}',
     '{"success":true,"result":{"mutationId":"rebuild1"}}',
@@ -1045,7 +1094,7 @@ expect('rebuild stores the post again', strpos(embed_cli_lines(), 'embed_state=r
 expect('rebuild called the model', $GLOBALS['cfais_calls'] >= 2, true);
 
 $GLOBALS['cfais_calls'] = 0;
-$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}');
+$GLOBALS['cfais_bodies'] = array(embed_index_reply(), '{"success":true,"result":{}}');
 $GLOBALS['cfais_cli_log'] = array();
 skyphusion_ai_embed_cli(array('purge'), array());
 expect('purge deletes the index', strpos(embed_cli_lines(), 'embed_delete=deleted') !== false, true);
