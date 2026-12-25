@@ -36,6 +36,16 @@ add_filter(
 				unset( $vectors[ $id ] );
 			}
 			update_option( 'smoke_vectors', $vectors );
+		} elseif ( 1 === preg_match( '#/vectorize/v2/indexes/[^/?]+/?$#', $url ) ) {
+			// The index that this site made. Without this reply the plugin stores nothing.
+			$result = array(
+				'config'      => array(
+					'dimensions' => 1024,
+					'metric'     => 'cosine',
+				),
+				'description' => skyphusion_ai_embed_mark(),
+				'created_on'  => '2026-01-01T00:00:00.000000Z',
+			);
 		}
 		return array(
 			'response' => array( 'code' => 200 ),
