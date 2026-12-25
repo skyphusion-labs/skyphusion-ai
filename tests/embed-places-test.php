@@ -40,15 +40,25 @@ $GLOBALS['pl_answer'] = static function () {
     preg_match('#accounts/([0-9a-f]+)/vectorize/v2/indexes(?:/([^/]+))?(?:/([^/]+))?$#', $url, $at);
     $place = substr($at[1], 0, 1) . ':' . ($at[2] ?? '');
     $suffix = $at[3] ?? '';
-    $GLOBALS['pl_log'][] = trim($method . ' ' . $place . ' ' . $suffix);
-    $fail = $GLOBALS['pl_fail'][$suffix] ?? '';
-    if ('' === $suffix && 'POST' === $method && isset($GLOBALS['pl_taken'])) {
-        return '{"success":false,"errors":[{"code":3002}]}';
+    $suffix = 'list?count=20' === $suffix ? 'list' : $suffix;
+    $line = trim($method . ' ' . $place . ' ' . $suffix);
+    // The reads of the proof have their own list, because each store may ask for one.
+    if ('GET' === $method && ('' === $suffix || 'list' === $suffix)) {
+        $GLOBALS['pl_reads'][] = $line;
+    } else {
+        $GLOBALS['pl_log'][] = $line;
     }
+    $fail = $GLOBALS['pl_fail']['GET' === $method && '' === $suffix ? 'index' : $suffix] ?? '';
     if ('' === $suffix && 'POST' === $method) {
-        unset($GLOBALS['pl_missing'][substr($at[1], 0, 1) . ':' . json_decode($sent, true)['name']]);
+        $body = json_decode($sent, true);
+        $place = substr($at[1], 0, 1) . ':' . $body['name'];
+        if (!isset($GLOBALS['pl_missing'][$place])) {
+            return '{"success":false,"errors":[{"code":3002}]}';
+        }
+        unset($GLOBALS['pl_missing'][$place]);
+        pl_made($place, $body['description'] ?? '');
     } elseif (isset($GLOBALS['pl_missing'][$place])) {
-        return '{"success":false,"errors":[{"code":3000}]}';
+        return '{"success":false,"errors":[{"code":' . (410 === $GLOBALS['pl_missing'][$place] ? 3005 : 3000) . '}]}';
     }
     foreach ((array) ($GLOBALS['pl_refused_ids'] ?? array()) as $pl_refused) {
         if ('delete_by_ids' === $suffix && false !== strpos($sent, '"' . $pl_refused . '"')) {
@@ -84,10 +94,21 @@ $GLOBALS['pl_answer'] = static function () {
             unset($GLOBALS['pl_index'][$place][$id]);
         }
     }
+    // For about a minute after a first write, no read shows the entry.
+    $late = !empty($GLOBALS['pl_late'][$place]);
+    if ('list' === $suffix) {
+        $ids = $late ? array() : array_slice(array_keys($GLOBALS['pl_index'][$place] ?? array()), 0, 20);
+        return json_encode(array('success' => true, 'result' => array('vectors' => array_map(static function ($id) {
+            return array('id' => (string) $id);
+        }, $ids))));
+    }
     if ('get_by_ids' === $suffix) {
+        if (20 < count($input['ids'])) {
+            return '{"success":false,"errors":[{"code":40007,"message":"max id count is 20"}]}';
+        }
         $found = array();
         foreach ($input['ids'] as $id) {
-            if (isset($GLOBALS['pl_index'][$place][$id])) {
+            if (!$late && isset($GLOBALS['pl_index'][$place][$id])) {
                 $found[] = $GLOBALS['pl_index'][$place][$id];
             }
         }
@@ -95,11 +116,12 @@ $GLOBALS['pl_answer'] = static function () {
     }
     if ('DELETE' === $method) {
         unset($GLOBALS['pl_index'][$place]);
+        $GLOBALS['pl_missing'][$place] = 410;
     }
-    // The shape and size of an index that is there.
-    if (isset($GLOBALS['pl_shape']) && 'GET' === $method && '' !== ($at[2] ?? '')) {
-        $result = '' === $suffix ? array('config' => array('dimensions' => $GLOBALS['pl_shape'][0], 'metric' => 'cosine')) : array('vectorCount' => $GLOBALS['pl_shape'][1]);
-        return json_encode(array('success' => true, 'result' => $result));
+    // An index that no test made is one that this site made.
+    if ('GET' === $method && '' === $suffix) {
+        $made = $GLOBALS['pl_made'][$place] ?? array('description' => skyphusion_ai_embed_mark(), 'created_on' => '2026-12-01T00:00:00.000000Z');
+        return json_encode(array('success' => true, 'result' => $made + array('name' => $at[2], 'config' => array('dimensions' => $GLOBALS['pl_size'] ?? 1024, 'metric' => 'cosine'))));
     }
     // Applied, then a reply that cannot be read.
     if ('lost' === $fail) {
@@ -107,6 +129,16 @@ $GLOBALS['pl_answer'] = static function () {
     }
     return '{"success":true,"result":{}}';
 };
+
+/** An index with this description. Each one is made at another time. */
+function pl_made($place, $description = '')
+{
+    $GLOBALS['pl_clock'] = ($GLOBALS['pl_clock'] ?? 0) + 1;
+    $GLOBALS['pl_made'][$place] = array(
+        'description' => $description,
+        'created_on' => gmdate('Y-m-d\\TH:i:s', 1796000000 + $GLOBALS['pl_clock']) . '.123456Z',
+    );
+}
 
 /** A Worker settings reply for a script of this address with these Vectorize bindings. */
 function pl_worker_reply($site, $indexes)
@@ -140,8 +172,9 @@ if (!function_exists('wp_cache_delete')) {
     {
         $GLOBALS['pl_cleared'][] = $group . ':' . $key;
         if (isset($GLOBALS['pl_stale'][$group . ':' . $key])) {
-            $GLOBALS['pl_stale'][$group . ':' . $key]();
+            $other = $GLOBALS['pl_stale'][$group . ':' . $key];
             unset($GLOBALS['pl_stale'][$group . ':' . $key]);
+            $other();
         }
         return true;
     }
@@ -155,11 +188,23 @@ $GLOBALS['cfais_after_request'] = static function ($url, $args) {
         unset($GLOBALS['pl_during']);
     }
     // The status is read before the body, so it is set while the request is made.
-    if (isset($GLOBALS['pl_taken']) && '/indexes' === substr($url, -8)) {
-        $GLOBALS['cfais_statuses'] = array(409);
-    } elseif (isset($GLOBALS['pl_missing']) && preg_match('#accounts/([0-9a-f]+)/vectorize/v2/indexes/([^/]+)#', $url, $at)
-        && isset($GLOBALS['pl_missing'][substr($at[1], 0, 1) . ':' . $at[2]])) {
-        $GLOBALS['cfais_statuses'] = array(404);
+    if (preg_match('#accounts/([0-9a-f]+)/vectorize/v2/indexes(?:/([^/]+))?#', $url, $at)) {
+        $body = (array) json_decode((string) ($args['body'] ?? ''), true);
+        // What another request does just before this one arrives, such as 'GET a:skyphusion-ai'.
+        $line = $args['method'] . ' ' . substr($at[1], 0, 1) . ':' . ($at[2] ?? '');
+        if (isset($GLOBALS['pl_on'][$line]) && substr($url, -strlen($at[0])) === $at[0]) {
+            $other = $GLOBALS['pl_on'][$line];
+            unset($GLOBALS['pl_on'][$line]);
+            $other();
+        }
+        $missing = $GLOBALS['pl_missing'][substr($at[1], 0, 1) . ':' . ($at[2] ?? $body['name'] ?? '')] ?? null;
+        if (!isset($at[2])) {
+            $GLOBALS['cfais_statuses'] = null === $missing ? array(409) : array();
+        } elseif (null !== $missing) {
+            $GLOBALS['cfais_statuses'] = array(410 === $missing ? 410 : 404);
+        } elseif ('/get_by_ids' === substr($url, -11) && 20 < count($body['ids'] ?? array())) {
+            $GLOBALS['cfais_statuses'] = array(400);
+        }
     }
     if ('lost-unreached' !== ($GLOBALS['pl_fail']['upsert'] ?? '') || !preg_match('#accounts/([0-9a-f]+)/vectorize/v2/indexes/([^/]+)/upsert$#', $url, $at)) {
         return null;
@@ -212,13 +257,17 @@ function pl_fresh()
     $GLOBALS['pl_index'] = array();
     $GLOBALS['pl_fail'] = array();
     $GLOBALS['pl_log'] = array();
+    $GLOBALS['pl_reads'] = array();
+    $GLOBALS['pl_made'] = array();
+    $GLOBALS['pl_late'] = array();
+    $GLOBALS['skyphusion_ai_embed_proof'] = array();
     $GLOBALS['pl_cleared'] = array();
     // Another site with its own index: private posts may be stored.
     $GLOBALS['pl_worker'] = pl_worker_reply('https://other.example', array('their-index'));
     $GLOBALS['pl_worker_status'] = 200;
     unset($GLOBALS['skyphusion_ai_embed_private_rule']);
     unset($GLOBALS['pl_during'], $GLOBALS['pl_stale'], $GLOBALS['pl_on_delete']);
-    unset($GLOBALS['pl_missing'], $GLOBALS['pl_taken'], $GLOBALS['pl_shape'], $GLOBALS['pl_refused_ids'], $GLOBALS['skyphusion_ai_embed_posts']);
+    unset($GLOBALS['pl_on'], $GLOBALS['pl_missing'], $GLOBALS['pl_size'], $GLOBALS['pl_refused_ids'], $GLOBALS['skyphusion_ai_embed_posts']);
     $GLOBALS['step_cron'] = array();
     $GLOBALS['wpdb'] = new Cfais_Meta_Db();
 }
@@ -409,7 +458,7 @@ $GLOBALS['pl_log'] = array();
 skyphusion_ai_embed_retry_removals();
 expect('N28 one delete when that account is saved again', $GLOBALS['pl_log'], array('POST a:skyphusion-ai delete_by_ids'));
 pl_fresh();
-skyphusion_ai_embed_places_save(10, array(array('account' => $pl_a, 'index' => 'Bad Name', 'count' => 1, 'hash' => 'h')));
+skyphusion_ai_embed_places_save(10, array(array('account' => $pl_a, 'index' => 'Bad Name', 'count' => 1, 'hash' => 'h', 'absent' => array())), array());
 skyphusion_ai_embed_hash_set(10, 'h');
 pl_write(10, 1);
 pl_hide(10);
@@ -443,6 +492,7 @@ expect('a bad account id is printed as a fixed word', array(in_array('embed_unre
 class Pl_Selecting_Db extends Cfais_Meta_Db
 {
     private $keys = array();
+    public $fails = false;
     public function prepare($query, ...$args)
     {
         $this->keys = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
@@ -454,10 +504,24 @@ class Pl_Selecting_Db extends Cfais_Meta_Db
             return parent::get_col($query);
         }
         $found = array();
+        if (preg_match("/ REGEXP '(.+)' ORDER BY post_id ASC LIMIT (\\d+)$/", $query, $page)) {
+            $this->last_error = $this->fails ? 'the query failed' : '';
+            foreach ($this->fails ? array() : $GLOBALS['cfais_embed_meta'] as $id => $meta) {
+                if ($id > $this->keys[1] && isset($meta[$this->keys[0]]) && preg_match('/' . $page[1] . '/', serialize($meta[$this->keys[0]]))) {
+                    $found[] = (string) $id;
+                }
+            }
+            sort($found, SORT_NUMERIC);
+            return array_slice($found, 0, (int) $page[2]);
+        }
         foreach ($GLOBALS['cfais_embed_meta'] as $id => $meta) {
             if (array_intersect(array_keys($meta), $this->keys)) {
                 $found[] = (string) $id;
             }
+        }
+        if (preg_match('/ORDER BY post_id (ASC|DESC) LIMIT (\d+)$/', $query, $order)) {
+            'ASC' === $order[1] ? sort($found, SORT_NUMERIC) : rsort($found, SORT_NUMERIC);
+            $found = array_slice($found, 0, (int) $order[2]);
         }
         return $found;
     }
@@ -641,6 +705,14 @@ pl_fresh();
 $GLOBALS['cfais_meta_write_fails'] = skyphusion_ai_embed_places_key();
 expect('a place that cannot be saved blocks the store', array(pl_store(48, 1), pl_sent('upsert')), array('blocked', array()));
 unset($GLOBALS['cfais_meta_write_fails']);
+pl_fresh();
+pl_store(48, 1);
+$GLOBALS['pl_log'] = array();
+$GLOBALS['cfais_meta_write_fails'] = skyphusion_ai_embed_places_key();
+$pl_created = true;
+$pl_moved = skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][48]), $pl_created);
+unset($GLOBALS['cfais_meta_write_fails']);
+expect('a place that cannot be saved blocks the move', array($pl_moved['state'], pl_sent('upsert'), pl_held('a:new-index'), pl_places(48)), array('blocked', array(), array(), array('a:skyphusion-ai:1')));
 // A move.
 pl_fresh();
 pl_store(49, 2);
@@ -715,7 +787,8 @@ pl_fresh();
 pl_hidden_during(60);
 expect('a post hidden during the store is removed', array(pl_store(60, 2), pl_held('a:skyphusion-ai'), pl_places(60)), array('removed', array(), array()));
 expect('the settings are read again too', in_array('options:skyphusion_ai_worker', $GLOBALS['pl_cleared'], true) && in_array('options:' . skyphusion_ai_embed_option_name(), $GLOBALS['pl_cleared'], true), true);
-expect('and no removal waits', skyphusion_ai_embed_pending_removals(), array());
+skyphusion_ai_embed_retry_removals();
+expect('and no removal waits after one more delete', array(skyphusion_ai_embed_pending_removals(), count(pl_sent('delete_by_ids'))), array(array(), 2));
 pl_fresh();
 pl_hidden_during(61);
 $GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
@@ -751,7 +824,8 @@ pl_fresh();
 pl_hidden_during(66);
 $GLOBALS['pl_fail'] = array('upsert' => 'refused');
 pl_store(66, 1);
-expect('a store with a reply keeps no extra removal', skyphusion_ai_embed_pending_removals(), array());
+skyphusion_ai_embed_retry_removals();
+expect('a store with a reply keeps no removal after one more delete', array(skyphusion_ai_embed_pending_removals(), count(pl_sent('delete_by_ids'))), array(array(), 2));
 // A move.
 pl_fresh();
 pl_store(67, 2);
@@ -778,7 +852,9 @@ expect('a rate limited delete keeps the removal and the place', array(pl_hide(69
 $GLOBALS['pl_fail'] = array();
 $GLOBALS['cfais_status'] = 200;
 skyphusion_ai_embed_retry_removals();
-expect('and the retry removes it after the limit', array(pl_held('a:skyphusion-ai'), skyphusion_ai_embed_pending_removals()), array(array(), array()));
+expect('and the retry removes it after the limit', array(pl_held('a:skyphusion-ai'), pl_places(69), count(skyphusion_ai_embed_pending_removals())), array(array(), array(), 1));
+skyphusion_ai_embed_retry_removals();
+expect('and one more delete ends the wait', skyphusion_ai_embed_pending_removals(), array());
 
 // A private post is stored only when no assistant Worker can read this index.
 function pl_private_on()
@@ -1044,6 +1120,7 @@ foreach (array('the same sentence' => $pl_sentence, 'another sentence' => 'No.')
     $GLOBALS['cfais_body_from_request'] = static function () use ($pl_words) {
         return json_encode(array('errors' => array(array('message' => $pl_words))));
     };
+    embed_proven();
     $pl_result = skyphusion_ai_embed_sync_post(pl_write(21, 1));
     expect('a refusal does not stop the run: ' . $pl_case, array($pl_result['state'], !empty($pl_result['unreached'])), array('blocked', false));
 }
@@ -1074,7 +1151,9 @@ $GLOBALS['pl_log'] = array();
 $GLOBALS['step_cron'] = array();
 skyphusion_ai_embed_on_step_event();
 expect('with no possible check the owed delete is sent', array(count(pl_sent('delete_by_ids')), pl_held('a:skyphusion-ai'), pl_sent('upsert')), array(1, array(), array()));
-expect('the waiting removal ends and no step is queued', array(skyphusion_ai_embed_pending_removals(), isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()])), array(array(), false));
+$GLOBALS['step_cron'] = array();
+skyphusion_ai_embed_on_step_event();
+expect('the waiting removal ends after one more delete and no step is queued', array(skyphusion_ai_embed_pending_removals(), isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()])), array(array(), false));
 
 // The writers and the readers on one path: a stored entry holds the site key,
 // its place is recorded before the reply, and a copy keeps the key it had.
@@ -1200,12 +1279,11 @@ function pl_moved($missing = true)
     pl_account('b');
     if ($missing) {
         $GLOBALS['pl_missing'] = array('b:skyphusion-ai' => true);
-    } else {
-        $GLOBALS['pl_shape'] = array(1024, 0);
     }
     $GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][501]);
     delete_option('skyphusion_ai_embed_cursor');
     $GLOBALS['pl_log'] = array();
+    $GLOBALS['pl_reads'] = array();
 }
 function pl_screen()
 {
@@ -1236,9 +1314,9 @@ unset($pl_config['account']);
 update_option(skyphusion_ai_embed_option_name(), $pl_config, false);
 pl_account('a');
 skyphusion_ai_embed_step_now();
-expect('a record with no account reads the index once and saves it', array(pl_sent(' a:skyphusion-ai'), skyphusion_ai_embed_config()['account']), array(array('GET a:skyphusion-ai'), $pl_a));
+expect('a record with no account reads the index once and saves it', array($GLOBALS['pl_reads'], skyphusion_ai_embed_config()['account']), array(array('GET a:skyphusion-ai'), $pl_a));
 pl_moved(false);
-$GLOBALS['pl_fail'] = array('' => 'refused');
+$GLOBALS['pl_fail'] = array('index' => 'refused');
 $pl_run = skyphusion_ai_embed_step_now();
 expect('an unclear answer blocks and changes nothing', array($pl_run['state'], pl_creates(), skyphusion_ai_embed_config()['account'], pl_sent('upsert')), array('blocked', array(), $pl_a, array()));
 pl_moved();
@@ -1253,7 +1331,7 @@ expect('the screen says that the run stored nothing', strpos(pl_screen(), 'Posts
 pl_fresh();
 $pl_config = get_option(skyphusion_ai_embed_option_name());
 update_option(skyphusion_ai_embed_option_name(), array_merge($pl_config, array('created' => 0, 'enabled' => 1, 'account' => '')), false);
-$GLOBALS['pl_taken'] = true;
+pl_made('a:skyphusion-ai');
 $pl_log = pl_cli('run');
 expect('a taken index name is named', array(in_array(skyphusion_ai_embed_name_taken_text(), $pl_log, true), strpos(pl_screen(), 'Each site needs its own index name') !== false, skyphusion_ai_embed_config()['created']), array(true, true, 0));
 
@@ -1332,31 +1410,32 @@ expect('S4 a refused removal of a private post keeps the waiting row', array($pl
 expect('S4 the screen counts the held post while a Worker is live', strpos(pl_screen(), 'still in the index: 1.') !== false, true);
 expect('S4 cli counts the held post while a Worker is live', in_array('embed_private_in_index=1', pl_cli('status'), true), true);
 
-/** A site with no index, whose create is refused. */
-function pl_taken_index($dimensions, $count)
+/** A site with no index record, and an index with this description that is there. */
+function pl_taken_index($description, $size = 1024)
 {
     pl_no_index_record();
-    $GLOBALS['pl_taken'] = true;
-    $GLOBALS['pl_shape'] = array($dimensions, $count);
+    pl_made('a:skyphusion-ai', $description);
+    $GLOBALS['pl_size'] = $size;
     $ready = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
     return array($ready['state'], $ready['reason'] ?? '', skyphusion_ai_embed_config()['created']);
 }
 pl_fresh();
-expect('S5 an empty index that fits is used', array(pl_taken_index(1024, 0), skyphusion_ai_embed_schema_behind()), array(array('ready', '', 1), true));
+expect('S5 an empty index with our mark is used', array(pl_taken_index(skyphusion_ai_embed_mark()), skyphusion_ai_embed_schema_behind()), array(array('ready', '', 1), true));
 pl_fresh();
-expect('S5 an index of another site is not taken', pl_taken_index(1024, 3), array('blocked', 'name_taken', 0));
+expect('S5 an empty index with no mark is not taken', pl_taken_index(''), array('blocked', 'name_taken', 0));
 pl_fresh();
 pl_store(708, 1);
 $GLOBALS['wpdb']->ids = array(708);
-expect('S5 an index that our records name is used', array(pl_taken_index(1024, 3), skyphusion_ai_embed_schema_behind()), array(array('ready', '', 1), true));
+expect('S5 an index that holds our entries is used', array(pl_taken_index(''), skyphusion_ai_embed_schema_behind()), array(array('ready', '', 1), true));
 pl_fresh();
-expect('S5 an index of another shape is not used', pl_taken_index(768, 0), array('blocked', 'name_taken', 0));
+expect('S5 an index of another shape is not used', pl_taken_index(skyphusion_ai_embed_mark(), 768), array('blocked', 'name_taken', 0));
 pl_fresh();
 pl_store(709, 1);
 $GLOBALS['wpdb']->ids = array(709);
+$GLOBALS['pl_missing'] = array('a:skyphusion-ai' => true);
 pl_no_index_record();
 skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
-expect('S5 a new index drops the old records', pl_places(709), array());
+expect('S5 a new index keeps the place with no hash', array(pl_places(709), skyphusion_ai_embed_places(709)[0]['hash']), array(array('a:skyphusion-ai:1'), ''));
 expect('S5 and the unchanged post is stored again', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][709])['state'], pl_places(709)), array('embedded', array('a:skyphusion-ai:1')));
 pl_fresh();
 pl_store(710, 1);
@@ -1458,33 +1537,34 @@ pl_fresh();
 skyphusion_ai_embed_apply(array('index' => 'second-name'));
 expect('X1 the name of our index stays', skyphusion_ai_embed_config()['index'], 'skyphusion-ai');
 
-/** The index on account B holds this many vectors, and this site has an index on A. */
-function pl_on_b($count)
+/** The index on account B has this description, and this site has an index on A. */
+function pl_on_b($description)
 {
     pl_account('b');
-    $GLOBALS['pl_shape'] = array(1024, $count);
+    if (!isset($GLOBALS['pl_made']['b:skyphusion-ai'])) {
+        pl_made('b:skyphusion-ai', $description);
+    }
     $GLOBALS['wpdb']->ids = array(724);
     $ready = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
     return array($ready['state'], $ready['reason'] ?? '', substr(skyphusion_ai_embed_config()['account'], 0, 1));
 }
 pl_fresh();
 pl_store(724, 1);
-expect('X2 an index of another site on the new account is not taken', pl_on_b(3), array('blocked', 'name_taken', 'a'));
+expect('X2 an index of another site on the new account is not taken', pl_on_b(''), array('blocked', 'name_taken', 'a'));
 pl_account('a');
-$GLOBALS['pl_shape'] = array(1024, 3);
 expect('X2 and the change back works', skyphusion_ai_embed_ensure(skyphusion_ai_embed_config())['state'], 'ready');
 pl_fresh();
 pl_store(724, 1);
-pl_on_b(0);
+pl_on_b(skyphusion_ai_embed_mark());
 pl_store(724, 1, 'B');
 pl_account('a');
-$GLOBALS['pl_shape'] = array(1024, 3);
 skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
-expect('X2 a move to and from an account with our records works', pl_on_b(3), array('ready', '', 'b'));
+expect('X2 a move to and from an account with our index works', pl_on_b(''), array('ready', '', 'b'));
 pl_account('a');
 
 pl_fresh();
 $GLOBALS['pl_index']['b:skyphusion-ai']['p1'] = array('id' => 'p1');
+pl_made('b:skyphusion-ai');
 pl_account('b');
 $GLOBALS['pl_log'] = array();
 $pl_log = pl_cli('purge');
@@ -1493,8 +1573,9 @@ pl_account('a');
 pl_fresh();
 pl_store(725, 1);
 pl_no_index_record();
+pl_made('a:skyphusion-ai');
 $GLOBALS['wpdb']->ids = array(725);
-expect('X3 an index that our records name is deleted', array(skyphusion_ai_embed_delete_index(true)['state'], pl_held('a:skyphusion-ai')), array('deleted', array()));
+expect('X3 an index that holds our entries is deleted', array(skyphusion_ai_embed_delete_index(true)['state'], pl_held('a:skyphusion-ai')), array('deleted', array()));
 
 /** An install from 0.9.1 with no Run yet, then the update step on account A. */
 function pl_updated()
@@ -1530,7 +1611,7 @@ function pl_other_account()
 {
     pl_account('b');
     $GLOBALS['pl_index']['b:skyphusion-ai'] = array('p730' => array('id' => 'p730'), 'p731' => array('id' => 'p731'));
-    $GLOBALS['pl_shape'] = array(1024, 2);
+    pl_made('b:skyphusion-ai');
 }
 pl_updated();
 expect('X5 the update notes the account in use', pl_seen(), array('', 'a'));
@@ -1555,7 +1636,6 @@ pl_other_account();
 $pl_run = skyphusion_ai_embed_step_now();
 expect('X5 a run against that index changes nothing', array($pl_run['state'], pl_changes(), pl_seen()), array('blocked', array(), array('', 'a')));
 pl_account('a');
-$GLOBALS['pl_shape'] = array(1024, 2);
 skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
 expect('X5 a run on the noted account saves it and drops the note', pl_seen(), array('a', ''));
 pl_updated();
@@ -1600,7 +1680,6 @@ pl_init();
 expect('Y1 the next request notes it', array(pl_seen(), get_option('skyphusion_ai_embed_note_due')), array(array('', 'a'), '0'));
 pl_before_init();
 pl_account('a');
-$GLOBALS['pl_shape'] = array(1024, 0);
 skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
 expect('Y1 a saved account ends the wait', array(pl_seen(), get_option('skyphusion_ai_embed_note_due')), array(array('a', ''), '0'));
 pl_account('a');
@@ -1615,30 +1694,27 @@ $pl_move = static function () {
 };
 pl_fresh();
 pl_store(401, 1);
-$GLOBALS['pl_taken'] = true;
-$GLOBALS['pl_shape'] = array(1024, 5);
+pl_made('a:other-index');
 $GLOBALS['pl_log'] = array();
 $pl_out = $pl_move();
 expect('Y2 a move into a taken index writes nothing and says why', array(pl_sent('upsert'), in_array('embed_state=blocked', $pl_out, true), in_array(skyphusion_ai_embed_name_taken_text(), $pl_out, true)), array(array(), true, true));
-expect('Z1 it leaves no record of that index', array(pl_places(401), skyphusion_ai_embed_records_name(str_repeat('a', 32), 'other-index')), array(array('a:skyphusion-ai:1'), false));
-// A move that stopped half way goes on: the place records name the target.
+expect('Z1 it leaves no record of that index', pl_places(401), array('a:skyphusion-ai:1'));
+// A move that stopped half way goes on: the target has our mark.
 pl_fresh();
+$GLOBALS['pl_missing'] = array('a:other-index' => true);
 pl_store(402, 1);
 $GLOBALS['pl_fail'] = array('upsert' => 'lost');
 $pl_move();
 $GLOBALS['pl_fail'] = array();
-$GLOBALS['pl_taken'] = true;
-$GLOBALS['pl_shape'] = array(1024, 5);
 $pl_out = $pl_move();
 expect('Y2 a move that stopped half way goes on', array(in_array('embed_state=copied', $pl_out, true), pl_held('a:other-index')), array(true, array('p402')));
-// An empty index with this name is free to use.
+// An empty index with this name can be the new index of another site.
 pl_fresh();
 pl_store(403, 1);
-$GLOBALS['pl_taken'] = true;
-$GLOBALS['pl_shape'] = array(1024, 0);
+pl_made('a:other-index');
 $pl_out = $pl_move();
-expect('Y2 an empty index takes the move', array(in_array('embed_state=copied', $pl_out, true), pl_held('a:other-index')), array(true, array('p403')));
-expect('Y3 the taken name text covers a Reset', strpos(skyphusion_ai_embed_name_taken_text(), 'After a Reset') !== false, true);
+expect('Y2 an empty index with no mark does not take the move', array(in_array('embed_state=blocked', $pl_out, true), pl_held('a:other-index')), array(true, array()));
+expect('Y3 the taken name text gives both ways on', array(strpos(skyphusion_ai_embed_name_taken_text(), 'Save another index name.') !== false, strpos(skyphusion_ai_embed_name_taken_text(), 'delete it in the Cloudflare dashboard') !== false), array(true, true));
 
 // Z2: a retry reads each post again just before it removes or stores it.
 pl_fresh();
@@ -1770,6 +1846,7 @@ $GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
 skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][701]);
 $GLOBALS['pl_fail'] = array();
 skyphusion_ai_embed_retry_removals();
+skyphusion_ai_embed_retry_removals();
 expect('W1 an emptied post is removed by the retry', array(pl_held('a:skyphusion-ai'), count(skyphusion_ai_embed_pending_removals())), array(array(), 0));
 pl_fresh();
 pl_store(702, 1);
@@ -1785,6 +1862,7 @@ $GLOBALS['pl_on_delete'] = array('posts:703' => static function () {
     $GLOBALS['cfais_posts_by_id'][703] = null;
 });
 skyphusion_ai_embed_retry_removals();
+skyphusion_ai_embed_retry_removals();
 expect('W1 a post deleted during the retry is removed', array(pl_held('a:skyphusion-ai'), count(skyphusion_ai_embed_pending_removals())), array(array(), 0));
 
 // W2: with a model that has no preset, no create is sent, so a move writes nothing.
@@ -1795,13 +1873,3 @@ $GLOBALS['pl_log'] = array();
 $pl_created = false;
 $pl_moved = skyphusion_ai_embed_move_batch('other-index', array($GLOBALS['cfais_posts_by_id'][704]), $pl_created);
 expect('W2 a move with no create writes nothing', array($pl_moved['state'], $GLOBALS['pl_log'], pl_places(704)), array('blocked', array(), array('a:skyphusion-ai:1')));
-
-unset($GLOBALS['cfais_body_from_request'], $GLOBALS['skyphusion_ai_embed_posts']);
-$GLOBALS['cfais_options'] = $pl_prev['options'];
-$GLOBALS['cfais_stored'] = $pl_prev['stored'];
-$GLOBALS['cfais_store'] = $pl_prev['store'];
-$GLOBALS['cfais_embed_meta'] = $pl_prev['meta'];
-$GLOBALS['cfais_posts_by_id'] = $pl_prev['by_id'];
-$GLOBALS['wpdb'] = $pl_prev['wpdb'];
-putenv(false === $pl_prev['key'] ? 'CLOUDFLARE_API_KEY' : 'CLOUDFLARE_API_KEY=' . $pl_prev['key']);
-putenv(false === $pl_prev['account'] ? 'CLOUDFLARE_ACCOUNT_ID' : 'CLOUDFLARE_ACCOUNT_ID=' . $pl_prev['account']);

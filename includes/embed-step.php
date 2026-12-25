@@ -414,6 +414,8 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 	if ( null === $sync ) {
 		$sync = 'skyphusion_ai_embed_sync_post';
 	}
+	$ready = skyphusion_ai_embed_ensure( skyphusion_ai_embed_config() );
+	// Read after the check, because an index that was made again starts the pass again.
 	$cursor = skyphusion_ai_embed_cursor();
 	$size   = 0 < (int) $batch ? skyphusion_ai_embed_batch_size( $batch ) : (int) $cursor['batch'];
 	$result = array(
@@ -425,12 +427,15 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 		'batch'     => $size,
 	);
 
-	$ready            = skyphusion_ai_embed_ensure( skyphusion_ai_embed_config() );
 	$cursor['reason'] = isset( $ready['reason'] ) ? $ready['reason'] : '';
 	$credentials      = skyphusion_ai_embed_credentials();
 	if ( 'ready' !== $ready['state'] || '' === $credentials['account_id'] || '' === $credentials['token'] ) {
 		$cursor['state'] = 'blocked';
 		skyphusion_ai_embed_cursor_save( $cursor );
+		// A post that is not public must leave also when nothing can be stored.
+		if ( '' !== $credentials['account_id'] && '' !== $credentials['token'] ) {
+			skyphusion_ai_embed_remove_some_hidden( skyphusion_ai_embed_config(), $credentials );
+		}
 		return $result;
 	}
 	$ids   = skyphusion_ai_embed_ids();
@@ -753,11 +758,12 @@ function skyphusion_ai_embed_render_progress() {
 		echo '<p class="notice notice-warning inline">' . esc_html( sprintf( $sentence, (int) $cursor['failed'] ) ) . '</p>';
 		return;
 	}
-	if ( empty( $cursor['active'] ) ) {
-		return;
-	}
+	// A store outside a run can find this too.
 	if ( 'blocked' === $cursor['state'] && 'name_taken' === $cursor['reason'] ) {
 		echo '<p class="notice notice-warning inline">' . esc_html( skyphusion_ai_embed_name_taken_text() ) . '</p>';
+		return;
+	}
+	if ( empty( $cursor['active'] ) ) {
 		return;
 	}
 	if ( 'blocked' === $cursor['state'] ) {

@@ -39,19 +39,6 @@ function step_race_fire($point)
         $hook();
     }
 }
-// NOT atomic, like core: it reads the row, then writes. The race hook fires in the gap.
-if (!function_exists('add_option')) {
-    function add_option($name, $value = '', $deprecated = '', $autoload = 'yes')
-    {
-        $exists = array_key_exists($name, $GLOBALS['cfais_options']);
-        step_race_fire('insert');
-        if ($exists) {
-            return false;
-        }
-        $GLOBALS['cfais_options'][$name] = $value;
-        return true;
-    }
-}
 if (!function_exists('delete_option')) {
     function delete_option($name)
     {

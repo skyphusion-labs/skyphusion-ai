@@ -90,7 +90,8 @@ if (getenv('SKYPHUSION_AI_BRIDGE_CHILD') !== '1') {
 
     $bridge_off_create = skyphusion_ai_vectorize_url($bridge_off_creds['account_id'], '', '');
     $GLOBALS['cfais_calls'] = 0;
-    $GLOBALS['cfais_bodies'] = array('{"success":true,"result":{"name":"skyphusion-ai"}}');
+    $GLOBALS['cfais_statuses'] = array(404);
+    $GLOBALS['cfais_bodies'] = array('{"success":false,"errors":[{"code":3000}]}', '{"success":true,"result":{"name":"skyphusion-ai"}}');
     update_option('skyphusion_ai_vectorize', array(
         'index' => 'skyphusion-ai',
         'created' => 0,
@@ -99,7 +100,7 @@ if (getenv('SKYPHUSION_AI_BRIDGE_CHILD') !== '1') {
     ), false);
     $bridge_off_ready = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
     expect('absent ensure still creates over REST', $bridge_off_ready['state'], 'ready');
-    expect('absent ensure makes one HTTP call', $GLOBALS['cfais_calls'], 1);
+    expect('absent ensure makes two HTTP calls: look for the index, then create it', $GLOBALS['cfais_calls'], 2);
     expect('absent ensure posts to the index collection', strpos((string) $GLOBALS['cfais_last_request']['url'], '/indexes') !== false, true);
     expect('absent ensure does not call the worker', $GLOBALS['bridge_calls'], array());
     $bridge_rest_src = (string) file_get_contents(dirname(__DIR__) . '/includes/embed.php');
@@ -232,6 +233,17 @@ if (!function_exists('get_option')) {
             return $GLOBALS['bridge_options'][$name];
         }
         return $default;
+    }
+}
+if (!function_exists('add_option')) {
+    function add_option($name, $value = '', $deprecated = '', $autoload = null)
+    {
+        // As in WordPress, an option that is there stays.
+        if (isset($GLOBALS['bridge_options'][$name])) {
+            return false;
+        }
+        $GLOBALS['bridge_options'][$name] = $value;
+        return true;
     }
 }
 if (!function_exists('update_option')) {
@@ -388,6 +400,13 @@ update_option('skyphusion_ai_vectorize', array(
 ), false);
 $bridge_ready = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
 bridge_expect('ensure: a signalled index is ready and create is not sent', $bridge_ready['state'], 'ready');
+// An install id that cannot be saved is not needed for a binding.
+$bridge_saved = $GLOBALS['bridge_options'];
+$GLOBALS['bridge_options']['skyphusion_ai_embed_install'] = '';
+$GLOBALS['bridge_options']['skyphusion_ai_vectorize']['created'] = 0;
+bridge_expect('ensure: with no install id a signalled index is ready', skyphusion_ai_embed_ensure(skyphusion_ai_embed_config())['state'], 'ready');
+bridge_expect('ensure: the install id was not saved', $GLOBALS['bridge_options']['skyphusion_ai_embed_install'], '');
+$GLOBALS['bridge_options'] = $bridge_saved;
 bridge_expect('ensure: create does not call the worker', bridge_calls(), 0);
 bridge_expect('ensure: create does not use HTTP', bridge_http(), 0);
 bridge_expect('ensure: the index is marked created', skyphusion_ai_embed_config()['created'], 1);

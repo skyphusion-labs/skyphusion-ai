@@ -56,17 +56,17 @@ A run that stopped resumes at the saved id.
 If a post could not be stored or removed, the last line is `embed_state=failed`.
 `embed_failed_in_run=` gives the number of those posts, and a rebuild is not marked as done.
 With no account ID or token, the run stops as `blocked`.
+A step that is blocked with an account ID and a token stores nothing, but it still removes stored posts that are not public.
+One such step checks at most 200 posts and removes at most 20. The next blocked step checks others.
 
 The plugin saves the Cloudflare account that has the index.
 After you change the account, the next run reads the new account first.
 It creates the index if it is not there. A post save never creates an index, and stores nothing until the run.
-An index of the same name that is there is used only when its dimensions and metric fit the model, and it holds no vectors or this site has records of it.
-In other cases, save another index name and run again.
+If an index of the same name is there, the plugin uses it only when the index belongs to this site.
+See [Whose index it is](#whose-index-it-is).
+In other cases, save another index name and run again. Each site needs its own.
 Until then `embed status` prints `embed_created=unconfirmed`.
-If a create is refused or gets no answer, the plugin reads the index.
-It uses the index only when its dimensions and metric fit the model, and it holds no vectors or this site has records of it.
-Then the rebuild notice shows.
-In other cases, choose another index name. Each site needs its own.
+If a create is refused or gets no answer, the plugin reads the index and does the same check.
 
 The settings button runs one step.
 After that, WP-Cron runs one step about every minute until the run is done.
@@ -95,13 +95,15 @@ Search does not write the index.
 `wp skyphusion-ai embed delete-index` does the same only with `--yes`.
 An index that is already gone counts as deleted.
 After an update from 0.9.1, the first request on which an account can be read notes it. Until the first run, another account counts as not checked.
-Both commands refuse an index that may belong to another site: one that was not checked for the saved account and that no record of this site names.
+Both commands refuse an index when the plugin cannot confirm that it belongs to this site.
+If no other site uses that index, delete it in the Cloudflare dashboard.
 
 `wp skyphusion-ai embed move --index=other-name` copies stored vectors into that Vectorize index.
 The copy reads vectors by id and upserts them.
 It does not call the embeddings model.
 It spends no neurons.
 Create uses the preset of the saved model. A model with no preset stops the move before it writes.
+If the other index is there already, it must belong to this site. The move checks this for each batch.
 The upsert format is documented at https://developers.cloudflare.com/api/resources/vectorize/subresources/indexes/methods/upsert/.
 
 `wp skyphusion-ai related refresh` stores related lists for the current selection.
@@ -115,3 +117,40 @@ The why line uses terms stored on the vectors, or the stored score.
 It does not call a model.
 
 There is no WP-CLI command for backfill, translation, or usage.
+
+## Whose index it is
+
+Two sites on one Cloudflare account can save the same index name.
+So the plugin checks an index before it stores text there, uses an index that is there already, or deletes an index.
+It never makes this check before it removes an entry from a place that it recorded.
+A record from 0.9.1 or earlier can have no known place. For such a post, the plugin reads each recorded passage and does not delete one that names another site.
+
+A new index gets a description that names this install. That index belongs to this site.
+An index with the description of another install does not.
+Version 0.9.2 and earlier wrote no description. For such an index, the plugin compares the creation time with the one that it saved.
+With no saved time, it reads at most 40 entries. An entry with the key of another site decides first.
+An empty index belongs to this site only when this site saved it before as its own on this account.
+The dimensions and the metric must fit the model too.
+
+When the index does not belong to this site, nothing is stored there.
+The settings screen then asks for another index name.
+Remove the assistant Worker before you save another name.
+The entries of this site in the earlier index are removed when their post is hidden or deleted.
+When Cloudflare gives no clear answer, the store waits for the next retry.
+
+Limits:
+
+- A copy of a site on the same account passes as the original. Clear the account ID and the token on the copy.
+- Two sites can already share an index with no description. When the entries that the plugin reads show the other site, both sites are refused. Each needs its own index name.
+- Two sites that shared an empty index with version 0.9.2 are not told apart. Each keeps the index until its entries show the other site.
+- The read of 40 entries can miss another site. An entry that version 0.9.1 or earlier stored does not name its site.
+- One request keeps a good answer for up to 30 seconds. A change of the index in that time is not seen.
+- Another site can delete an index with no description and make it again. The plugin can accept that index when it has not saved the creation time and the new entries cannot be read yet. This can take about a minute.
+- A site that is not updated can still write into an index that it shares.
+- A removal from a recorded place does not check the owner. It can remove the entry of another site that has the same post id in a shared index. The other site then rebuilds its index.
+- Uninstall leaves the entries in the index and deletes the list of waiting removals. If you install the plugin again, it does not know its earlier index. Save another index name, or delete the earlier index in the Cloudflare dashboard.
+- After a change of the Site Address, an index with no description and no saved time can be refused. Removals continue.
+- The plugin does not see a change of account or index that was made while version 0.9.1 was active.
+- After you save another index name, entries that 0.9.1 or earlier stored can stay in the earlier index with no record.
+- Version 0.9.1 could drop a waiting removal. The plugin cannot make that removal again.
+- When two requests save the record of one post at almost the same moment, one change can still be lost.

@@ -178,6 +178,8 @@ These checks stop a mistake. They do not stop a person who has a token for the a
 ## Which pages a site shows
 
 Give each site its own index name. Two sites must not share an index.
+The plugin does not store text in an index when it finds that another site made it or uses it.
+This check has limits. See [Whose index it is](embed-cli.md#whose-index-it-is).
 If another site replaced or deleted an entry, rebuild the index.
 Each entry holds the key of its site: the host, the port and the path of the Site Address.
 Search, related posts, member search and the assistant show only entries of this site.

@@ -114,16 +114,24 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 /**
  * The places of one post. A record with no place is one unknown entry.
  *
+ * Version 0.9.1 writes the hash and the part count and leaves the places as
+ * they are. So a place holds at least the part count, and with no hash and no
+ * part count the text at each place must be stored again.
+ *
  * @param int $post_id Post id.
  * @return array<int, array<string, mixed>>
  */
 function skyphusion_ai_embed_places( $post_id ) {
 	$places = skyphusion_ai_embed_places_stored( $post_id );
+	$hash   = skyphusion_ai_embed_hash_get( $post_id );
+	$parts  = skyphusion_ai_embed_part_count( $post_id );
 	if ( array() !== $places ) {
+		foreach ( array_keys( $places ) as $at ) {
+			$places[ $at ]['count'] = max( $places[ $at ]['count'], $parts );
+			$places[ $at ]['hash']  = '' === $hash && 1 > $parts ? '' : $places[ $at ]['hash'];
+		}
 		return $places;
 	}
-	$hash  = skyphusion_ai_embed_hash_get( $post_id );
-	$parts = skyphusion_ai_embed_part_count( $post_id );
 	if ( '' === $hash && 1 > $parts ) {
 		return array();
 	}
@@ -139,13 +147,63 @@ function skyphusion_ai_embed_places( $post_id ) {
 }
 
 /**
+ * Join the change of this request with the change of another request.
+ *
+ * A place that only one of them changed gets that change. A place that both
+ * changed keeps the higher count and no hash, so its text is stored again.
+ *
+ * @param array<int, array<string, mixed>> $mine   Places that this request wants.
+ * @param array<int, array<string, mixed>> $before Places that this request started from.
+ * @param array<int, array<string, mixed>> $theirs Places that are saved now.
+ * @return array<int, array<string, mixed>>
+ */
+function skyphusion_ai_embed_places_merge( $mine, $before, $theirs ) {
+	$lists = array();
+	foreach ( array( $mine, $before, $theirs ) as $list ) {
+		$named = array();
+		foreach ( $list as $place ) {
+			$named[ $place['account'] . '|' . $place['index'] ] = $place;
+		}
+		$lists[] = $named;
+	}
+	$merged = array();
+	foreach ( array_keys( $lists[0] + $lists[2] ) as $name ) {
+		$mine   = $lists[0][ $name ] ?? null;
+		$before = $lists[1][ $name ] ?? null;
+		$theirs = $lists[2][ $name ] ?? null;
+		if ( $theirs === $before ) {
+			$merged[] = $mine;
+		} elseif ( $mine === $before ) {
+			$merged[] = $theirs;
+		} else {
+			$place = null === $mine ? $theirs : $mine;
+			foreach ( array_filter( array( $before, $theirs ) ) as $other ) {
+				$place['count']  = max( $place['count'], $other['count'] );
+				$place['absent'] = array_values( array_unique( array_merge( $place['absent'], $other['absent'] ) ) );
+			}
+			$place['hash'] = '';
+			$merged[]      = $place;
+		}
+	}
+	return array_values( array_filter( $merged ) );
+}
+
+/**
  * Save the places of one post. False means the record is not saved.
+ *
+ * Another request can save a place after this one read the record. So the
+ * record is read again here, and only the change of this request is saved.
  *
  * @param int                              $post_id Post id.
  * @param array<int, array<string, mixed>> $places  Places.
+ * @param array<int, array<string, mixed>> $before  Places that this request started from.
  * @return bool
  */
-function skyphusion_ai_embed_places_save( $post_id, $places ) {
+function skyphusion_ai_embed_places_save( $post_id, $places, $before ) {
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( (int) $post_id, 'post_meta' );
+	}
+	$places = skyphusion_ai_embed_places_merge( $places, $before, skyphusion_ai_embed_places( $post_id ) );
 	if ( array() === $places ) {
 		if ( function_exists( 'delete_post_meta' ) ) {
 			delete_post_meta( (int) $post_id, skyphusion_ai_embed_places_key() );
@@ -206,15 +264,17 @@ function skyphusion_ai_embed_unknown_at( $places ) {
  * @param string $index   Index name of the request URL.
  * @param int    $count   Passage count now held there.
  * @param string $hash    Hash of the text stored there.
+ * @param bool   $always  True to save the place also when it was recorded the same way before.
  * @return bool False when the record is not saved.
  */
-function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash ) {
+function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash, $always = false ) {
 	$account = skyphusion_ai_provider_account_id( $account );
 	$index   = skyphusion_ai_embed_index_name( $index );
 	if ( '' === $account || '' === $index ) {
 		return false;
 	}
 	$places = skyphusion_ai_embed_places( $post_id );
+	$before = $places;
 	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
 	$place  = array(
 		'account' => $account,
@@ -227,15 +287,20 @@ function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count,
 		$places[] = $place;
 	} else {
 		$places[ $at ] = $place;
+		// With no place to start from, the place is a change of this request.
+		if ( $always ) {
+			unset( $before[ $at ] );
+		}
 	}
-	return skyphusion_ai_embed_places_save( $post_id, $places );
+	return skyphusion_ai_embed_places_save( $post_id, $places, $before );
 }
 
 /**
  * Record that a place may hold this many passages, before a write to it.
  *
  * The hash is empty, so the next save stores the text again. The count never
- * goes down here.
+ * goes down here. The place is saved also when another request drops it at the
+ * same time, because this write comes after that.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id.
@@ -244,8 +309,11 @@ function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count,
  * @return bool False when the record is not saved.
  */
 function skyphusion_ai_embed_place_may_hold( $post_id, $account, $index, $count ) {
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( (int) $post_id, 'post_meta' );
+	}
 	$count = max( (int) $count, skyphusion_ai_embed_place_count( $post_id, $account, $index ) );
-	return skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, '' );
+	return skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, '', true );
 }
 
 /**
@@ -395,13 +463,15 @@ function skyphusion_ai_embed_render_private() {
 /**
  * Read a post and the settings again, without the object cache, and say whether
  * the post may still be stored. Another request can change them during a store.
+ * The private rule can ask Cloudflare, so the post is read again after its answer.
  *
  * @param int    $post_id   Post id.
  * @param int    $parent_id Parent id at the start of the store, or zero.
  * @param string $index     The index that the text went to. Empty means this site's index.
+ * @param string $rule      Answer of the private rule, or empty to ask for it.
  * @return bool
  */
-function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = '' ) {
+function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = '', $rule = '' ) {
 	if ( function_exists( 'wp_cache_delete' ) ) {
 		foreach ( array_filter( array( (int) $post_id, (int) $parent_id ) ) as $id ) {
 			wp_cache_delete( $id, 'posts' );
@@ -420,7 +490,13 @@ function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = ''
 	if ( ! skyphusion_ai_embed_included( $post, $config ) || '' === skyphusion_ai_embed_text( $post, $fields ) ) {
 		return false;
 	}
-	return skyphusion_ai_embed_is_public( $post_id ) || 'allow' === skyphusion_ai_embed_private_rule( $index );
+	if ( skyphusion_ai_embed_is_public( $post_id ) ) {
+		return true;
+	}
+	if ( '' === $rule ) {
+		return skyphusion_ai_embed_still_stored( $post_id, $parent_id, $index, skyphusion_ai_embed_private_rule( $index ) );
+	}
+	return 'allow' === $rule;
 }
 
 /**
@@ -435,7 +511,10 @@ function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = ''
  * @return array<string, mixed>
  */
 function skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $index, $count, $unreached ) {
-	skyphusion_ai_embed_place_may_hold( $post_id, $account, $index, $count );
+	// With no saved place, a waiting removal names the place of this store.
+	if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $index, $count ) ) {
+		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count );
+	}
 	$removed = skyphusion_ai_embed_remove( $post_id, skyphusion_ai_embed_config(), $credentials );
 	// A store with no reply can still arrive after this delete, so one more removal waits.
 	if ( $unreached ) {
@@ -458,6 +537,23 @@ function skyphusion_ai_embed_current_passages( $post_id ) {
 	$config = skyphusion_ai_embed_config();
 	$fields = isset( $config['fields'] ) && is_array( $config['fields'] ) ? $config['fields'] : array();
 	return count( skyphusion_ai_embed_passages( skyphusion_ai_embed_text( $post, $fields ) ) );
+}
+
+/**
+ * Hash of the text that one place holds. A place that is not known gives the hash of the unknown entry.
+ *
+ * @param int    $post_id Post id.
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @return string
+ */
+function skyphusion_ai_embed_place_hash( $post_id, $account, $index ) {
+	$places = skyphusion_ai_embed_places( $post_id );
+	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
+	if ( 0 > $at ) {
+		$at = skyphusion_ai_embed_unknown_at( $places );
+	}
+	return 0 > $at ? '' : $places[ $at ]['hash'];
 }
 
 /**
@@ -511,20 +607,26 @@ function skyphusion_ai_embed_stored_here( $post_id, $hash ) {
 /**
  * Forget one known place. The last one takes the hash and part count with it.
  *
- * @param int    $post_id Post id.
- * @param string $account Account id.
- * @param string $index   Index name.
+ * A place that another request changed after the earlier read stays.
+ *
+ * @param int                                   $post_id Post id.
+ * @param string                                $account Account id.
+ * @param string                                $index   Index name.
+ * @param array<int, array<string, mixed>>|null $before  Places of an earlier read, or null to read them now.
  * @return void
  */
-function skyphusion_ai_embed_place_drop( $post_id, $account, $index ) {
-	$places = skyphusion_ai_embed_places_stored( $post_id );
+function skyphusion_ai_embed_place_drop( $post_id, $account, $index, $before = null ) {
+	if ( null === $before ) {
+		$before = skyphusion_ai_embed_places( $post_id );
+	}
+	$places = $before;
 	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
 	if ( 0 > $at ) {
 		return;
 	}
 	unset( $places[ $at ] );
-	skyphusion_ai_embed_places_save( $post_id, $places );
-	if ( array() === $places ) {
+	skyphusion_ai_embed_places_save( $post_id, $places, $before );
+	if ( array() === skyphusion_ai_embed_places_stored( $post_id ) ) {
 		skyphusion_ai_embed_hash_set( $post_id, '' );
 		skyphusion_ai_embed_part_set( $post_id, 0 );
 	}
@@ -560,7 +662,8 @@ function skyphusion_ai_embed_with_unknown( $places, $row ) {
 
 /**
  * Move a kept removal with no account back into the record of a post that
- * belongs in the index again. The record holds it from then on.
+ * belongs in the index again. The record holds it from then on. The row stays
+ * when the saved record does not show the entry.
  *
  * @param int    $post_id Post id.
  * @param string $name    Option name of the row.
@@ -571,12 +674,24 @@ function skyphusion_ai_embed_adopt_unknown( $post_id, $name ) {
 	if ( ! isset( $row['count'], $row['account'] ) || '' !== $row['account'] ) {
 		return;
 	}
-	skyphusion_ai_embed_places_save( $post_id, skyphusion_ai_embed_with_unknown( skyphusion_ai_embed_places( $post_id ), $row ) );
-	skyphusion_ai_embed_removal_forget( $name );
+	// The cached record can still have an entry that another request took out.
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( (int) $post_id, 'post_meta' );
+	}
+	$places = skyphusion_ai_embed_places( $post_id );
+	skyphusion_ai_embed_places_save( $post_id, skyphusion_ai_embed_with_unknown( $places, $row ), $places );
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( (int) $post_id, 'post_meta' );
+	}
+	$saved = skyphusion_ai_embed_places_stored( $post_id );
+	$at    = skyphusion_ai_embed_unknown_at( $saved );
+	if ( 0 <= $at && (int) $row['count'] <= $saved[ $at ]['count'] ) {
+		skyphusion_ai_embed_removal_forget( $name );
+	}
 }
 
 /**
- * Which of these ids one index holds.
+ * The entries that one index holds under these ids, as id to metadata.
  *
  * A failed request and a reply that does not parse are errors. Neither one
  * means that an id is not there.
@@ -585,9 +700,9 @@ function skyphusion_ai_embed_adopt_unknown( $post_id, $name ) {
  * @param string             $account Account id.
  * @param string             $index   Index name.
  * @param string             $token   API token.
- * @return array<int, string>|WP_Error
+ * @return array<string, array<string, mixed>>|WP_Error
  */
-function skyphusion_ai_embed_read_ids( $ids, $account, $index, $token ) {
+function skyphusion_ai_embed_read_rows( $ids, $account, $index, $token ) {
 	$bad = new WP_Error( 'skyphusion_ai_embed', 'Vectorize did not answer the read.' );
 	if ( '' === skyphusion_ai_embed_index_name( $index ) || '' === skyphusion_ai_provider_account_id( $account ) ) {
 		return $bad;
@@ -606,9 +721,43 @@ function skyphusion_ai_embed_read_ids( $ids, $account, $index, $token ) {
 		if ( ! is_array( $row ) || ! isset( $row['id'] ) || ! is_string( $row['id'] ) ) {
 			return $bad;
 		}
-		$held[] = $row['id'];
+		$held[ $row['id'] ] = isset( $row['metadata'] ) && is_array( $row['metadata'] ) ? $row['metadata'] : array();
 	}
 	return $held;
+}
+
+/**
+ * The entries of one post to delete from an index where its place is not known.
+ *
+ * Each passage id is read, at most 20 in one request. With no entry that can
+ * be ours the list is empty. If there is one, the list has every id but those
+ * of another site.
+ *
+ * @param int    $post_id Post id.
+ * @param int    $count   Recorded passage count.
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @param string $token   API token.
+ * @return array<int, string>|WP_Error
+ */
+function skyphusion_ai_embed_ids_here( $post_id, $count, $account, $index, $token ) {
+	$ids   = skyphusion_ai_embed_passage_ids( $post_id, $count );
+	$found = false;
+	$send  = array();
+	foreach ( array_chunk( $ids, 20 ) as $chunk ) {
+		$held = skyphusion_ai_embed_read_rows( $chunk, $account, $index, $token );
+		if ( is_wp_error( $held ) ) {
+			return $held;
+		}
+		foreach ( $chunk as $id ) {
+			if ( isset( $held[ $id ] ) && skyphusion_ai_embed_row_is_theirs( $held[ $id ] ) ) {
+				continue;
+			}
+			$found  = $found || isset( $held[ $id ] );
+			$send[] = $id;
+		}
+	}
+	return $found ? $send : array();
 }
 
 /**
@@ -616,7 +765,10 @@ function skyphusion_ai_embed_read_ids( $ids, $account, $index, $token ) {
  *
  * One request reads at most 20 posts. Found: the place is written. Not
  * found: the unknown entry remembers this place, so it is not read here
- * again. A failed read writes nothing.
+ * again. An entry that is one of another site for certain is not found. When
+ * the first passage is not found, the other recorded passages are read too.
+ * Nothing is read from an index that is not proven to be ours. A failed read
+ * writes nothing.
  *
  * @param array<int, int> $post_ids Post ids.
  * @return true|WP_Error True, or the error of the first failed read.
@@ -638,20 +790,35 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 			$unread[] = (int) $post_id;
 		}
 	}
+	if ( array() !== $unread && 'ours' !== skyphusion_ai_embed_index_proof( $account, $index, (string) $config['model'], $token ) ) {
+		return new WP_Error( 'skyphusion_ai_embed', 'The index is not known to be the index of this site.' );
+	}
 	foreach ( array_chunk( $unread, 20 ) as $chunk ) {
 		$ids  = array_map( 'skyphusion_ai_embed_vector_id', $chunk );
-		$held = skyphusion_ai_embed_read_ids( $ids, $account, $index, $token );
+		$held = skyphusion_ai_embed_read_rows( $ids, $account, $index, $token );
 		if ( is_wp_error( $held ) ) {
 			return $held;
 		}
 		foreach ( $chunk as $post_id ) {
 			$places = skyphusion_ai_embed_places( $post_id );
+			$before = $places;
 			$at     = skyphusion_ai_embed_unknown_at( $places );
 			if ( 0 > $at ) {
 				continue;
 			}
-			if ( in_array( skyphusion_ai_embed_vector_id( $post_id ), $held, true ) ) {
-				$known = $places[ $at ];
+			$id    = skyphusion_ai_embed_vector_id( $post_id );
+			$known = $places[ $at ];
+			$found = isset( $held[ $id ] ) && ! skyphusion_ai_embed_row_is_theirs( $held[ $id ] );
+			if ( ! $found && 1 < $known['count'] ) {
+				$rest = skyphusion_ai_embed_ids_here( $post_id, $known['count'], $account, $index, $token );
+				if ( is_wp_error( $rest ) ) {
+					return $rest;
+				}
+				// The first passage is not ours, so the text is stored again.
+				$found         = array() !== $rest;
+				$known['hash'] = '';
+			}
+			if ( $found ) {
 				unset( $places[ $at ] );
 				$there = skyphusion_ai_embed_place_at( $places, $account, $index );
 				if ( 0 > $there ) {
@@ -659,11 +826,15 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 					$known['index']   = $index;
 					$known['absent']  = array();
 					$places[]         = $known;
+				} elseif ( $places[ $there ]['count'] < $known['count'] ) {
+					// More passages than this place has on record. The next store drops them.
+					$places[ $there ]['count'] = $known['count'];
+					$places[ $there ]['hash']  = '';
 				}
 			} else {
 				$places[ $at ]['absent'][] = $key;
 			}
-			skyphusion_ai_embed_places_save( $post_id, $places );
+			skyphusion_ai_embed_places_save( $post_id, $places, $before );
 		}
 	}
 	return true;

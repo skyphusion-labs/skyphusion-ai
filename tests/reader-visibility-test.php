@@ -297,9 +297,12 @@ $GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}', '{"success":tru
 expect('the deploy that removes hidden posts still stops', strpos(vis_refusal(), 'the plugin removed them') !== false, true);
 expect('the private, locked and deleted posts were removed', $GLOBALS['cfais_calls'], 3);
 expect('the public post stays', skyphusion_ai_embed_hash_get(101), 'stored');
+// One removal failed before, so one more delete is sent for that post.
+$GLOBALS['cfais_calls'] = 0;
+$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}', '{"success":true,"result":{}}', '{"success":true,"result":{}}');
 expect('the next deploy waits after a removal', strpos(vis_refusal(), 'Wait five minutes') !== false, true);
 vis_age_removal();
-expect('the deploy is allowed when the wait is over', vis_refusal(), '');
+expect('the deploy is allowed when the wait is over', array(vis_refusal(), $GLOBALS['cfais_calls']), array('', 1));
 $vis_db->last_error = 'gone';
 expect('no deploy when the index records cannot be read', strpos(vis_refusal(), 'could not check for them') !== false, true);
 
@@ -317,7 +320,10 @@ expect('a post that is left out is removed with another model saved', $vis_sync[
 if (!function_exists('get_post_status')) {
     function get_post_status($post_id)
     {
-        return $GLOBALS['cfais_inherited'][(int) $post_id] ?? 'publish';
+        $post = (array) get_post($post_id);
+        // As in core: an image has the status of its parent, or publish when no parent is there.
+        $parent = 'inherit' === ($post['post_status'] ?? '') && 0 < ($post['post_parent'] ?? 0) ? (array) get_post($post['post_parent']) : array();
+        return $GLOBALS['cfais_inherited'][(int) $post_id] ?? ($parent['post_status'] ?? 'publish');
     }
 }
 $GLOBALS['cfais_inherited'] = array(106 => 'private');
@@ -471,6 +477,7 @@ $vis_reply = static function ($status, $code) {
 // One removal that did not finish, kept by the plugin itself.
 $vis_keep = static function ($post_id) use ($vis_reply) {
     vis_set_pending(array());
+    embed_place($post_id);
     $vis_reply(500, 1);
     skyphusion_ai_embed_remove($post_id, skyphusion_ai_embed_config(), skyphusion_ai_embed_credentials());
 };
@@ -508,6 +515,7 @@ foreach ($vis_moves as $vis_what => $vis_move) {
     $GLOBALS['cfais_request_urls'] = array();
     $vis_reply(404, 3000);
     $GLOBALS['cfais_status'] = 404;
+    embed_place(303);
     skyphusion_ai_embed_remove(303, skyphusion_ai_embed_config(), skyphusion_ai_embed_credentials());
     $GLOBALS['cfais_request_urls'] = array();
     $vis_reply(403, 10000);

@@ -30,6 +30,8 @@ delete_option( 'skyphusion_ai_vectorize' );
 delete_option( 'skyphusion_ai_embed_note_due' );
 delete_option( 'skyphusion_ai_embed_estimate' );
 delete_option( 'skyphusion_ai_embed_count' );
+delete_option( 'skyphusion_ai_embed_install' );
+delete_option( 'skyphusion_ai_embed_pin' );
 delete_option( 'skyphusion_ai_embed_cursor' );
 delete_option( 'skyphusion_ai_embed_step_lock' );
 delete_option( 'skyphusion_ai_embed_schema' );
