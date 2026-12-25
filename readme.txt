@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.2
+Stable tag: 0.9.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -298,6 +298,18 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.3 =
+
+* After you update: press Run, or run `wp skyphusion-ai embed run`. Then look above Index name in the Embeddings settings. If the screen says that the name is already in use, remove the assistant Worker if the site has one, save another index name, and press Run again.
+* The plugin marks each index that it makes. Before it stores entries, takes an index that is there, moves entries or deletes an index, it checks that the index belongs to this site. If it cannot confirm that, it asks for another index name. Each site needs its own.
+* A new index name means that the site stores its content again. That spends Workers AI neurons, within the daily embeddings limit.
+* When you delete a post permanently, the plugin checks the images of that post again. It removes the entries of the images that visitors cannot open.
+* The records of stored entries hold up better when a save, a run and a move work at the same time.
+* After a downgrade to 0.9.1 and an update, the plugin removes every passage that either version recorded.
+* A run makes an index again when it was deleted outside the plugin. If the first entries fail just after that, run `wp skyphusion-ai embed retry`.
+* A copy of a site has the same mark as the original. Clear the account ID and the token on the copy.
+* The limits of these checks are in docs/embed-cli.md, under "Whose index it is".
+
 = 0.9.2 =
 
 * After you update: deploy the assistant Worker again, clear your page cache, and then press Run or run `wp skyphusion-ai embed run`. Run before you use Reset, because a run records where the entries are. A live Worker keeps its old code until you deploy.
@@ -498,6 +510,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 * Settings screen, WP-CLI command, search box, keyboard search, and optional chat button.
 
 == Upgrade Notice ==
+
+= 0.9.3 =
+Press Run after the update. If the Embeddings settings say that the index name is already in use, remove the assistant Worker if the site has one, save another index name, and press Run again. Each site needs its own index name.
 
 = 0.9.2 =
 Deploy the Worker again, clear the page cache, press Run (and Run before Reset). Until then the site answers on its own. Give each site its own index name. A rebuild notice shows; a rebuild spends neurons. Private posts need the token permission Workers Scripts, Read.
