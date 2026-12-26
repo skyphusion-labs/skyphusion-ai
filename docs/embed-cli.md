@@ -20,6 +20,7 @@ Save that account again to remove them.
 The daily task, a run, a rebuild, a retry and a reconcile try the waiting removals first.
 One such try does at most 20 removals and stores. In a list of more than 200, posts that are not published or have a password come first.
 When there are many of those, one of the 20 is for the other removals, and one is for a store. The next try goes on in the list.
+One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
 A hidden or deleted post is removed, or waits, also when no index is set up.
 `embed_unremoved_unknown=` counts those with no known place.
 `embed_unremoved_not_in_index=` counts the ones that a read did not find in the index in use now.
@@ -42,7 +43,8 @@ A post is split into passages of about 500 characters with a short overlap befor
 `wp skyphusion-ai embed run` stores the posts that changed.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 `wp skyphusion-ai embed rebuild` stores the selection again.
-Those three commands stop while embeddings are off.
+Those three commands and `embed retry` stop while embeddings are off, with `embed_state=off`.
+No WP-CLI command turns embeddings on. The Run the embedding sync button on the settings screen does, and so does the [REST step](#run-a-step-with-no-wp-cli).
 They do not call the model in that case.
 
 Run and rebuild go in steps.
@@ -79,22 +81,26 @@ The run then stops as `blocked` and says that Cloudflare does not accept the nam
 After you delete an index, use a name that was never used before.
 Cloudflare can accept an entry and not keep it when an index is made again under a used name.
 So the plugin checks an index that it made, or that it accepted for the first time.
-The check starts 10 minutes after a run ends. WP-Cron runs it, so with no WP-Cron there is no check:
+Such an index has a creation time that the plugin did not save before. Only then does the plugin plan a check. It starts 10 minutes after the end of the run that made or accepted the index.
+Other runs plan no check, with two exceptions. A run that ends while a check is planned moves that check to 10 minutes after its own end. A run that ends after a check that gave a number of missing posts plans a new check.
+WP-Cron runs the check, so with no WP-Cron there is no check:
 
 - It compares the number of entries in the index with the records of this site.
 - When there are fewer, it asks for the entries by id. One WP-Cron event makes 25 reads, or more for one long post. The next event goes on after about a minute.
-- A write that is less than 10 minutes old is not judged. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one until the next run ends. That check does not read a write that is less than 10 minutes old when it runs.
+- A write that is less than 10 minutes old is not judged. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one for this index, unless one of the two exceptions above plans another. That check does not read a write that is less than 10 minutes old when it runs.
 - A read with no clear answer changes nothing, and the check tries again after 10 minutes.
 - When entries are not there, it starts one more run, which stores only those posts. The daily embeddings limit counts them.
 - It starts at most 2 such runs in 24 hours for one account and index name. After that it gives the number of posts and stops.
 
 `embed status` prints `embed_check=waiting` while a check is planned.
 `embed_missing=` counts the posts whose entries Cloudflare did not keep after those runs. The settings screen shows the number too.
-In that case, delete the index, save a name that was never used, and run again.
+In that case, [give this site a new index](#give-this-site-a-new-index).
 The check does not run while a run is in progress, while embeddings are off, or through the Workers for Platforms bridge.
 Through that bridge the plugin gets no creation time of the index, so it does not compare it.
 The check compares numbers first. Entries that the plugin has no record of can make the number high enough, and then the check does not find a missing one.
 A move does not check the other index, and it compares no creation time after a copy. That index is checked after you save its name and run.
+
+### Run a step with no WP-CLI
 
 The settings button runs one step.
 After that, WP-Cron runs one step about every minute until the run is done.
@@ -104,6 +110,7 @@ The reply gives `state`, `processed`, `embedded`, `after`, and `remaining`.
 Call it again while `state` is `step`.
 When `state` is `wait`, a new index is not ready yet. Wait 20 seconds or more, then call it again. WP-Cron tries again in about a minute too.
 The run is done when `state` is `done`.
+The button and the REST step also turn embeddings on when the index is ready. After that, `embed run` works.
 
 `wp skyphusion-ai embed retry` stores posts whose last store did not finish.
 The daily embeddings limit stops a retry on that post, as it stops a run step.
@@ -123,7 +130,8 @@ Search does not write the index.
 `wp skyphusion-ai embed purge` deletes the index and turns embeddings off.
 `wp skyphusion-ai embed delete-index` does the same only with `--yes`.
 The Delete index button on the settings screen does it too, after you select the box.
-An index that is already gone counts as deleted.
+An index that is already gone counts as deleted. The settings screen then says that the index is deleted.
+To use embeddings again, see [Give this site a new index](#give-this-site-a-new-index). `embed run` alone prints `embed_state=off`.
 After an update from 0.9.1, the first request on which an account can be read notes it. Until the first run, another account counts as not checked.
 Both commands refuse an index when the plugin cannot confirm that it belongs to this site.
 If no other site uses that index, delete it in the Cloudflare dashboard.
@@ -175,12 +183,12 @@ While the plugin uses the saved index, it does not change the name. It then says
 The entries of this site in the earlier index are removed when their post is hidden or deleted.
 When Cloudflare gives no clear answer, the store waits for the next retry.
 
-To give this site a new index:
+### Give this site a new index
 
 1. Remove the assistant Worker, if there is one.
 2. Press Delete index on the settings screen, or run `wp skyphusion-ai embed delete-index --yes`. This also deletes the entries of any other site that uses the index.
-3. Turn embeddings on and save an index name that was never used on this Cloudflare account.
-4. Press Run, or run `wp skyphusion-ai embed run`.
+3. On the settings screen, save an index name that was never used on this Cloudflare account. There is no WP-CLI command for this.
+4. Press Run the embedding sync, or call the [REST step](#run-a-step-with-no-wp-cli). This makes the index and turns embeddings on. After a step that made the index you can go on with `wp skyphusion-ai embed run`.
 5. Deploy the assistant Worker again, if you use it.
 
 The run stores all posts again. For about five minutes after it, search and the assistant can miss pages.
@@ -189,6 +197,8 @@ When two sites share one index, do these steps on both sites, with a different n
 Version 0.9.3 and earlier have no Delete index button.
 With no WP-CLI, a site on such a version needs Reset to change the name. First write down the plugin settings.
 Remove the assistant Worker, then use Reset. Reset clears all settings of the plugin and keeps the index in Cloudflare.
+Reset also keeps the plugin's own record of that index: the account ID, the index name, the creation time, and the marks of this install and this site. It keeps the list of waiting removals and the time of the last removal too.
+With these records the plugin can still know its index and end the removals after you save the account again. Uninstall deletes them.
 Save the account ID, the other settings and the new index name, then go on from step 4.
 When no site uses the earlier index, delete it in the Cloudflare dashboard.
 
