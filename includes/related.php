@@ -145,7 +145,7 @@ function skyphusion_ai_related_why( $metadata, $score, $own ) {
  * @return array{values: array<int, float>, metadata: array<string, mixed>, failed: bool}
  */
 function skyphusion_ai_related_stored( $post_id, $config, $credentials ) {
-	$empty = array(
+	$empty  = array(
 		'values'   => array(),
 		'metadata' => array(),
 		'failed'   => false,
