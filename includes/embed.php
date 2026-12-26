@@ -2160,13 +2160,14 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 		}
 		$count   = max( $place['count'], skyphusion_ai_embed_pending_count( $post_id, $place['account'], $place['index'] ) );
 		$result  = skyphusion_ai_embed_delete_passages( $post_id, $count, $place['account'], $place['index'], $credentials['token'] );
-		$written = 'missing' !== $result && ( 'removed' !== $result || ( isset( $before[ $at ] ) && '' === $place['hash'] ) );
+		$written = 'missing' !== $result && ( 'removed' !== $result || ( isset( $before[ $at ] ) && '' === $place['hash'] && empty( $place['emptied'] ) ) );
 		$waits   = $written && skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $count );
 		if ( 'removed' === $result || 'missing' === $result ) {
 			$deleted = true;
 
 			$sent_to[ skyphusion_ai_embed_place_key( $place['account'], $place['index'] ) ] = true;
 			// A store of a place with no hash can still arrive, so one more delete waits.
+			// It does not wait when only a removal that failed made the hash empty.
 			// That one finds no recorded place, and it ends the row.
 			if ( $written && ! $waits ) {
 				$blocked = true;
@@ -2180,6 +2181,9 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 		}
 		// The same here: the entry may be gone, so it is stored again.
 		if ( 'held' !== $result ) {
+			if ( '' !== $place['hash'] ) {
+				$places[ $at ]['emptied'] = true;
+			}
 			$places[ $at ]['hash'] = '';
 		}
 		// A request that was not sent does not fail. The row waits for its account.

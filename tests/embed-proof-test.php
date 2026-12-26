@@ -1800,6 +1800,31 @@ foreach (array('no other request' => false, 'another request records the place' 
     $pf_saved = $GLOBALS['cfais_embed_meta'][995][skyphusion_ai_embed_places_key()];
     expect('each place of a refused removal has a time key: ' . $pf_case, array($pf_state, array_column($pf_saved, 'index'), count(array_column($pf_saved, 'at')), $pf_warnings), array('blocked', array('other-index', 'skyphusion-ai'), 2, array()));
 }
+// A store that starts before, during or after the try that fails can still arrive, so one more delete waits.
+foreach (array('before', 'during', 'after') as $pf_when) {
+    pl_fresh();
+    pl_store(996, 2);
+    $pf_starts = static function () use ($pl_a) {
+        skyphusion_ai_embed_place_may_hold(996, $pl_a, 'skyphusion-ai', 2);
+    };
+    if ('before' === $pf_when) {
+        $pf_starts();
+    }
+    $GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+    if ('during' === $pf_when) {
+        pf_at('/delete_by_ids', $pf_starts);
+    }
+    $pf_state = pl_hide(996);
+    if ('after' === $pf_when) {
+        $pf_starts();
+    }
+    $GLOBALS['pl_fail'] = array();
+    skyphusion_ai_embed_retry_removals();
+    $pf_rows = array_column(skyphusion_ai_embed_pending_removals(), 'count', 'post_id');
+    $GLOBALS['pl_index']['a:skyphusion-ai']['p996'] = array('id' => 'p996');
+    skyphusion_ai_embed_retry_removals();
+    expect('one more delete waits for a store that starts ' . $pf_when . ' a removal that fails', array($pf_state, $pf_rows, pl_held('a:skyphusion-ai'), skyphusion_ai_embed_pending_removals()), array('blocked', array(996 => 2), array(), array()));
+}
 // A store of another place needs no more removals.
 pl_fresh();
 pl_store(994, 1);

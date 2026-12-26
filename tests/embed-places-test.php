@@ -915,9 +915,35 @@ expect('a rate limited delete keeps the removal and the place', array(pl_hide(69
 $GLOBALS['pl_fail'] = array();
 $GLOBALS['cfais_status'] = 200;
 skyphusion_ai_embed_retry_removals();
-expect('and the retry removes it after the limit', array(pl_held('a:skyphusion-ai'), pl_places(69), count(skyphusion_ai_embed_pending_removals())), array(array(), array(), 1));
+expect('and the retry removes it after the limit', array(pl_held('a:skyphusion-ai'), pl_places(69), count(skyphusion_ai_embed_pending_removals())), array(array(), array(), 0));
+expect('one delete that worked is enough', count(pl_sent('delete_by_ids')), 2);
+// The number of tries that fail does not change this.
+pl_fresh();
+pl_store(70, 2);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+pl_hide(70);
 skyphusion_ai_embed_retry_removals();
-expect('and one more delete ends the wait', skyphusion_ai_embed_pending_removals(), array());
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'notready');
+skyphusion_ai_embed_retry_removals();
+$GLOBALS['pl_fail'] = array();
+skyphusion_ai_embed_retry_removals();
+expect('one delete that worked is enough after three that failed', array(pl_held('a:skyphusion-ai'), skyphusion_ai_embed_pending_removals(), count(pl_sent('delete_by_ids'))), array(array(), array(), 4));
+// Each run sends at most 20 removals.
+pl_fresh();
+$pl_ids = range(1301, 1325);
+foreach ($pl_ids as $pl_id) {
+    pl_store($pl_id, 1);
+}
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+array_map('pl_hide', $pl_ids);
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['pl_log'] = array();
+$pl_left = array(count(skyphusion_ai_embed_pending_removals()));
+foreach (array(1, 2) as $pl_run) {
+    skyphusion_ai_embed_retry_removals();
+    $pl_left[] = count(skyphusion_ai_embed_pending_removals());
+}
+expect('25 removals that failed end in two runs, with one delete each', array($pl_left, count(pl_sent('delete_by_ids')), pl_held('a:skyphusion-ai')), array(array(25, 5, 0), 25, array()));
 
 // A private post is stored only when no assistant Worker can read this index.
 function pl_private_on()

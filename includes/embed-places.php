@@ -129,7 +129,7 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 			$bad[] = max( 1, (int) $place['count'] );
 			continue;
 		}
-		$places[] = array(
+		$checked = array(
 			'account' => $account,
 			'index'   => $index,
 			'count'   => max( 1, (int) $place['count'] ),
@@ -137,6 +137,11 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 			'absent'  => isset( $place['absent'] ) && is_array( $place['absent'] ) ? array_values( $place['absent'] ) : array(),
 			'at'      => skyphusion_ai_embed_at( $place ),
 		);
+		// A removal that failed made the hash empty, and no store was on its way.
+		if ( '' === $checked['hash'] && ! empty( $place['emptied'] ) ) {
+			$checked['emptied'] = true;
+		}
+		$places[] = $checked;
 	}
 	foreach ( $bad as $count ) {
 		$places = skyphusion_ai_embed_with_unknown( $places, array( 'count' => $count ) );
@@ -218,7 +223,9 @@ function skyphusion_ai_embed_places_merge( $mine, $before, $theirs ) {
 				$place['at']     = max( $place['at'], $other['at'] );
 			}
 			$place['hash'] = '';
-			$merged[]      = $place;
+			// The other change can be a store.
+			unset( $place['emptied'] );
+			$merged[] = $place;
 		}
 	}
 	return array_values( array_filter( $merged ) );
