@@ -198,7 +198,7 @@ function embed_place($id)
 if (!function_exists('maybe_unserialize')) {
     function maybe_unserialize($data)
     {
-        return is_string($data) && preg_match('/^[abisdN][:;]/', $data) ? unserialize($data) : $data;
+        return is_string($data) && preg_match('/^[abisdNO][:;]/', $data) ? unserialize($data) : $data;
     }
 }
 // The one database read the Worker deploy check makes.

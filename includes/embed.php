@@ -2078,6 +2078,7 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 			'count'   => max( 1, $kept_here, $sent ),
 			'hash'    => '',
 			'absent'  => array(),
+			'at'      => '',
 		);
 	}
 	$blocked   = false;
@@ -2389,7 +2390,7 @@ function skyphusion_ai_embed_pending_removals() {
 		$name    = (string) $option->option_name;
 		$row     = maybe_unserialize( $option->option_value );
 		$post_id = (int) substr( $name, strlen( $prefix ) );
-		if ( 1 > $post_id || ! isset( $row['count'], $row['account'], $row['index'] ) ) {
+		if ( 1 > $post_id || ! is_array( $row ) || ! isset( $row['count'], $row['account'], $row['index'] ) ) {
 			continue;
 		}
 		$pending[] = array(
@@ -2656,6 +2657,11 @@ const SKYPHUSION_AI_EMBED_RUN_FIRST = 200;
 const SKYPHUSION_AI_EMBED_RUN_ROWS = 200;
 
 /**
+ * Rows after which a run frees the posts that it loaded.
+ */
+const SKYPHUSION_AI_EMBED_RUN_FORGET = 200;
+
+/**
  * Seconds in which one run looks for its work.
  */
 const SKYPHUSION_AI_EMBED_RUN_SECONDS = 10;
@@ -2796,7 +2802,7 @@ function skyphusion_ai_embed_retry_removals( $seconds = SKYPHUSION_AI_EMBED_RUN_
 		}
 		$found[ $kind ][] = array( $row['tried'], $read, $row, $here );
 		++$read;
-		if ( 0 === $read % 200 ) {
+		if ( 0 === $read % SKYPHUSION_AI_EMBED_RUN_FORGET ) {
 			skyphusion_ai_embed_forget_batch();
 		}
 	}

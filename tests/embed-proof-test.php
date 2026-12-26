@@ -977,6 +977,19 @@ $GLOBALS['pl_stale']['options:' . skyphusion_ai_embed_pending_name(1, $pl_a, 'ol
 };
 expect('the list of 2,000 waiting removals is three queries', array(array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), $GLOBALS['wpdb']->lists, $pf_single), array(range(1, 2000), 3, 0));
 
+// A value that is not a list is not a waiting removal.
+pl_fresh();
+skyphusion_ai_embed_pending_write(1, $pl_a, 'old-index', 1);
+foreach (array('O:8:"stdClass":1:{s:5:"count";i:1;}', 'text', 's:4:"text";') as $pf_id => $pf_value) {
+    $GLOBALS['cfais_options'][skyphusion_ai_embed_pending_name(2 + $pf_id, $pl_a, 'old-index')] = $pf_value;
+}
+try {
+    $pf_read = array_column(skyphusion_ai_embed_pending_removals(), 'post_id');
+} catch (Error $pf_error) {
+    $pf_read = $pf_error->getMessage();
+}
+expect('a waiting removal whose value is not a list is left out', $pf_read, array(1));
+
 // A long list with public posts, and no time left after the first 200 rows.
 /** The ids of the posts that a run with no time left loads. */
 function pf_short_run()
@@ -1763,6 +1776,29 @@ foreach (array('a known place' => array('pl_store', 1), 'a place of version 0.9.
     pf_next();
     skyphusion_ai_embed_retry_removals();
     expect('a store that starts during a removal leaves one more removal waiting: ' . $pf_case, array($pf_state, $pf_rows, pl_held('a:skyphusion-ai'), pl_places(993)), array('removed', array(993 => 2), array(), array()));
+}
+// The delete of a waiting removal is refused, and the post has a place in another index only.
+foreach (array('no other request' => false, 'another request records the place' => true) as $pf_case => $pf_other) {
+    pl_fresh();
+    pl_saved('a');
+    pl_write(995, 1);
+    skyphusion_ai_embed_place_accepted(995, $pl_a, 'other-index', 1, 'a text');
+    skyphusion_ai_embed_pending_write(995, $pl_a, 'skyphusion-ai', 1);
+    $GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+    if ($pf_other) {
+        pf_at('/skyphusion-ai/delete_by_ids', static function () use ($pl_a) {
+            skyphusion_ai_embed_place_may_hold(995, $pl_a, 'skyphusion-ai', 1);
+        });
+    }
+    $pf_warnings = array();
+    set_error_handler(static function ($number, $text) use (&$pf_warnings) {
+        $pf_warnings[] = $text;
+        return true;
+    });
+    $pf_state = pl_hide(995);
+    restore_error_handler();
+    $pf_saved = $GLOBALS['cfais_embed_meta'][995][skyphusion_ai_embed_places_key()];
+    expect('each place of a refused removal has a time key: ' . $pf_case, array($pf_state, array_column($pf_saved, 'index'), count(array_column($pf_saved, 'at')), $pf_warnings), array('blocked', array('other-index', 'skyphusion-ai'), 2, array()));
 }
 // A store of another place needs no more removals.
 pl_fresh();
