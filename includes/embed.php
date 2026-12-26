@@ -2519,7 +2519,7 @@ function skyphusion_ai_embed_removal_pending( $post_id, $count ) {
 }
 
 /**
- * Write one kept removal and queue the next try.
+ * Write one kept removal and queue the next try. The row has its write time.
  *
  * @param int                $post_id Post id.
  * @param string             $account Account id of the place, or empty when it is not known.
@@ -2541,6 +2541,7 @@ function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, 
 		'count'   => max( 1, (int) $count, isset( $old['count'] ) ? (int) $old['count'] : 0 ),
 		'account' => $account,
 		'index'   => $index,
+		'at'      => skyphusion_ai_embed_now(),
 	);
 	if ( '' === $account && array() !== $absent ) {
 		$row['absent'] = array_values( $absent );
@@ -2806,6 +2807,21 @@ function skyphusion_ai_embed_upsert_lines( $config, $credentials, $lines ) {
 }
 
 /**
+ * The saved time when the index was made. The read is not cached.
+ *
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @return string Empty when no time is saved for this index.
+ */
+function skyphusion_ai_embed_made_at( $account, $index ) {
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( 'skyphusion_ai_embed_pin', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+	}
+	return skyphusion_ai_embed_pin( $account, $index );
+}
+
+/**
  * Store or remove one post. An unchanged post does not call the model.
  *
  * @param array<string, mixed> $post One post.
@@ -2962,6 +2978,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
 		return array( 'state' => 'blocked' );
 	}
+	$made  = skyphusion_ai_embed_made_at( $account, $current );
 	$saved = skyphusion_ai_embed_upsert_lines( $config, $credentials, $lines );
 	// The post can be hidden or deleted while the store is on the way.
 	$still = skyphusion_ai_embed_still_stored( $post_id, isset( $post['post_parent'] ) ? (int) $post['post_parent'] : 0 );
@@ -2982,7 +2999,9 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		return skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, max( $old, $new_count ), false );
 	}
 	// Until the extra passages are deleted, this place may hold the higher count.
-	skyphusion_ai_embed_place_accepted( $post_id, $account, $current, max( $old, $new_count ), $hash );
+	// With another index of this name by now, the place has no hash and the text is stored again.
+	$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
+	skyphusion_ai_embed_place_accepted( $post_id, $account, $current, max( $old, $new_count ), $held );
 	if ( $new_count < $old ) {
 		$drop = array();
 		$part = $new_count;
@@ -3007,7 +3026,8 @@ function skyphusion_ai_embed_sync_post( $post ) {
 			skyphusion_ai_embed_add_neurons( $after - $before );
 			return skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, $old, false );
 		}
-		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $new_count, $hash );
+		$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $new_count, $held );
 		// Old text of a public post is not hidden, so a deploy need not wait for it.
 		if ( ! skyphusion_ai_embed_is_public( $post_id ) ) {
 			skyphusion_ai_embed_removal_stamp();
@@ -3451,6 +3471,9 @@ function skyphusion_ai_embed_hashed_ids( $after ) {
 /**
  * Delete the index only when the admin asked.
  *
+ * Another request can make the index again before the records are cleared. So a
+ * place and a waiting removal that are written after the delete stay.
+ *
  * @param bool $confirmed True only after the admin asked.
  * @return array{state: string}
  */
@@ -3460,6 +3483,8 @@ function skyphusion_ai_embed_delete_index( $confirmed ) {
 	}
 	$config      = skyphusion_ai_embed_config();
 	$credentials = skyphusion_ai_embed_credentials();
+	// An index that is gone was deleted before this answer.
+	$until = skyphusion_ai_embed_now( SKYPHUSION_AI_EMBED_CLOCK_MARGIN );
 	if ( skyphusion_ai_cf_bridge_on() ) {
 		$proof = skyphusion_ai_embed_index_ours( $config ) ? 'ours' : 'foreign';
 	} else {
@@ -3475,6 +3500,7 @@ function skyphusion_ai_embed_delete_index( $confirmed ) {
 	}
 	if ( 'ours' === $proof ) {
 		$url    = skyphusion_ai_vectorize_url( $credentials['account_id'], (string) $config['index'], '' );
+		$until  = skyphusion_ai_embed_now( SKYPHUSION_AI_EMBED_CLOCK_MARGIN );
 		$result = skyphusion_ai_vectorize_request( 'DELETE', $url, $credentials['token'], '', 'application/json' );
 		// An index that is not there is deleted.
 		if ( is_wp_error( $result ) && ! skyphusion_ai_embed_error_is( $result, 'no_index' ) ) {
@@ -3502,12 +3528,14 @@ function skyphusion_ai_embed_delete_index( $confirmed ) {
 	// Only the rows and places of exactly this account and index are finished.
 	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
 	foreach ( (array) skyphusion_ai_embed_pending_removals() as $row ) {
-		if ( '' !== $account && $row['account'] === $account && $row['index'] === $config['index'] ) {
+		$mine = '' !== $account && $row['account'] === $account && $row['index'] === $config['index'];
+		// The row is read again here, because another request can write it during this loop.
+		if ( $mine && skyphusion_ai_embed_at( skyphusion_ai_embed_pending_read( $row['name'] ) ) < $until ) {
 			skyphusion_ai_embed_removal_forget( $row['name'] );
 		}
 	}
 	foreach ( skyphusion_ai_embed_recorded_ids() as $post_id ) {
-		skyphusion_ai_embed_place_drop( $post_id, $account, (string) $config['index'] );
+		skyphusion_ai_embed_place_drop( $post_id, $account, (string) $config['index'], null, $until );
 	}
 	return array( 'state' => 'deleted' );
 }
@@ -5121,7 +5149,7 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		// Each place keeps the hash of the text that it holds, not the last one stored elsewhere.
 		$hash  = skyphusion_ai_embed_place_hash( $post_id, $account, $current );
 		$count = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, $account, $current ) );
-		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $count, $hash );
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $count, $hash, false, true );
 		// A target that may hold more passages is stored again, which trims it. It is also
 		// stored again when another request stored a new text during the copy.
 		$there = skyphusion_ai_embed_place_count( $post_id, $account, $target );

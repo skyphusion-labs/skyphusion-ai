@@ -2,10 +2,11 @@
 /**
  * The place of each stored entry: which account and which index hold it.
  *
- * A place record is {account, index, count, hash}. A record written by
- * version 0.9.1 has no place. It is read as one entry with an empty account,
- * the "place not known" entry, which also keeps the list `absent`: the
- * places where a read by id did not find it.
+ * A place record is {account, index, count, hash, at}. The time `at` is when
+ * the place was written last. A record of version 0.9.3 or earlier has no
+ * time. A record written by version 0.9.1 has no place. It is read as one
+ * entry with an empty account, the "place not known" entry, which also keeps
+ * the list `absent`: the places where a read by id did not find it.
  *
  * @package Skyphusion_AI
  */
@@ -13,6 +14,11 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+
+/**
+ * Seconds by which the clocks of two servers of one site can differ.
+ */
+const SKYPHUSION_AI_EMBED_CLOCK_MARGIN = 5;
 
 /**
  * Post meta with the places of one post. The underscore keeps it protected.
@@ -66,6 +72,29 @@ function skyphusion_ai_embed_place_key( $account, $index ) {
 }
 
 /**
+ * The time now for a record, or a time that is some seconds earlier.
+ *
+ * It is text of a fixed length, so two times compare in the right order.
+ *
+ * @param int $less Seconds to take off.
+ * @return string
+ */
+function skyphusion_ai_embed_now( $less = 0 ) {
+	return sprintf( '%.6F', microtime( true ) - $less );
+}
+
+/**
+ * The time when a place or a waiting removal was written.
+ *
+ * @param array<string, mixed> $row Stored data.
+ * @return string Empty when the record has no valid time. That is earlier than every time.
+ */
+function skyphusion_ai_embed_at( $row ) {
+	$at = isset( $row['at'] ) && is_string( $row['at'] ) ? $row['at'] : '';
+	return 1 === preg_match( '/^\d{10}\.\d{6}\z/', $at ) ? $at : '';
+}
+
+/**
  * The stored places meta of one post, checked. Empty when there is none.
  *
  * A row whose account or index does not fit its grammar is not used as a
@@ -103,6 +132,7 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 			'count'   => max( 1, (int) $place['count'] ),
 			'hash'    => (string) $place['hash'],
 			'absent'  => isset( $place['absent'] ) && is_array( $place['absent'] ) ? array_values( $place['absent'] ) : array(),
+			'at'      => skyphusion_ai_embed_at( $place ),
 		);
 	}
 	foreach ( $bad as $count ) {
@@ -142,6 +172,7 @@ function skyphusion_ai_embed_places( $post_id ) {
 			'count'   => max( 1, $parts ),
 			'hash'    => $hash,
 			'absent'  => array(),
+			'at'      => '',
 		),
 	);
 }
@@ -150,7 +181,8 @@ function skyphusion_ai_embed_places( $post_id ) {
  * Join the change of this request with the change of another request.
  *
  * A place that only one of them changed gets that change. A place that both
- * changed keeps the higher count and no hash, so its text is stored again.
+ * changed keeps the higher count, the later time and no hash, so its text is
+ * stored again.
  *
  * @param array<int, array<string, mixed>> $mine   Places that this request wants.
  * @param array<int, array<string, mixed>> $before Places that this request started from.
@@ -180,6 +212,7 @@ function skyphusion_ai_embed_places_merge( $mine, $before, $theirs ) {
 			foreach ( array_filter( array( $before, $theirs ) ) as $other ) {
 				$place['count']  = max( $place['count'], $other['count'] );
 				$place['absent'] = array_values( array_unique( array_merge( $place['absent'], $other['absent'] ) ) );
+				$place['at']     = max( $place['at'], $other['at'] );
 			}
 			$place['hash'] = '';
 			$merged[]      = $place;
@@ -258,6 +291,7 @@ function skyphusion_ai_embed_unknown_at( $places ) {
 /**
  * Record a place and what it holds. A store records it before the request as
  * one that may hold the entry, and again after Cloudflare accepts the write.
+ * Each time is a new write time, because the reply can come late.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id of the request URL.
@@ -265,9 +299,10 @@ function skyphusion_ai_embed_unknown_at( $places ) {
  * @param int    $count   Passage count now held there.
  * @param string $hash    Hash of the text stored there.
  * @param bool   $always  True to save the place also when it was recorded the same way before.
+ * @param bool   $old     True when nothing was written there, so a place on record keeps its time.
  * @return bool False when the record is not saved.
  */
-function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash, $always = false ) {
+function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash, $always = false, $old = false ) {
 	$account = skyphusion_ai_provider_account_id( $account );
 	$index   = skyphusion_ai_embed_index_name( $index );
 	if ( '' === $account || '' === $index ) {
@@ -282,6 +317,7 @@ function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count,
 		'count'   => max( 1, (int) $count ),
 		'hash'    => (string) $hash,
 		'absent'  => array(),
+		'at'      => $old && 0 <= $at ? $places[ $at ]['at'] : skyphusion_ai_embed_now(),
 	);
 	if ( 0 > $at ) {
 		$places[] = $place;
@@ -607,21 +643,23 @@ function skyphusion_ai_embed_stored_here( $post_id, $hash ) {
 /**
  * Forget one known place. The last one takes the hash and part count with it.
  *
- * A place that another request changed after the earlier read stays.
+ * A place that another request changed after the earlier read stays. So does a
+ * place that was written at the given time or later.
  *
  * @param int                                   $post_id Post id.
  * @param string                                $account Account id.
  * @param string                                $index   Index name.
  * @param array<int, array<string, mixed>>|null $before  Places of an earlier read, or null to read them now.
+ * @param string                                $until   Time of a record, or empty to forget the place whenever it was written.
  * @return void
  */
-function skyphusion_ai_embed_place_drop( $post_id, $account, $index, $before = null ) {
+function skyphusion_ai_embed_place_drop( $post_id, $account, $index, $before = null, $until = '' ) {
 	if ( null === $before ) {
 		$before = skyphusion_ai_embed_places( $post_id );
 	}
 	$places = $before;
 	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
-	if ( 0 > $at ) {
+	if ( 0 > $at || ( '' !== $until && $until <= $places[ $at ]['at'] ) ) {
 		return;
 	}
 	unset( $places[ $at ] );
@@ -652,6 +690,7 @@ function skyphusion_ai_embed_with_unknown( $places, $row ) {
 			'count'   => max( 1, (int) $row['count'] ),
 			'hash'    => '',
 			'absent'  => array_values( $absent ),
+			'at'      => '',
 		);
 		return $places;
 	}
@@ -794,8 +833,9 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 		return new WP_Error( 'skyphusion_ai_embed', 'The index is not known to be the index of this site.' );
 	}
 	foreach ( array_chunk( $unread, 20 ) as $chunk ) {
-		$ids  = array_map( 'skyphusion_ai_embed_vector_id', $chunk );
-		$held = skyphusion_ai_embed_read_rows( $ids, $account, $index, $token );
+		$ids   = array_map( 'skyphusion_ai_embed_vector_id', $chunk );
+		$asked = skyphusion_ai_embed_now();
+		$held  = skyphusion_ai_embed_read_rows( $ids, $account, $index, $token );
 		if ( is_wp_error( $held ) ) {
 			return $held;
 		}
@@ -825,6 +865,7 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 					$known['account'] = $account;
 					$known['index']   = $index;
 					$known['absent']  = array();
+					$known['at']      = $asked;
 					$places[]         = $known;
 				} elseif ( $places[ $there ]['count'] < $known['count'] ) {
 					// More passages than this place has on record. The next store drops them.

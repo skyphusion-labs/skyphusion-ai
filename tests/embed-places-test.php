@@ -306,6 +306,28 @@ function pl_legacy($id, $place = 'a:skyphusion-ai')
     }
 }
 
+/** Make each write time in the records this many seconds older. */
+function pl_aged($seconds = 60)
+{
+    $older = static function ($row) use ($seconds) {
+        if (is_array($row) && '' !== ($row['at'] ?? '')) {
+            $row['at'] = sprintf('%.6F', $row['at'] - $seconds);
+        }
+        return $row;
+    };
+    $key = skyphusion_ai_embed_places_key();
+    foreach ($GLOBALS['cfais_embed_meta'] as $id => $meta) {
+        if (isset($meta[$key])) {
+            $GLOBALS['cfais_embed_meta'][$id][$key] = array_map($older, $meta[$key]);
+        }
+    }
+    foreach ($GLOBALS['cfais_options'] as $name => $row) {
+        if (0 === strpos($name, skyphusion_ai_embed_pending_prefix())) {
+            $GLOBALS['cfais_options'][$name] = $older($row);
+        }
+    }
+}
+
 function pl_held($place)
 {
     $ids = array_keys($GLOBALS['pl_index'][$place] ?? array());
@@ -1087,6 +1109,7 @@ pl_store(17, 1);
 pl_index_name('skyphusion-ai');
 pl_legacy(18);
 $GLOBALS['wpdb']->ids = array('16', '17');
+pl_aged();
 expect('N32 the index is deleted', skyphusion_ai_embed_delete_index(true)['state'], 'deleted');
 expect('N32 its records are finished', array(pl_places(16), skyphusion_ai_embed_hash_get(16)), array(array(), ''));
 expect('N32 the other index and the unknown record stay', array(pl_places(17), pl_places(18)), array(array('a:other-index:1'), array(':' . ':1')));
@@ -1441,6 +1464,7 @@ pl_fresh();
 pl_store(710, 1);
 $GLOBALS['wpdb']->ids = array(710);
 $GLOBALS['pl_missing'] = array('a:skyphusion-ai' => true);
+pl_aged();
 expect('S5 S7 delete of an index that is gone runs the cleanup', array(skyphusion_ai_embed_delete_index(true)['state'], skyphusion_ai_embed_config()['created'], pl_places(710)), array('deleted', 0, array()));
 pl_fresh();
 update_option('skyphusion_ai_embed_cursor', array('after' => 9), false);
