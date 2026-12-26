@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.3
+Stable tag: 0.9.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -298,6 +298,20 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.4 =
+
+* Cloudflare can accept an entry and not keep it when an index is made again under a used name. The plugin now checks an index that it makes, or that it accepts for the first time. The check starts about 10 minutes after the run ends, and needs WP-Cron.
+* When posts are missing, the plugin stores them again, at most 2 times in 24 hours. Each time spends Workers AI neurons, within the daily embeddings limit.
+* The settings screen and `wp skyphusion-ai embed status` show the number of posts that are still not complete after that. To give the site a new index, see docs/embed-cli.md.
+* An update from 0.9.3 does not start this check for the index that you use now. If you deleted that index before and made it again under the same name, run `wp skyphusion-ai embed rebuild` once. It stores all posts again and spends neurons.
+* For some seconds after an index is made, Cloudflare can refuse a write to it. A run now waits and tries again. It does not count the post as failed.
+* The Embeddings settings have a Delete index button with a box to confirm. A message then says what to do next. An index name that is not saved gives a message that says why.
+* A move copies posts with more than 20 passages. It names the reason when it stops, and counts the posts that the index did not return in full.
+* Related posts work for a post with more than 20 passages. A failed read keeps the saved list.
+* No fatal error on WordPress 6.9 with version 0.1.1 to 0.4.1 of the AI plugin. The provider does not register there, and a notice in the admin area says so.
+* The daily total of neurons now includes a store that called the model and then failed.
+* General upkeep of the index records. A long list of waiting removals is done in parts.
+
 = 0.9.3 =
 
 * After you update: press Run, or run `wp skyphusion-ai embed run`. Then look above Index name in the Embeddings settings. If the screen says that the name is already in use, remove the assistant Worker if the site has one, save another index name, and press Run again.
@@ -510,6 +524,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 * Settings screen, WP-CLI command, search box, keyboard search, and optional chat button.
 
 == Upgrade Notice ==
+
+= 0.9.4 =
+The plugin now checks a new search index after a run and stores missing entries again. The update does not check the index you use now. If you made that index again under a used name, run wp skyphusion-ai embed rebuild once. That spends neurons.
 
 = 0.9.3 =
 Press Run after the update. If the Embeddings settings say that the index name is already in use, remove the assistant Worker if the site has one, save another index name, and press Run again. Each site needs its own index name.
