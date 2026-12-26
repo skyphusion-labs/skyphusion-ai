@@ -2053,6 +2053,7 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 	$unreached = false;
 	$kept      = false;
 	$deleted   = false;
+	$sent_to   = array();
 	foreach ( $places as $at => $place ) {
 		if ( '' === $place['account'] ) {
 			if ( '' === $account ) {
@@ -2088,7 +2089,8 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 			}
 			if ( 'removed' === $result || 'missing' === $result ) {
 				skyphusion_ai_embed_removal_forget( $name );
-				$deleted = true;
+				$deleted         = true;
+				$sent_to[ $key ] = true;
 				unset( $places[ $at ] );
 				continue;
 			}
@@ -2113,6 +2115,8 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 		$waits   = $written && skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $count );
 		if ( 'removed' === $result || 'missing' === $result ) {
 			$deleted = true;
+
+			$sent_to[ skyphusion_ai_embed_place_key( $place['account'], $place['index'] ) ] = true;
 			// A store of a place with no hash can still arrive, so one more delete waits.
 			// That one finds no recorded place, and it ends the row.
 			if ( $written && ! $waits ) {
@@ -2152,8 +2156,15 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 		);
 	}
 	skyphusion_ai_embed_places_save( $post_id, array(), $before );
-	// A place that another request saved in the meantime keeps its record.
-	if ( array() === skyphusion_ai_embed_places_stored( $post_id ) ) {
+	// A place that another request saved in the meantime keeps its record. Its store can
+	// arrive after the delete, so one more delete of that place waits.
+	$stored = skyphusion_ai_embed_places_stored( $post_id );
+	foreach ( $stored as $place ) {
+		if ( isset( $sent_to[ skyphusion_ai_embed_place_key( $place['account'], $place['index'] ) ] ) ) {
+			skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $place['count'] );
+		}
+	}
+	if ( array() === $stored ) {
 		skyphusion_ai_embed_hash_set( $post_id, '' );
 		skyphusion_ai_embed_part_set( $post_id, 0 );
 		skyphusion_ai_embed_fail_set( $post_id, false );

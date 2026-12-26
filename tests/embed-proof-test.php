@@ -1631,6 +1631,32 @@ pf_at('/old-index/delete_by_ids', static function () use ($pl_a) {
 });
 skyphusion_ai_embed_retry_removals();
 expect('a copy that starts during a waiting removal keeps its record', pl_places(989), array('a:old-index:1', 'a:skyphusion-ai:1'));
+// A store starts after the delete of its place is sent, and it arrives later.
+foreach (array('a known place' => array('pl_store', 1), 'a place of version 0.9.1' => array('pl_legacy', 'a:skyphusion-ai')) as $pf_case => $pf_make) {
+    pl_fresh();
+    pl_saved('a');
+    pl_made('a:skyphusion-ai', skyphusion_ai_embed_mark());
+    $pf_make[0](993, $pf_make[1]);
+    $GLOBALS['wpdb'] = new Pl_Selecting_Db();
+    pf_next();
+    pf_at('/delete_by_ids', static function () use ($pl_a) {
+        skyphusion_ai_embed_place_may_hold(993, $pl_a, 'skyphusion-ai', 2);
+    });
+    $pf_state = pl_hide(993);
+    $GLOBALS['pl_index']['a:skyphusion-ai']['p993'] = array('id' => 'p993');
+    $pf_rows = array_column(skyphusion_ai_embed_pending_removals(), 'count', 'post_id');
+    pf_next();
+    skyphusion_ai_embed_retry_removals();
+    expect('a store that starts during a removal leaves one more removal waiting: ' . $pf_case, array($pf_state, $pf_rows, pl_held('a:skyphusion-ai'), pl_places(993)), array('removed', array(993 => 2), array(), array()));
+}
+// A store of another place needs no more removals.
+pl_fresh();
+pl_store(994, 1);
+pf_at('/delete_by_ids', static function () use ($pl_a) {
+    skyphusion_ai_embed_place_may_hold(994, $pl_a, 'other-index', 1);
+});
+$pf_state = pl_hide(994);
+expect('a store of another place during a removal leaves no removal waiting', array($pf_state, skyphusion_ai_embed_pending_removals(), pl_places(994)), array('removed', array(), array('a:other-index:1')));
 // The index is made again before the reply to a store is read.
 foreach (array('/upsert' => 1, '/delete_by_ids' => 3) as $pf_path => $pf_parts) {
     pl_fresh();
