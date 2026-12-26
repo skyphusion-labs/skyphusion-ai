@@ -171,14 +171,32 @@ While the plugin uses the saved index, it does not change the name. It then says
 The entries of this site in the earlier index are removed when their post is hidden or deleted.
 When Cloudflare gives no clear answer, the store waits for the next retry.
 
-Limits:
+To give this site a new index:
+
+1. Remove the assistant Worker, if there is one.
+2. Press Delete index on the settings screen, or run `wp skyphusion-ai embed delete-index --yes`. This also deletes the entries of any other site that uses the index.
+3. Turn embeddings on and save an index name that was never used on this Cloudflare account.
+4. Press Run, or run `wp skyphusion-ai embed run`.
+5. Deploy the assistant Worker again, if you use it.
+
+The run stores all posts again. For about five minutes after it, search and the assistant can miss pages.
+When two sites share one index, do these steps on both sites, with a different name on each.
+
+Version 0.9.3 and earlier have no Delete index button.
+With no WP-CLI, a site on such a version needs Reset to change the name. First write down the plugin settings.
+Remove the assistant Worker, then use Reset. Reset clears all settings of the plugin and keeps the index in Cloudflare.
+Save the account ID, the other settings and the new index name, then go on from step 4.
+When no site uses the earlier index, delete it in the Cloudflare dashboard.
+
+Limits (see also the advisory GHSA-cfqx-qj3w-732w):
 
 - A copy of a site on the same account passes as the original. Clear the account ID and the token on the copy.
-- Two sites can already share an index with no description. When the entries that the plugin reads show the other site, both sites are refused. Each needs its own index name.
-- Two sites that shared an empty index with version 0.9.2 are not told apart. Each keeps the index until its entries show the other site.
+- The plugin reads the entries of an index with no description only at the first check after the update. An index that it accepted then is not refused later.
+- Two sites can already share an index with no description. When the entries that the plugin reads at that first check show the other site, both sites are refused. Each needs its own index name.
+- Two sites that shared an empty index with version 0.9.2 are not told apart. Each accepts the index at its first check when no entry shows the other site, and keeps it after that.
 - The read of 40 entries can miss another site. An entry that version 0.9.1 or earlier stored does not name its site.
 - One request keeps a good answer for up to 30 seconds. A change of the index in that time is not seen.
-- Another site can delete an index with no description and make it again. The plugin can accept that index when it has not saved the creation time and the new entries cannot be read yet. This can take about a minute.
+- Another site can delete an index with no description and make it again. If the other site has 0.9.2, that index can be accepted by mistake for about a minute after it is made again. If the other site has 0.9.1 or earlier, this is possible at any time before the first check. An index that was accepted stays accepted.
 - A site that is not updated can still write into an index that it shares.
 - A removal from a recorded place does not check the owner. It can remove the entry of another site that has the same post id in a shared index. The other site then rebuilds its index.
 - Uninstall leaves the entries in the index and deletes the list of waiting removals. If you install the plugin again, it does not know its earlier index. Save another index name, or delete the earlier index in the Cloudflare dashboard.
