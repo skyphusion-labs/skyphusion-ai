@@ -3981,12 +3981,13 @@ function skyphusion_ai_embed_notice_key() {
 /**
  * Keep one message for the next admin screen.
  *
- * @param string $text Message.
+ * @param string $text    Message.
+ * @param bool   $success True for the message of an action that worked. It is kept as a list with one text.
  * @return void
  */
-function skyphusion_ai_embed_notice( $text ) {
+function skyphusion_ai_embed_notice( $text, $success = false ) {
 	if ( function_exists( 'set_transient' ) ) {
-		set_transient( skyphusion_ai_embed_notice_key(), (string) $text, 300 );
+		set_transient( skyphusion_ai_embed_notice_key(), $success ? array( (string) $text ) : (string) $text, 300 );
 	}
 }
 
@@ -4004,6 +4005,9 @@ function skyphusion_ai_embed_print_notice() {
 		$stored = get_transient( skyphusion_ai_embed_notice_key() );
 		if ( is_string( $stored ) && '' !== $stored ) {
 			$messages[] = $stored;
+			delete_transient( skyphusion_ai_embed_notice_key() );
+		} elseif ( is_array( $stored ) && isset( $stored[0] ) && is_string( $stored[0] ) ) {
+			echo '<div class="notice notice-success"><p>' . esc_html( $stored[0] ) . '</p></div>';
 			delete_transient( skyphusion_ai_embed_notice_key() );
 		}
 	}
@@ -4694,7 +4698,7 @@ function skyphusion_ai_embed_render_delete() {
 	if ( function_exists( 'wp_nonce_field' ) ) {
 		wp_nonce_field( 'skyphusion_ai_embed_delete' );
 	}
-	echo '<p>' . esc_html__( 'Delete index removes the index from Cloudflare and turns embeddings off. The posts of this site stay. To start again, turn embeddings on, save an index name that was never used, then run the embedding sync. The run stores every post again.', 'skyphusion-ai' ) . '</p>';
+	echo '<p>' . esc_html__( 'Delete index removes the index from Cloudflare and turns embeddings off. The posts of this site stay. To start again, save an index name that was never used, then press Run the embedding sync. The run turns embeddings on and stores every post again.', 'skyphusion-ai' ) . '</p>';
 	echo '<p><label><input type="checkbox" name="skyphusion_ai_embed_delete_confirm" value="1" required /> ' . esc_html__( 'I want to delete the index.', 'skyphusion-ai' ) . '</label></p>';
 	echo '<button type="submit">' . esc_html__( 'Delete index', 'skyphusion-ai' ) . '</button>';
 	echo '</form>';
@@ -4825,7 +4829,9 @@ function skyphusion_ai_embed_handle_delete() {
 	$result = skyphusion_ai_embed_delete_index( isset( $_POST['skyphusion_ai_embed_delete_confirm'] ) );
 	if ( 'not_ours' === ( $result['reason'] ?? '' ) ) {
 		skyphusion_ai_embed_notice( skyphusion_ai_embed_not_ours_text() );
-	} elseif ( 'deleted' !== $result['state'] ) {
+	} elseif ( 'deleted' === $result['state'] ) {
+		skyphusion_ai_embed_notice( __( 'The index is deleted. To store the posts again, save an index name that was never used, then press Run the embedding sync.', 'skyphusion-ai' ), true );
+	} else {
 		skyphusion_ai_embed_notice( __( 'The index was not deleted. Select the box and press Delete index again. If this message comes back, check the Cloudflare account ID and the API token.', 'skyphusion-ai' ) );
 	}
 	skyphusion_ai_embed_redirect();

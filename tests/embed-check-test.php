@@ -418,19 +418,51 @@ expect('the screen has the Delete index form only with an index', $ck_shown, arr
 $ck_can = $GLOBALS['cfais_can']['manage_options'] ?? null;
 $GLOBALS['cfais_can']['manage_options'] = true;
 pl_fresh();
-pl_store(1211, 1);
-unset($_POST['skyphusion_ai_embed_delete_confirm']);
-$ck_deletes = array();
-foreach (array(false, true) as $ck_box) {
-    if ($ck_box) {
+$ck_screen = pl_screen();
+$ck_part = substr($ck_screen, (int) strpos($ck_screen, $ck_form));
+$ck_part = substr($ck_part, 0, (int) strpos($ck_part, '</form>'));
+expect('the form has a box that must be selected, and the button', array(
+    preg_match('/<input type="checkbox" name="skyphusion_ai_embed_delete_confirm" value="1" required \/>/', $ck_part),
+    preg_match('/<button type="submit">Delete index<\/button>/', $ck_part),
+), array(1, 1));
+$ck_not = 'The index was not deleted. Select the box and press Delete index again. If this message comes back, check the Cloudflare account ID and the API token.';
+$ck_gone = 'The index is deleted. To store the posts again, save an index name that was never used, then press Run the embedding sync.';
+foreach (array(
+    'the box is not selected' => array(false, null, 0, 'warning', $ck_not, 1),
+    'the read of the index is refused' => array(true, array('index' => 'refused'), 0, 'warning', $ck_not, 1),
+    'the delete is refused' => array(true, array('' => 'refused'), 1, 'warning', $ck_not, 1),
+    'the index is not of this site' => array(true, 'foreign', 0, 'warning', skyphusion_ai_embed_not_ours_text(), 1),
+    'the index is deleted' => array(true, null, 1, 'success', $ck_gone, 0),
+    'the index was already gone' => array(true, 'gone', 0, 'success', $ck_gone, 0),
+) as $ck_case => $ck_row) {
+    pl_fresh();
+    pl_store(1211, 1);
+    unset($_POST['skyphusion_ai_embed_delete_confirm']);
+    if ($ck_row[0]) {
         $_POST['skyphusion_ai_embed_delete_confirm'] = '1';
+    }
+    if ('foreign' === $ck_row[1]) {
+        pl_made('a:skyphusion-ai', 'skyphusion-ai install ' . str_repeat('f', 32));
+    } elseif ('gone' === $ck_row[1]) {
+        $GLOBALS['pl_missing'] = array('a:skyphusion-ai' => 410);
+    } else {
+        $GLOBALS['pl_fail'] = (array) $ck_row[1];
     }
     delete_transient(skyphusion_ai_embed_notice_key());
     pf_next();
     skyphusion_ai_embed_handle_delete();
-    $ck_deletes[] = array(count(preg_grep('/^DELETE/', $GLOBALS['pl_log'])), strpos((string) get_transient(skyphusion_ai_embed_notice_key()), 'The index was not deleted.') === 0, skyphusion_ai_embed_config()['created']);
+    $ck_sent = count(preg_grep('/^DELETE/', $GLOBALS['pl_log']));
+    ob_start();
+    skyphusion_ai_embed_print_notice();
+    $ck_printed = ob_get_clean();
+    ob_start();
+    skyphusion_ai_embed_print_notice();
+    $ck_twice = ob_get_clean();
+    $ck_notice = '<div class="notice notice-' . $ck_row[3] . '"><p>' . esc_html($ck_row[4]) . '</p></div>';
+    expect('the message after Delete index: ' . $ck_case, array($ck_sent, substr_count($ck_printed, $ck_notice), substr_count($ck_printed, '<p>The index '), strpos($ck_twice, $ck_notice), skyphusion_ai_embed_config()['created']), array($ck_row[2], 1, 0 === strpos($ck_row[4], 'The index ') ? 1 : 0, false, $ck_row[5]));
 }
-expect('the form deletes the index only with the box selected', $ck_deletes, array(array(0, true, 1), array(1, false, 0)));
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['pl_missing'] = array();
 unset($_POST['skyphusion_ai_embed_delete_confirm']);
 if (null === $ck_can) {
     unset($GLOBALS['cfais_can']['manage_options']);
