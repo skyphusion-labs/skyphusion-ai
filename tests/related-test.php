@@ -415,6 +415,57 @@ expect('related posts read every stored passage', isset($related_ids_body['ids']
 expect('reading passages does not call the embeddings model', $GLOBALS['cfais_last_post'], array('marker' => 1));
 unset($GLOBALS['cfais_embed_meta'][6]['skyphusion_ai_embed_parts']);
 
+// Issue #360. This stand-in refuses a read of more than 20 ids, as Vectorize does.
+$related_reads = array();
+$related_refuse = '';
+$related_usable = 'p6-20';
+$GLOBALS['cfais_body_from_request'] = function ($body) use (&$related_reads, &$related_refuse, &$related_usable, $related_query) {
+    $sent = json_decode($body, true);
+    if (!isset($sent['ids'])) {
+        return 'query' === $related_refuse ? '{"success":false}' : $related_query;
+    }
+    $related_reads[] = count($sent['ids']);
+    if (count($sent['ids']) > 20 || 'read' === $related_refuse) {
+        return '{"success":false,"errors":[{"code":40007}]}';
+    }
+    $rows = array();
+    if (in_array($related_usable, $sent['ids'], true)) {
+        $rows[] = array('id' => $related_usable, 'values' => array(0.25, 0.5), 'metadata' => array('site' => 'shop.example'));
+    }
+    return wp_json_encode(array('success' => true, 'result' => $rows));
+};
+$GLOBALS['cfais_embed_meta'][6]['skyphusion_ai_embed_parts'] = '61';
+$GLOBALS['cfais_embed_post'] = $related_page;
+$related_list_key = skyphusion_ai_related_list_key();
+
+related_clear();
+expect('a post with 61 passages gets related posts', count(skyphusion_ai_related_rows($related_page)), 5);
+expect('no read has more than 20 ids, and reading stops at the first usable row', $related_reads, array(20, 20));
+
+$related_reads = array();
+$related_usable = 'none';
+expect('a post that is not in the index has no rows', skyphusion_ai_related_rows($related_page, $related_failed), array());
+expect('every passage is asked for, 20 at a time', $related_reads, array(20, 20, 20, 1));
+expect('a post that is not in the index is not a failed read', $related_failed, false);
+
+$related_usable = 'p6';
+foreach (array('read', 'query') as $related_refuse) {
+    $GLOBALS['cfais_embed_meta'][6][$related_list_key] = array('earlier');
+    $GLOBALS['cfais_cli_log'] = array();
+    skyphusion_ai_related_cli(array('refresh', '6'), array());
+    $related_log = implode("\n", $GLOBALS['cfais_cli_log']);
+    expect('a refused ' . $related_refuse . ' keeps the saved list', $GLOBALS['cfais_embed_meta'][6][$related_list_key], array('earlier'));
+    expect('a refused ' . $related_refuse . ' is reported as failed', strpos($related_log, "related_saved=0\nrelated_failed=1") !== false, true);
+}
+$related_refuse = 'read';
+$GLOBALS['skyphusion_ai_embed_posts'] = array($related_page);
+$related_all = skyphusion_ai_related_refresh_all(5);
+expect('a refresh of all posts counts the failed post', array($related_all['saved'], $related_all['failed']), array(0, 1));
+
+unset($GLOBALS['cfais_body_from_request']);
+unset($GLOBALS['cfais_embed_meta'][6]['skyphusion_ai_embed_parts']);
+unset($GLOBALS['cfais_embed_meta'][6][$related_list_key]);
+
 unset($GLOBALS['cfais_settings']);
 unset($GLOBALS['cfais_bodies']);
 unset($GLOBALS['skyphusion_ai_embed_posts']);

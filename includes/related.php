@@ -136,54 +136,61 @@ function skyphusion_ai_related_why( $metadata, $score, $own ) {
 /**
  * Read one stored vector and its metadata.
  *
- * An empty values list means this post is not in the index.
+ * An empty values list means this post is not in the index, unless failed is
+ * true. Then the index did not answer the question.
  *
  * @param int                   $post_id     Post id.
  * @param array<string, mixed>  $config      Saved choices.
  * @param array<string, string> $credentials Account id and token.
- * @return array{values: array<int, float>, metadata: array<string, mixed>}
+ * @return array{values: array<int, float>, metadata: array<string, mixed>, failed: bool}
  */
 function skyphusion_ai_related_stored( $post_id, $config, $credentials ) {
 	$empty = array(
 		'values'   => array(),
 		'metadata' => array(),
+		'failed'   => false,
 	);
-	$url   = skyphusion_ai_vectorize_url( $credentials['account_id'], (string) $config['index'], 'get_by_ids' );
-	$count = skyphusion_ai_embed_part_count( $post_id );
-	$body  = wp_json_encode( array( 'ids' => skyphusion_ai_embed_passage_ids( $post_id, $count ) ) );
-	$read  = skyphusion_ai_vectorize_request( 'POST', $url, $credentials['token'], (string) $body, 'application/json' );
-	if ( is_wp_error( $read ) ) {
-		return $empty;
-	}
-	$rows = array();
-	if ( isset( $read['result'] ) && is_array( $read['result'] ) && isset( $read['result'][0] ) ) {
-		$rows = $read['result'];
-	} elseif ( isset( $read['result']['vectors'] ) && is_array( $read['result']['vectors'] ) ) {
-		$rows = $read['result']['vectors'];
-	}
-	foreach ( $rows as $row ) {
-		if ( ! is_array( $row ) || ! isset( $row['values'] ) || ! is_array( $row['values'] ) ) {
-			continue;
+	$failed = array_merge( $empty, array( 'failed' => true ) );
+	$url    = skyphusion_ai_vectorize_url( $credentials['account_id'], (string) $config['index'], 'get_by_ids' );
+	$ids    = skyphusion_ai_embed_passage_ids( $post_id, skyphusion_ai_embed_part_count( $post_id ) );
+	// Vectorize accepts at most 20 ids in one get_by_ids request (issue #360).
+	foreach ( array_chunk( $ids, 20 ) as $group ) {
+		$body = wp_json_encode( array( 'ids' => $group ) );
+		$read = skyphusion_ai_vectorize_request( 'POST', $url, $credentials['token'], (string) $body, 'application/json' );
+		if ( is_wp_error( $read ) ) {
+			return $failed;
 		}
-		$values = array();
-		foreach ( $row['values'] as $number ) {
-			if ( ! is_numeric( $number ) ) {
-				return $empty;
+		$rows = array();
+		if ( isset( $read['result'] ) && is_array( $read['result'] ) && isset( $read['result'][0] ) ) {
+			$rows = $read['result'];
+		} elseif ( isset( $read['result']['vectors'] ) && is_array( $read['result']['vectors'] ) ) {
+			$rows = $read['result']['vectors'];
+		}
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || ! isset( $row['values'] ) || ! is_array( $row['values'] ) ) {
+				continue;
 			}
-			$values[] = (float) $number;
+			$values = array();
+			foreach ( $row['values'] as $number ) {
+				if ( ! is_numeric( $number ) ) {
+					return $failed;
+				}
+				$values[] = (float) $number;
+			}
+			$metadata = array();
+			if ( isset( $row['metadata'] ) && is_array( $row['metadata'] ) ) {
+				$metadata = $row['metadata'];
+			}
+			// An entry of another site under this id is not the stored post.
+			if ( ! skyphusion_ai_embed_row_is_ours( $metadata ) ) {
+				continue;
+			}
+			return array(
+				'values'   => $values,
+				'metadata' => $metadata,
+				'failed'   => false,
+			);
 		}
-		$metadata = array();
-		if ( isset( $row['metadata'] ) && is_array( $row['metadata'] ) ) {
-			$metadata = $row['metadata'];
-		}
-		// An entry of another site under this id is not the stored post.
-		if ( ! skyphusion_ai_embed_row_is_ours( $metadata ) ) {
-			continue;
-		}
-		return array(
-			'values'   => $values,
-			'metadata' => $metadata,
-		);
 	}
 	return $empty;
 }
@@ -204,10 +211,12 @@ function skyphusion_ai_related_vector( $post_id, $config, $credentials ) {
 /**
  * Related pages for one post. This does not call the embeddings model.
  *
- * @param array<string, mixed> $post One post.
+ * @param array<string, mixed> $post   One post.
+ * @param bool                 $failed Set to true when a read of the index failed.
  * @return array<int, array<string, mixed>>
  */
-function skyphusion_ai_related_rows( $post ) {
+function skyphusion_ai_related_rows( $post, &$failed = false ) {
+	$failed = false;
 	$config = skyphusion_ai_embed_config();
 	if ( empty( $config['created'] ) || ! is_array( $post ) ) {
 		return array();
@@ -219,6 +228,7 @@ function skyphusion_ai_related_rows( $post ) {
 	$credentials = skyphusion_ai_embed_credentials();
 	$stored      = skyphusion_ai_related_stored( $post_id, $config, $credentials );
 	$vector      = $stored['values'];
+	$failed      = $stored['failed'];
 	if ( array() === $vector ) {
 		return array();
 	}
@@ -232,6 +242,7 @@ function skyphusion_ai_related_rows( $post ) {
 	);
 	$decoded = skyphusion_ai_vectorize_request( 'POST', $url, $credentials['token'], (string) $body, 'application/json' );
 	if ( is_wp_error( $decoded ) || ! isset( $decoded['result']['matches'] ) || ! is_array( $decoded['result']['matches'] ) ) {
+		$failed = true;
 		return array();
 	}
 	$rows  = array();
@@ -471,25 +482,33 @@ function skyphusion_ai_related_list_key() {
 /**
  * Build related lists now and store them. The embeddings model is not called.
  *
+ * A post whose read of the index failed keeps its earlier list.
+ *
  * @param array<int, mixed> $posts Posts to refresh.
- * @return array{state: string, saved: int}
+ * @return array{state: string, saved: int, failed: int}
  */
 function skyphusion_ai_related_refresh( $posts ) {
-	$saved = 0;
+	$saved  = 0;
+	$missed = 0;
 	foreach ( $posts as $post ) {
 		if ( ! is_array( $post ) ) {
 			continue;
 		}
 		$post_id = isset( $post['ID'] ) ? (int) $post['ID'] : 0;
-		$rows    = skyphusion_ai_related_rows( $post );
+		$rows    = skyphusion_ai_related_rows( $post, $failed );
+		if ( $failed ) {
+			++$missed;
+			continue;
+		}
 		if ( function_exists( 'update_post_meta' ) ) {
 			update_post_meta( $post_id, skyphusion_ai_related_list_key(), $rows );
 		}
 		++$saved;
 	}
 	return array(
-		'state' => 'refreshed',
-		'saved' => $saved,
+		'state'  => 'refreshed',
+		'saved'  => $saved,
+		'failed' => $missed,
 	);
 }
 
@@ -497,17 +516,19 @@ function skyphusion_ai_related_refresh( $posts ) {
  * Refresh the whole selection, one batch at a time. The embeddings model is not called.
  *
  * @param int $batch Batch size, or zero for the saved size.
- * @return array{state: string, saved: int, batches: int}
+ * @return array{state: string, saved: int, failed: int, batches: int}
  */
 function skyphusion_ai_related_refresh_all( $batch = 0 ) {
 	$sum            = array(
-		'state' => 'refreshed',
-		'saved' => 0,
+		'state'  => 'refreshed',
+		'saved'  => 0,
+		'failed' => 0,
 	);
 	$walk           = skyphusion_ai_embed_each_batch(
 		function ( $rows ) use ( &$sum ) {
-			$part          = skyphusion_ai_related_refresh( $rows );
-			$sum['saved'] += (int) $part['saved'];
+			$part           = skyphusion_ai_related_refresh( $rows );
+			$sum['saved']  += (int) $part['saved'];
+			$sum['failed'] += (int) $part['failed'];
 		},
 		$batch
 	);
@@ -560,6 +581,7 @@ function skyphusion_ai_related_cli( $args, $assoc_args ) {
 		}
 		WP_CLI::log( 'related_state=' . $result['state'] );
 		WP_CLI::log( 'related_saved=' . (string) $result['saved'] );
+		WP_CLI::log( 'related_failed=' . (string) $result['failed'] );
 		WP_CLI::log( 'related_batches=' . (string) ( $result['batches'] ?? 1 ) );
 		WP_CLI::log( 'embed_called=0' );
 		return;
