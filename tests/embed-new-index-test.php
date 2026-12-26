@@ -231,3 +231,59 @@ foreach (array('new' => 10, 'older' => 900) as $ni_name => $ni_age) {
     }
 }
 $GLOBALS['pl_fail'] = array();
+
+// The mark "emptied" is only for a place with an empty hash.
+pl_fresh();
+$ni_hash = hash('sha256', 'text');
+$ni_place = array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'count' => 1, 'at' => '');
+update_post_meta(1116, skyphusion_ai_embed_places_key(), array($ni_place + array('hash' => $ni_hash, 'emptied' => true)));
+update_post_meta(1117, skyphusion_ai_embed_places_key(), array($ni_place + array('hash' => '', 'emptied' => true)));
+$ni_full = skyphusion_ai_embed_places_stored(1116)[0];
+$ni_empty = skyphusion_ai_embed_places_stored(1117)[0];
+expect('a saved place with a full hash is read without the mark emptied', array($ni_full['hash'], isset($ni_full['emptied']), $ni_empty['emptied'] ?? false), array($ni_hash, false, true));
+
+/** Every option and every post record. */
+function ni_all_records()
+{
+    return array($GLOBALS['cfais_options'], $GLOBALS['cfais_embed_meta']);
+}
+
+// The list read of the ownership proof gets 40027. The index has no mark and no saved time, so the
+// entries decide. This site saved the index before, so an empty list would make it ours.
+pl_fresh();
+pl_saved('a');
+pl_made('a:skyphusion-ai');
+unset($GLOBALS['cfais_options']['skyphusion_ai_embed_pin']);
+$GLOBALS['pl_fail'] = array('list' => 'notready');
+$ni_had = ni_all_records();
+$ni_got = pf_ask();
+expect('a 410 with code 40027 to the list read of the proof changes no record', array($ni_got, $GLOBALS['pl_reads'], ni_all_records() === $ni_had), array('unread', array('GET a:skyphusion-ai', 'GET a:skyphusion-ai list'), true));
+
+// The create of an index gets 40027. A run empties the hashes before it sends the create, so the
+// records are read when the create arrives.
+pl_fresh();
+pf_no_record();
+pl_write(1119, 1);
+$GLOBALS['pl_missing'] = array('a:skyphusion-ai' => 410);
+$ni_had = null;
+$ni_creates = 0;
+$ni_request = $GLOBALS['cfais_after_request'];
+$GLOBALS['cfais_after_request'] = static function ($url, $args) use ($ni_request, &$ni_had, &$ni_creates) {
+    $reply = $ni_request($url, $args);
+    if ('POST' === $args['method'] && '/vectorize/v2/indexes' === substr($url, -21)) {
+        ++$ni_creates;
+        $ni_had = ni_all_records();
+        $GLOBALS['cfais_statuses'] = array(410);
+        $GLOBALS['cfais_last_request'] = array('url' => '', 'args' => array('body' => ''));
+        $GLOBALS['cfais_body_from_request'] = static function () {
+            $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+            return '{"success":false,"errors":[{"code":40027}]}';
+        };
+    }
+    return $reply;
+};
+pf_next();
+$ni_got = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config())['state'];
+$GLOBALS['cfais_after_request'] = $ni_request;
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('a 410 with code 40027 to the create of an index changes no record', array($ni_got, $ni_creates, ni_all_records() === $ni_had), array('blocked', 1, true));

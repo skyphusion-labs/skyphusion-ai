@@ -44,7 +44,7 @@ A post is split into passages of about 500 characters with a short overlap befor
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 `wp skyphusion-ai embed rebuild` stores the selection again.
 Those three commands and `embed retry` stop while embeddings are off, with `embed_state=off`.
-No WP-CLI command turns embeddings on. The Run the embedding sync button on the settings screen does, and so does the [REST step](#run-a-step-with-no-wp-cli).
+No command of this plugin turns embeddings on. The Run the embedding sync button on the settings screen does, and so does the [REST step](#run-a-step-with-no-wp-cli).
 They do not call the model in that case.
 
 Run and rebuild go in steps.
@@ -100,18 +100,6 @@ Through that bridge the plugin gets no creation time of the index, so it does no
 The check compares numbers first. Entries that the plugin has no record of can make the number high enough, and then the check does not find a missing one.
 A move does not check the other index, and it compares no creation time after a copy. That index is checked after you save its name and run.
 
-### Run a step with no WP-CLI
-
-The settings button runs one step.
-After that, WP-Cron runs one step about every minute until the run is done.
-A site with no WP-CLI and no WP-Cron can call the same step over REST.
-Send `POST /wp-json/skyphusion-ai/v1/embed/step` as an admin, with an optional `batch` parameter.
-The reply gives `state`, `processed`, `embedded`, `after`, and `remaining`.
-Call it again while `state` is `step`.
-When `state` is `wait`, a new index is not ready yet. Wait 20 seconds or more, then call it again. WP-Cron tries again in about a minute too.
-The run is done when `state` is `done`.
-The button and the REST step also turn embeddings on when the index is ready. After that, `embed run` works.
-
 `wp skyphusion-ai embed retry` stores posts whose last store did not finish.
 The daily embeddings limit stops a retry on that post, as it stops a run step.
 The retry then prints `embed_state=limit`, and the post stays failed for the next retry.
@@ -162,6 +150,18 @@ It does not call a model.
 
 There is no WP-CLI command for backfill, translation, or usage.
 
+## Run a step with no WP-CLI
+
+The settings button runs one step.
+After that, WP-Cron runs one step about every minute until the run is done.
+A site with no WP-CLI and no WP-Cron can call the same step over REST.
+Send `POST /wp-json/skyphusion-ai/v1/embed/step` as an admin, with an optional `batch` parameter.
+The reply gives `state`, `processed`, `embedded`, `after`, and `remaining`.
+Call it again while `state` is `step`.
+When `state` is `wait`, a new index is not ready yet. Wait 20 seconds or more, then call it again. WP-Cron tries again in about a minute too.
+The run is done when `state` is `done`.
+The button and the REST step also turn embeddings on when the index is ready. After that, `embed run` works.
+
 ## Whose index it is
 
 Two sites on one Cloudflare account can save the same index name.
@@ -187,16 +187,22 @@ When Cloudflare gives no clear answer, the store waits for the next retry.
 
 1. Remove the assistant Worker, if there is one.
 2. Press Delete index on the settings screen, or run `wp skyphusion-ai embed delete-index --yes`. This also deletes the entries of any other site that uses the index.
-3. On the settings screen, save an index name that was never used on this Cloudflare account. There is no WP-CLI command for this.
+3. On the settings screen, save an index name that was never used on this Cloudflare account. No command of this plugin does this.
 4. Press Run the embedding sync, or call the [REST step](#run-a-step-with-no-wp-cli). This makes the index and turns embeddings on. After a step that made the index you can go on with `wp skyphusion-ai embed run`.
 5. Deploy the assistant Worker again, if you use it.
 
 The run stores all posts again. For about five minutes after it, search and the assistant can miss pages.
+Each try that Cloudflare refuses can use the model for that post again, and it counts to the daily limit.
 When two sites share one index, do these steps on both sites, with a different name on each.
 
 Version 0.9.3 and earlier have no Delete index button.
 With no WP-CLI, a site on such a version needs Reset to change the name. First write down the plugin settings.
-Remove the assistant Worker, then use Reset. Reset clears all settings of the plugin and keeps the index in Cloudflare.
+Remove the assistant Worker, then use Reset. Reset keeps the index in Cloudflare.
+Reset clears the settings of this plugin and the saved prompts.
+It clears the usage counts, the search log and its insights, the assistant chats, and the activity list.
+It clears the backfill progress, the position of a run, the Worker records, the caches, and its other upkeep records.
+It also removes the approval of the Cloudflare connector for this plugin, and it stops the scheduled backfill.
+Reset keeps the text that the plugin wrote on posts, the records on each post, and a credential in `wp-config.php`.
 Reset also keeps the plugin's own record of that index: the account ID, the index name, the creation time, and the marks of this install and this site. It keeps the list of waiting removals and the time of the last removal too.
 With these records the plugin can still know its index and end the removals after you save the account again. Uninstall deletes them.
 Save the account ID, the other settings and the new index name, then go on from step 4.
