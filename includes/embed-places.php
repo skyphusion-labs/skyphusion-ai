@@ -440,6 +440,7 @@ function skyphusion_ai_embed_hidden_event() {
 	// A waiting removal has no place to find it by, so the private rule does not gate it.
 	skyphusion_ai_embed_retry_removals();
 	skyphusion_ai_embed_removal_ensure();
+	skyphusion_ai_embed_check_ensure();
 	$config = skyphusion_ai_embed_config();
 	if ( empty( $config['created'] ) ) {
 		return;

@@ -1658,16 +1658,7 @@ function skyphusion_ai_embed_ensure( $config ) {
 			}
 			foreach ( $ids as $post_id ) {
 				$after = $post_id;
-				if ( function_exists( 'wp_cache_delete' ) ) {
-					wp_cache_delete( $post_id, 'post_meta' );
-				}
-				$places = skyphusion_ai_embed_places( $post_id );
-				$before = $places;
-				$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
-				if ( 0 <= $at && '' !== $places[ $at ]['hash'] ) {
-					$places[ $at ]['hash'] = '';
-					skyphusion_ai_embed_places_save( $post_id, $places, $before );
-				}
+				skyphusion_ai_embed_unhash( $post_id, $account, $index );
 			}
 			$more = 200 === count( $ids );
 			skyphusion_ai_embed_forget_batch();
@@ -1687,7 +1678,7 @@ function skyphusion_ai_embed_ensure( $config ) {
 	if ( 'ours' !== $proof ) {
 		return array(
 			'state'  => 'blocked',
-			'reason' => $taken || 'foreign' === $proof ? 'name_taken' : '',
+			'reason' => skyphusion_ai_embed_name_reason( $taken, $proof ),
 		);
 	}
 	// The settings can change while Cloudflare answers.
@@ -1815,6 +1806,36 @@ function skyphusion_ai_embed_index_ours( $config ) {
  */
 function skyphusion_ai_embed_not_ours_text() {
 	return __( 'The index was not deleted. The plugin cannot confirm that the index with this name on the saved Cloudflare account belongs to this site. If no other site uses it, delete it in the Cloudflare dashboard.', 'skyphusion-ai' );
+}
+
+/**
+ * Why this site cannot use an index name.
+ *
+ * After a delete, Cloudflare can refuse the name while a read finds no index.
+ * That does not show an index of another site.
+ *
+ * @param bool   $taken True when Cloudflare refused to make the index because of its name.
+ * @param string $proof Answer of skyphusion_ai_embed_index_proof() after that.
+ * @return string name_taken, name_busy or empty.
+ */
+function skyphusion_ai_embed_name_reason( $taken, $proof ) {
+	if ( $taken && 'gone' === $proof ) {
+		return 'name_busy';
+	}
+	return $taken || 'foreign' === $proof ? 'name_taken' : '';
+}
+
+/**
+ * Text for one of these reasons.
+ *
+ * @param string $reason name_taken or name_busy.
+ * @return string
+ */
+function skyphusion_ai_embed_name_text( $reason ) {
+	if ( 'name_busy' === $reason ) {
+		return __( 'Cloudflare does not accept this index name yet. This can happen for some minutes after a delete. Wait and run again, or save an index name that was never used.', 'skyphusion-ai' );
+	}
+	return skyphusion_ai_embed_name_taken_text();
 }
 
 /**
@@ -3617,6 +3638,31 @@ function skyphusion_ai_embed_hashed_ids( $after ) {
 }
 
 /**
+ * Clear the text hash of a post for one index, so the next pass stores the post there again.
+ *
+ * The place stays, so the removal of its entries is still sent.
+ *
+ * @param int         $post_id Post id.
+ * @param string      $account Account id.
+ * @param string      $index   Index name.
+ * @param string|null $at_seen Write time that the caller judged. With another time nothing changes.
+ * @return void
+ */
+function skyphusion_ai_embed_unhash( $post_id, $account, $index, $at_seen = null ) {
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( $post_id, 'post_meta' );
+	}
+	$places = skyphusion_ai_embed_places( $post_id );
+	$before = $places;
+	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
+	if ( 0 > $at || '' === $places[ $at ]['hash'] || ( null !== $at_seen && $at_seen !== $places[ $at ]['at'] ) ) {
+		return;
+	}
+	$places[ $at ]['hash'] = '';
+	skyphusion_ai_embed_places_save( $post_id, $places, $before );
+}
+
+/**
  * Delete the index only when the admin asked.
  *
  * Another request can make the index again before the records are cleared. So a
@@ -3665,6 +3711,7 @@ function skyphusion_ai_embed_delete_index( $confirmed ) {
 		if ( function_exists( 'delete_option' ) ) {
 			delete_option( 'skyphusion_ai_embed_cursor' );
 			delete_option( 'skyphusion_ai_embed_pin' );
+			skyphusion_ai_embed_check_end();
 		}
 		$saved['created']      = 0;
 		$saved['enabled']      = 0;
@@ -4147,6 +4194,7 @@ function skyphusion_ai_embed_remove_some_hidden( $config, $credentials ) {
  * Save the admin's choice. This does not call the model.
  *
  * An index of this site keeps its name. A name that is in use can be changed.
+ * A name that is not saved gives a message.
  *
  * @param array<string, mixed> $posted Form fields.
  * @return array<string, mixed>
@@ -4158,7 +4206,8 @@ function skyphusion_ai_embed_apply( $posted ) {
 		$index = skyphusion_ai_embed_index_name( $posted['index'] );
 	}
 	$cursor = skyphusion_ai_embed_cursor();
-	$taken  = 'name_taken' === $cursor['reason'];
+	$taken  = '' !== $cursor['reason'];
+	$told   = array();
 	// A saved Worker reads the index by its name, so it is removed first.
 	if ( '' !== $index && $index !== $config['index'] && ( ! skyphusion_ai_embed_index_ours( $config ) || ( $taken && ! skyphusion_ai_embed_worker_in_use() ) ) ) {
 		// The new index is empty, so a run that stopped goes on from the first post.
@@ -4175,6 +4224,8 @@ function skyphusion_ai_embed_apply( $posted ) {
 		$config['created']      = 0;
 		$config['account']      = '';
 		$config['account_seen'] = '';
+	} elseif ( $index !== $config['index'] && '' !== trim( (string) ( $posted['index'] ?? '' ) ) ) {
+		$told[] = skyphusion_ai_embed_index_kept_text( '' !== $index, $taken );
 	}
 	if ( isset( $posted['post_types'] ) && is_array( $posted['post_types'] ) ) {
 		$config['post_types'] = skyphusion_ai_embed_names( $posted['post_types'] );
@@ -4206,7 +4257,7 @@ function skyphusion_ai_embed_apply( $posted ) {
 		$statuses = array( 'publish' );
 		if ( ! empty( $posted['private'] ) ) {
 			if ( skyphusion_ai_embed_worker_in_use() ) {
-				skyphusion_ai_embed_notice( skyphusion_ai_embed_private_refused_text() );
+				$told[] = skyphusion_ai_embed_private_refused_text();
 			} else {
 				$statuses[] = 'private';
 			}
@@ -4231,7 +4282,28 @@ function skyphusion_ai_embed_apply( $posted ) {
 		$config['limit'] = (int) $posted['limit'];
 	}
 	update_option( skyphusion_ai_embed_option_name(), $config, false );
+	if ( array() !== $told ) {
+		skyphusion_ai_embed_notice( implode( ' ', $told ) );
+	}
 	return skyphusion_ai_embed_config();
+}
+
+/**
+ * Why a posted index name was not saved.
+ *
+ * @param bool $valid True when the name fits the rule for index names.
+ * @param bool $taken True when the saved name cannot be used.
+ * @return string
+ */
+function skyphusion_ai_embed_index_kept_text( $valid, $taken ) {
+	if ( ! $valid ) {
+		return __( 'The index name was not changed. Use lowercase letters, digits and hyphens. Start with a letter. Use at most 32 characters.', 'skyphusion-ai' );
+	}
+	if ( ! skyphusion_ai_embed_worker_in_use() ) {
+		return __( 'The index name was not changed, because the plugin still uses the saved index. Press Delete index first, then save the new name.', 'skyphusion-ai' );
+	}
+	$text = __( 'The index name was not changed, because the assistant Worker reads the saved index. Remove the Worker first.', 'skyphusion-ai' );
+	return $taken ? $text : $text . ' ' . __( 'Then press Delete index, and save the new name.', 'skyphusion-ai' );
 }
 
 /**
@@ -4493,6 +4565,7 @@ function skyphusion_ai_embed_render() {
 	echo '<p>' . esc_html__( 'The count reads the posts in small steps, so a large store does not slow this screen. Count again after you change the choices below.', 'skyphusion-ai' ) . '</p>';
 	echo '<p>' . esc_html__( 'Password-protected posts stay out. The embeddings limit does not stop the other tools.', 'skyphusion-ai' ) . '</p>';
 	skyphusion_ai_embed_render_progress();
+	skyphusion_ai_embed_render_check();
 	skyphusion_ai_embed_render_unfinished();
 	skyphusion_ai_embed_render_private();
 	if ( skyphusion_ai_embed_index_confirmed( $config ) ) {
@@ -4579,6 +4652,26 @@ function skyphusion_ai_embed_render() {
 		wp_nonce_field( 'skyphusion_ai_embed_run' );
 	}
 	echo '<button type="submit">' . esc_html__( 'Run the embedding sync', 'skyphusion-ai' ) . '</button>';
+	echo '</form>';
+	if ( ! empty( $config['created'] ) ) {
+		skyphusion_ai_embed_render_delete();
+	}
+}
+
+/**
+ * The form that deletes the index.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_render_delete() {
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+	echo '<input type="hidden" name="action" value="skyphusion_ai_embed_delete" />';
+	if ( function_exists( 'wp_nonce_field' ) ) {
+		wp_nonce_field( 'skyphusion_ai_embed_delete' );
+	}
+	echo '<p>' . esc_html__( 'Delete index removes the index from Cloudflare and turns embeddings off. The posts of this site stay. To start again, turn embeddings on, save an index name that was never used, then run the embedding sync. The run stores every post again.', 'skyphusion-ai' ) . '</p>';
+	echo '<p><label><input type="checkbox" name="skyphusion_ai_embed_delete_confirm" value="1" required /> ' . esc_html__( 'I want to delete the index.', 'skyphusion-ai' ) . '</label></p>';
+	echo '<button type="submit">' . esc_html__( 'Delete index', 'skyphusion-ai' ) . '</button>';
 	echo '</form>';
 }
 
@@ -4704,9 +4797,11 @@ function skyphusion_ai_embed_handle_delete() {
 		return;
 	}
 	check_admin_referer( 'skyphusion_ai_embed_delete' );
-	$result = skyphusion_ai_embed_delete_index( true );
+	$result = skyphusion_ai_embed_delete_index( isset( $_POST['skyphusion_ai_embed_delete_confirm'] ) );
 	if ( 'not_ours' === ( $result['reason'] ?? '' ) ) {
 		skyphusion_ai_embed_notice( skyphusion_ai_embed_not_ours_text() );
+	} elseif ( 'deleted' !== $result['state'] ) {
+		skyphusion_ai_embed_notice( __( 'The index was not deleted. Select the box and press Delete index again. If this message comes back, check the Cloudflare account ID and the API token.', 'skyphusion-ai' ) );
 	}
 	skyphusion_ai_embed_redirect();
 }
@@ -5176,7 +5271,7 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 			'state'   => 'blocked',
 			'moved'   => 0,
 			'skipped' => $skipped,
-			'reason'  => $taken || 'foreign' === $proof ? 'name_taken' : '',
+			'reason'  => skyphusion_ai_embed_name_reason( $taken, $proof ),
 		);
 	}
 	$created = true;
@@ -5395,6 +5490,7 @@ function skyphusion_ai_embed_cli_status( $assoc_args ) {
 			WP_CLI::log( 'embed_private_in_index=' . (string) $private['held'] );
 		}
 	}
+	skyphusion_ai_embed_check_cli();
 	WP_CLI::log( 'embed_batches=' . (string) $tally['batches'] );
 	if ( ! isset( $assoc_args['store'] ) ) {
 		return;
@@ -5538,8 +5634,9 @@ function skyphusion_ai_embed_cli_steps( $batch ) {
 		WP_CLI::log( 'embed_failed_in_run=' . (string) skyphusion_ai_embed_cursor()['failed'] );
 	}
 	WP_CLI::log( 'embed_state=' . $result['state'] );
-	if ( 'name_taken' === skyphusion_ai_embed_cursor()['reason'] && 'blocked' === $result['state'] ) {
-		WP_CLI::log( skyphusion_ai_embed_name_taken_text() );
+	$reason = skyphusion_ai_embed_cursor()['reason'];
+	if ( '' !== $reason && 'blocked' === $result['state'] ) {
+		WP_CLI::log( skyphusion_ai_embed_name_text( $reason ) );
 	}
 }
 
@@ -5629,8 +5726,8 @@ function skyphusion_ai_embed_cli_move( $assoc_args ) {
 	WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 	WP_CLI::log( 'embed_called=0' );
 	$reason = $result['reason'] ?? '';
-	if ( 'name_taken' === $reason ) {
-		WP_CLI::log( skyphusion_ai_embed_name_taken_text() );
+	if ( in_array( $reason, array( 'name_taken', 'name_busy' ), true ) ) {
+		WP_CLI::log( skyphusion_ai_embed_name_text( $reason ) );
 	}
 	if ( 'read_failed' === $reason ) {
 		WP_CLI::log( 'embed_reason=read_failed' );
@@ -5672,4 +5769,5 @@ add_action( 'wp_ajax_skyphusion_ai_embed_count', 'skyphusion_ai_embed_handle_cou
 require_once __DIR__ . '/embed-places.php';
 require_once __DIR__ . '/embed-proof.php';
 require_once __DIR__ . '/embed-step.php';
+require_once __DIR__ . '/embed-check.php';
 require_once __DIR__ . '/related.php';

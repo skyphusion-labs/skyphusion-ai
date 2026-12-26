@@ -71,6 +71,26 @@ See [Whose index it is](#whose-index-it-is).
 In other cases, save another index name and run again. Each site needs its own.
 Until then `embed status` prints `embed_created=unconfirmed`.
 If a create is refused or gets no answer, the plugin reads the index and does the same check.
+For some minutes after a delete, Cloudflare can refuse the name while a read finds no index.
+The run then stops as `blocked` and says that Cloudflare does not accept the name yet. Wait and run again, or save a name that was never used.
+
+After you delete an index, use a name that was never used before.
+Cloudflare can accept an entry and not keep it when an index is made again under a used name.
+So the plugin checks an index that it made, or that it accepted for the first time.
+The check starts 10 minutes after a run ends, and WP-Cron runs it:
+
+- It compares the number of entries in the index with the records of this site.
+- When there are fewer, it asks for the entries by id. One WP-Cron event makes 25 reads, or more for one long post. The next event goes on after about a minute.
+- A write that is less than 10 minutes old is not judged. A read with no clear answer changes nothing, and the check tries again after 10 minutes.
+- When entries are not there, it starts one more run, which stores only those posts. The daily embeddings limit counts them.
+- It starts at most 2 such runs in 24 hours for one account and index name. After that it gives the number of posts and stops.
+
+`embed status` prints `embed_check=waiting` while a check is planned.
+`embed_missing=` counts the posts whose entries Cloudflare did not keep after those runs. The settings screen shows the number too.
+In that case, delete the index, save a name that was never used, and run again.
+The check does not run while a run is in progress, while embeddings are off, or through the Workers for Platforms bridge.
+The check compares numbers first. Entries that the plugin has no record of can make the number high enough, and then the check does not find a missing one.
+A move does not check the other index. That index is checked after you save its name and run.
 
 The settings button runs one step.
 After that, WP-Cron runs one step about every minute until the run is done.
@@ -98,6 +118,7 @@ Search does not write the index.
 
 `wp skyphusion-ai embed purge` deletes the index and turns embeddings off.
 `wp skyphusion-ai embed delete-index` does the same only with `--yes`.
+The Delete index button on the settings screen does it too, after you select the box.
 An index that is already gone counts as deleted.
 After an update from 0.9.1, the first request on which an account can be read notes it. Until the first run, another account counts as not checked.
 Both commands refuse an index when the plugin cannot confirm that it belongs to this site.
@@ -146,6 +167,7 @@ The dimensions and the metric must fit the model too.
 When the index does not belong to this site, nothing is stored there.
 The settings screen then asks for another index name.
 Remove the assistant Worker before you save another name.
+While the plugin uses the saved index, it does not change the name. It then says so. Delete the index first.
 The entries of this site in the earlier index are removed when their post is hidden or deleted.
 When Cloudflare gives no clear answer, the store waits for the next retry.
 

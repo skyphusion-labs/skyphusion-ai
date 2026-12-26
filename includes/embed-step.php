@@ -97,7 +97,7 @@ function skyphusion_ai_embed_cursor() {
 		'embedded' => isset( $stored['embedded'] ) ? max( 0, (int) $stored['embedded'] ) : 0,
 		'failed'   => isset( $stored['failed'] ) ? max( 0, (int) $stored['failed'] ) : 0,
 		'state'    => $state,
-		'reason'   => isset( $stored['reason'] ) && 'name_taken' === $stored['reason'] ? 'name_taken' : '',
+		'reason'   => isset( $stored['reason'] ) && in_array( $stored['reason'], array( 'name_taken', 'name_busy' ), true ) ? $stored['reason'] : '',
 	);
 }
 
@@ -494,6 +494,7 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 		if ( 'done' === $result['state'] ) {
 			skyphusion_ai_embed_schema_settle();
 		}
+		skyphusion_ai_embed_check_after_pass();
 		return $result;
 	}
 	$result['state'] = 'step';
@@ -663,25 +664,42 @@ function skyphusion_ai_embed_schedule( $state ) {
 	if ( ! in_array( $state, array( 'step', 'wait', 'limit', 'busy', 'removal' ), true ) ) {
 		return;
 	}
-	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
-		return;
-	}
-	if ( wp_next_scheduled( skyphusion_ai_embed_step_hook() ) ) {
-		return;
-	}
 	$waits = array(
 		'limit'   => 3600,
 		'removal' => 300,
 	);
 	$wait  = isset( $waits[ $state ] ) ? $waits[ $state ] : 60;
-	wp_schedule_single_event( time() + $wait, skyphusion_ai_embed_step_hook() );
+	skyphusion_ai_embed_schedule_at( time() + $wait );
+}
+
+/**
+ * Queue the step event for this time. An event that comes earlier stays.
+ *
+ * There is one step event. A later one is replaced, so a check that is planned
+ * does not delay a pass.
+ *
+ * @param int $when Time.
+ * @return void
+ */
+function skyphusion_ai_embed_schedule_at( $when ) {
+	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
+		return;
+	}
+	$next = wp_next_scheduled( skyphusion_ai_embed_step_hook() );
+	if ( $next && $next <= $when ) {
+		return;
+	}
+	if ( $next && function_exists( 'wp_clear_scheduled_hook' ) ) {
+		wp_clear_scheduled_hook( skyphusion_ai_embed_step_hook() );
+	}
+	wp_schedule_single_event( $when, skyphusion_ai_embed_step_hook() );
 }
 
 /**
  * Cron callback. One step, then queue the next.
  *
  * A pass stops while embeddings are off. Kept removals are tried first,
- * also with no pass.
+ * also with no pass. With no pass, a check that is due comes next.
  *
  * @return void
  */
@@ -690,6 +708,8 @@ function skyphusion_ai_embed_on_step_event() {
 	skyphusion_ai_embed_removal_ensure();
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( empty( $cursor['active'] ) ) {
+		skyphusion_ai_embed_check_run();
+		skyphusion_ai_embed_check_ensure();
 		return;
 	}
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
@@ -805,8 +825,8 @@ function skyphusion_ai_embed_render_progress() {
 		return;
 	}
 	// A store outside a run can find this too.
-	if ( 'blocked' === $cursor['state'] && 'name_taken' === $cursor['reason'] ) {
-		echo '<p class="notice notice-warning inline">' . esc_html( skyphusion_ai_embed_name_taken_text() ) . '</p>';
+	if ( 'blocked' === $cursor['state'] && '' !== $cursor['reason'] ) {
+		echo '<p class="notice notice-warning inline">' . esc_html( skyphusion_ai_embed_name_text( $cursor['reason'] ) ) . '</p>';
 		return;
 	}
 	if ( empty( $cursor['active'] ) ) {

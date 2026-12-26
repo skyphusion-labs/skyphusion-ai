@@ -98,6 +98,8 @@ function skyphusion_ai_embed_pin_save( $account, $index, $time ) {
 		),
 		false
 	);
+	// The index is new to this site, so what it keeps is checked after the next pass.
+	skyphusion_ai_embed_check_plan( array( 'short' => 0 ) );
 }
 
 /**

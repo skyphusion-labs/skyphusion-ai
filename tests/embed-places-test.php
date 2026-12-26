@@ -135,6 +135,10 @@ $GLOBALS['pl_answer'] = static function () {
         $made = $GLOBALS['pl_made'][$place] ?? array('description' => skyphusion_ai_embed_mark(), 'created_on' => '2026-12-01T00:00:00.000000Z');
         return json_encode(array('success' => true, 'result' => $made + array('name' => $at[2], 'config' => array('dimensions' => $GLOBALS['pl_size'] ?? 1024, 'metric' => 'cosine'))));
     }
+    // The number of entries. A test can set another one.
+    if ('info' === $suffix) {
+        return json_encode(array('success' => true, 'result' => array('vectorCount' => $GLOBALS['pl_count'] ?? count($GLOBALS['pl_index'][$place] ?? array()))));
+    }
     // Applied, then a reply that cannot be read.
     if ('lost' === $fail) {
         return '<html>';
@@ -294,7 +298,7 @@ function pl_fresh()
     $GLOBALS['pl_worker'] = pl_worker_reply('https://other.example', array('their-index'));
     $GLOBALS['pl_worker_status'] = 200;
     unset($GLOBALS['skyphusion_ai_embed_private_rule']);
-    unset($GLOBALS['pl_during'], $GLOBALS['pl_stale'], $GLOBALS['pl_on_delete'], $GLOBALS['pl_now']);
+    unset($GLOBALS['pl_during'], $GLOBALS['pl_stale'], $GLOBALS['pl_on_delete'], $GLOBALS['pl_now'], $GLOBALS['pl_count']);
     unset($GLOBALS['pl_on'], $GLOBALS['pl_missing'], $GLOBALS['pl_size'], $GLOBALS['pl_refused_ids'], $GLOBALS['skyphusion_ai_embed_posts']);
     $GLOBALS['step_cron'] = array();
     $GLOBALS['cfais_option_ids'] = array();
@@ -1204,6 +1208,8 @@ $GLOBALS['step_cron'] = array();
 skyphusion_ai_embed_on_step_event();
 expect('with no possible check the owed delete is sent', array(count(pl_sent('delete_by_ids')), pl_held('a:skyphusion-ai'), pl_sent('upsert')), array(1, array(), array()));
 $GLOBALS['step_cron'] = array();
+// A check of the index queues its own event.
+delete_option('skyphusion_ai_embed_check');
 skyphusion_ai_embed_on_step_event();
 expect('the waiting removal ends after one more delete and no step is queued', array(skyphusion_ai_embed_pending_removals(), isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()])), array(array(), false));
 

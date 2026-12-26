@@ -33,6 +33,7 @@ delete_option( 'skyphusion_ai_embed_count' );
 delete_option( 'skyphusion_ai_embed_install' );
 delete_option( 'skyphusion_ai_embed_pin' );
 delete_option( 'skyphusion_ai_embed_cursor' );
+delete_option( 'skyphusion_ai_embed_check' );
 delete_option( 'skyphusion_ai_embed_step_lock' );
 delete_option( 'skyphusion_ai_embed_schema' );
 delete_option( 'skyphusion_ai_embed_schema_pending' );
