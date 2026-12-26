@@ -481,7 +481,7 @@ $vis_keep = static function ($post_id) use ($vis_reply) {
     $vis_reply(500, 1);
     skyphusion_ai_embed_remove($post_id, skyphusion_ai_embed_config(), skyphusion_ai_embed_credentials());
 };
-foreach (array(array(401, 10000), array(403, 3000), array(429, 3000), array(500, 3000), array(503, 3005), array(404, 7003), array(404, 40040), array(404, 3005), array(410, 3000), array(200, 3000)) as $vis_case) {
+foreach (array(array(401, 10000), array(403, 3000), array(429, 3000), array(500, 3000), array(503, 3005), array(404, 7003), array(404, 40040), array(404, 3005), array(410, 3000), array(410, 40027), array(200, 3000)) as $vis_case) {
     $vis_keep(302);
     $vis_reply($vis_case[0], $vis_case[1]);
     skyphusion_ai_embed_retry_removals();

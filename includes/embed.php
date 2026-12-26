@@ -1557,6 +1557,21 @@ function skyphusion_ai_vectorize_no_index( $status, $decoded ) {
 }
 
 /**
+ * True when an index that is there does not take requests yet.
+ *
+ * For some seconds after an index is made, Vectorize can answer 410 with code
+ * 40027. The same index can answer the next request, so this reply does not
+ * prove that an index is gone.
+ *
+ * @param int   $status  HTTP status.
+ * @param mixed $decoded Decoded body.
+ * @return bool
+ */
+function skyphusion_ai_vectorize_not_ready( $status, $decoded ) {
+	return 410 === $status && is_array( $decoded ) && isset( $decoded['errors'][0]['code'] ) && 40027 === (int) $decoded['errors'][0]['code'];
+}
+
+/**
  * One Vectorize call. The token stays in the header.
  *
  * @param string $method       HTTP method.
@@ -1598,6 +1613,8 @@ function skyphusion_ai_vectorize_request( $method, $url, $token, $body, $content
 		$code = skyphusion_ai_vectorize_no_index( $status, $decoded ) ? 'skyphusion_ai_embed_no_index' : 'skyphusion_ai_embed';
 		if ( 409 === $status ) {
 			$code = 'skyphusion_ai_embed_name_taken';
+		} elseif ( skyphusion_ai_vectorize_not_ready( $status, $decoded ) ) {
+			$code = 'skyphusion_ai_embed_not_ready';
 		}
 		return new WP_Error( $code, 'Vectorize did not accept the change.' );
 	}
@@ -2259,6 +2276,7 @@ function skyphusion_ai_embed_error_codes() {
 	return array(
 		'unreached'  => array( 'skyphusion_ai_embed_unreached', 'cloudflare_ai_embeddings_unreached' ),
 		'no_index'   => array( 'skyphusion_ai_embed_no_index' ),
+		'not_ready'  => array( 'skyphusion_ai_embed_not_ready' ),
 		'name_taken' => array( 'skyphusion_ai_embed_name_taken' ),
 	);
 }
@@ -3164,13 +3182,14 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	if ( is_wp_error( $saved ) ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
 		$unreached = skyphusion_ai_embed_unreached( $saved );
+		$not_yet   = skyphusion_ai_embed_error_is( $saved, 'no_index' ) || skyphusion_ai_embed_error_is( $saved, 'not_ready' );
 		if ( ! $still ) {
 			skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, max( $old, $new_count ), $unreached );
 		}
 		return array(
 			'state'     => 'blocked',
 			'unreached' => $unreached,
-			'wait'      => $still && skyphusion_ai_embed_error_is( $saved, 'no_index' ) && skyphusion_ai_embed_index_is_new( $account, $current ),
+			'wait'      => $still && $not_yet && skyphusion_ai_embed_index_is_new( $account, $current ),
 		);
 	}
 	if ( ! $still ) {

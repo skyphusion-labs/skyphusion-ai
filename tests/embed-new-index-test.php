@@ -50,14 +50,25 @@ expect('and the next step runs in about a minute', $ni_due >= time() + 58 && $ni
 $GLOBALS['pl_fail'] = array();
 $ni_state = ni_step()['state'];
 expect('a 410 from a new index does not count as failed, and the next step stores the post', array($ni_cursor['failed'], $ni_state, skyphusion_ai_embed_failed(1102), pl_held('a:skyphusion-ai')), array(0, 'done', false, array('p1101', 'p1102')));
+// The other 410 has code 3005. It does the same.
+pl_fresh();
+ni_made(10);
+pl_write(1112, 1);
+$GLOBALS['pl_fail'] = array('upsert' => 'deleted');
+$ni_states = array(ni_step()['state'], skyphusion_ai_embed_cursor()['failed']);
+$GLOBALS['pl_fail'] = array();
+$ni_states[] = ni_step()['state'];
+expect('a 410 with code 3005 from a new index gives the state wait too', array($ni_states, pl_held('a:skyphusion-ai')), array(array('wait', 0, 'done'), array('p1112')));
 
-foreach (array('two minutes old' => 121, 'of a clock that is far ahead' => -400) as $ni_name => $ni_age) {
-    pl_fresh();
-    ni_made($ni_age);
-    pl_write(1103, 1);
-    $GLOBALS['pl_fail'] = array('upsert' => 'notready');
-    $ni_state = ni_step()['state'];
-    expect('a 410 from an index fails: ' . $ni_name, array($ni_state, skyphusion_ai_embed_cursor()['failed'], skyphusion_ai_embed_failed(1103)), array('failed', 1, true));
+foreach (array('notready', 'deleted') as $ni_fail) {
+    foreach (array('two minutes old' => 121, 'of a clock that is far ahead' => -400) as $ni_name => $ni_age) {
+        pl_fresh();
+        ni_made($ni_age);
+        pl_write(1103, 1);
+        $GLOBALS['pl_fail'] = array('upsert' => $ni_fail);
+        $ni_state = ni_step()['state'];
+        expect('a 410 from an index fails: ' . $ni_name . ', ' . $ni_fail, array($ni_state, skyphusion_ai_embed_cursor()['failed'], skyphusion_ai_embed_failed(1103)), array('failed', 1, true));
+    }
 }
 pl_fresh();
 ni_made(10);
@@ -168,3 +179,55 @@ $GLOBALS['cfais_body_from_request'] = static function () use (&$ni_counted) {
 skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1109]);
 $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
 expect('the count of a store keeps the settings that another request saved', array($ni_counted, skyphusion_ai_embed_config()['created'], skyphusion_ai_embed_config()['neurons']), array(0, 0, 7));
+
+// Each model call of a run that waits is in the count of the day one time.
+pl_fresh();
+ni_made(10);
+pl_write(1113, 1);
+$GLOBALS['pl_fail'] = array('upsert' => 'notready');
+$GLOBALS['cfais_last_post'] = array();
+$GLOBALS['cfais_body_from_request'] = static function () {
+    $model = '' === (string) ($GLOBALS['cfais_last_request']['url'] ?? '');
+    $reply = json_decode($GLOBALS['pl_answer'](), true);
+    if ($model) {
+        $reply['result']['usage'] = array('neurons' => 7);
+    }
+    return json_encode($reply);
+};
+skyphusion_ai_embed_add_neurons(0);
+$ni_before = skyphusion_ai_embed_config()['neurons'];
+ni_step();
+$ni_one = array(count(pl_sent('upsert')), skyphusion_ai_embed_config()['neurons'] - $ni_before);
+$ni_out = ni_cli()[0];
+$ni_all = array(count(pl_sent('upsert')), skyphusion_ai_embed_config()['neurons'] - $ni_before);
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('a wait counts each model call one time', array($ni_one, end($ni_out), $ni_all), array(array(1, 7), 'embed_state=wait', array(7, 56)));
+
+// A 410 with code 40027 is no answer. It changes no record and it makes no index.
+foreach (array('new' => 10, 'older' => 900) as $ni_name => $ni_age) {
+    foreach (array('index' => 'the read by name', 'info' => 'the count', 'delete_by_ids' => 'a removal', '' => 'the delete of the index') as $ni_part => $ni_what) {
+        pl_fresh();
+        ni_made($ni_age);
+        pl_store(1114, 2);
+        pl_write(1115, 1, 'A', array('post_status' => 'private'));
+        skyphusion_ai_embed_pending_write(1115, str_repeat('a', 32), 'skyphusion-ai', 1);
+        $ni_records = static function () {
+            return array(skyphusion_ai_embed_places(1114), array_column(skyphusion_ai_embed_pending_removals(), 'count', 'post_id'), get_option('skyphusion_ai_embed_pin'), skyphusion_ai_embed_config()['created'], skyphusion_ai_embed_config()['enabled']);
+        };
+        pf_ask();
+        $ni_had = $ni_records();
+        // The other requests of a removal and of Delete index get this reply too, so none of them can end.
+        $GLOBALS['pl_fail'] = array($ni_part => 'notready', 'delete_by_ids' => 'notready', '' => 'notready');
+        pf_next();
+        $ni_token = skyphusion_ai_embed_credentials()['token'];
+        $ni_got = array(
+            skyphusion_ai_embed_ensure(skyphusion_ai_embed_config())['state'],
+            skyphusion_ai_embed_store_count(skyphusion_ai_embed_config()),
+            skyphusion_ai_embed_index_missing(str_repeat('a', 32), 'skyphusion-ai', $ni_token),
+            skyphusion_ai_embed_delete_index(true)['state'],
+        );
+        skyphusion_ai_embed_retry_removals();
+        expect('a 410 with code 40027 changes no record: ' . $ni_name . ' index, ' . $ni_what, array($ni_got, count(pl_sent('delete_by_ids')), in_array('POST a:', $GLOBALS['pl_log'], true), $ni_records() == $ni_had), array(array('ready', 'info' === $ni_part ? null : 2, false, 'blocked'), 1, false, true));
+    }
+}
+$GLOBALS['pl_fail'] = array();

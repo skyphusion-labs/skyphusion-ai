@@ -125,6 +125,10 @@ foreach (array(
     'a count with no number' => array('info' => 'nullresult'),
     'the list' => array('list' => 'refused'),
     'the read by id' => array('get_by_ids' => 'refused'),
+    'the read of the index gives 40027' => array('index' => 'notready'),
+    'the count gives 40027' => array('info' => 'notready'),
+    'the list gives 40027' => array('list' => 'notready'),
+    'the read by id gives 40027' => array('get_by_ids' => 'notready'),
     'a read by id with no result' => array('get_by_ids' => 'nullresult'),
 ) as $ck_case => $ck_fail) {
     ck_ready(array(1, 1));

@@ -84,9 +84,9 @@ $GLOBALS['pl_answer'] = static function () {
     if ('refused' === $fail) {
         return '{"success":false}';
     }
-    // The index is there, but it does not take a write yet.
-    if ('notready' === $fail) {
-        return '{"success":false,"errors":[{"code":3005}]}';
+    // The index is there, but it does not take this request yet. Cloudflare answers 40027. 3005 is its other 410.
+    if ('notready' === $fail || 'deleted' === $fail) {
+        return '{"success":false,"errors":[{"code":' . ('deleted' === $fail ? 3005 : 40027) . '}]}';
     }
     if ('garbage' === $fail) {
         return '{"success":true,"result":{"vectors":[7]}}';
@@ -158,6 +158,14 @@ function pl_restore($prev)
     $GLOBALS['wpdb'] = $prev['wpdb'];
     putenv(false === $prev['key'] ? 'CLOUDFLARE_API_KEY' : 'CLOUDFLARE_API_KEY=' . $prev['key']);
     putenv(false === $prev['account'] ? 'CLOUDFLARE_ACCOUNT_ID' : 'CLOUDFLARE_ACCOUNT_ID=' . $prev['account']);
+}
+
+/** The key of a request in pl_fail: the part after the index name, or index for a read by name. */
+function pl_request_part($method, $url)
+{
+    preg_match('#/indexes/[^/]+(?:/([a-z_]+))?#', $url, $at);
+    $part = $at[1] ?? '';
+    return 'GET' === $method && '' === $part ? 'index' : $part;
 }
 
 /** An index with this description. Each one is made at another time. */
@@ -232,7 +240,7 @@ $GLOBALS['cfais_after_request'] = static function ($url, $args) {
             $GLOBALS['cfais_statuses'] = null === $missing ? array(409) : array();
         } elseif (null !== $missing) {
             $GLOBALS['cfais_statuses'] = array(410 === $missing ? 410 : 404);
-        } elseif ('/upsert' === substr($url, -7) && 'notready' === ($GLOBALS['pl_fail']['upsert'] ?? '')) {
+        } elseif (in_array($GLOBALS['pl_fail'][pl_request_part($args['method'], $url)] ?? '', array('notready', 'deleted'), true)) {
             $GLOBALS['cfais_statuses'] = array(410);
         } elseif ('/get_by_ids' === substr($url, -11) && 20 < count($body['ids'] ?? array())) {
             $GLOBALS['cfais_statuses'] = array(400);
