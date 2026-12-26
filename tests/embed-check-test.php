@@ -178,9 +178,17 @@ for ($ck_round = 0; $ck_round < 2; $ck_round++) {
     }
 }
 expect('there is only one such check, and then the check ends', array($ck_waits, $ck_check), array(array(600, null), false));
+// The count from the check before this one goes away when one more check is planned.
+ck_ready(array(1, 1));
+skyphusion_ai_embed_check_save(skyphusion_ai_embed_check(), array('short' => 1));
+pl_store(1203, 1);
+ck_lose(array('p1203'));
+ck_event();
+expect('the plan of one more check clears the saved count', array(ck_wait(), skyphusion_ai_embed_check()['extra'], skyphusion_ai_embed_check()['short']), array(600, 1, 0));
 // The write is left out in the first event of a check that needs two.
 ck_ready(array(1, 40, 1));
-$GLOBALS['cfais_embed_meta'][1201][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now();
+pl_store(1199, 1);
+$GLOBALS['cfais_embed_meta'][1199][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now();
 pl_store(1200, 500);
 $GLOBALS['cfais_embed_meta'][1200][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now(700);
 $GLOBALS['pl_count'] = 1;
@@ -189,10 +197,20 @@ $ck_waits = array(ck_wait());
 $ck_check = (array) get_option(skyphusion_ai_embed_check_name());
 update_option(skyphusion_ai_embed_check_name(), array_merge($ck_check, array('due' => time() - 1)), false);
 $GLOBALS['step_cron'] = array();
-$GLOBALS['cfais_embed_meta'][1201][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now(700);
+$GLOBALS['cfais_embed_meta'][1199][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now(700);
 ck_event();
 $ck_waits[] = ck_wait();
 expect('a write that was left out in an earlier event of the check counts too', $ck_waits, array(60, 600));
+// A new write after the position where the first event stops is read by the next event.
+ck_ready(array(500, 40, 1));
+$GLOBALS['cfais_embed_meta'][1203][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now();
+$GLOBALS['pl_count'] = 1;
+ck_event();
+$ck_part = array(skyphusion_ai_embed_check()['after'], skyphusion_ai_embed_check()['young'], ck_wait());
+$GLOBALS['cfais_embed_meta'][1203][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now(700);
+ck_due();
+ck_event();
+expect('only a write that the event has passed is noted as left out', array($ck_part, ck_wait()), array(array(1201, 0, 60), null));
 unset($GLOBALS['pl_count']);
 // The post is stored again while the check reads.
 ck_ready(array(1, 1));

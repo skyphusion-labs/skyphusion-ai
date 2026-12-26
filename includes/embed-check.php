@@ -250,7 +250,11 @@ function skyphusion_ai_embed_check_part( $token ) {
 	if ( 0 === $check['missing'] ) {
 		// Only one check follows, so a site with many saves does not read its index without an end.
 		if ( 0 < $check['young'] && 0 === $check['extra'] ) {
-			skyphusion_ai_embed_check_plan( array( 'extra' => 1 ) );
+			$next = array(
+				'extra' => 1,
+				'short' => 0,
+			);
+			skyphusion_ai_embed_check_plan( $next );
 			return 'later';
 		}
 		skyphusion_ai_embed_check_end();
@@ -339,9 +343,9 @@ function skyphusion_ai_embed_check_witness( $check, $token, $count ) {
  * Read the entries of the posts after the saved position.
  *
  * A write that is less than ten minutes old is not judged, and the check notes
- * that it left one out. The position is saved after each read. A post that
- * needs more reads than one event has is read to its end, so each event moves
- * the position.
+ * that it left one out when the position is past that post. The position is
+ * saved after each read. A post that needs more reads than one event has is
+ * read to its end, so each event moves the position.
  *
  * @param array<string, mixed> $check Check. The position, the count and the young key change here.
  * @param string               $token API token.
@@ -367,13 +371,15 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 		}
 		$entries = array();
 		$written = array();
+		// The first post of this page with a write that is too new.
+		$fresh = 0;
 		foreach ( $posts as $post_id ) {
 			$place = skyphusion_ai_embed_check_place( $post_id, $check );
 			if ( null === $place ) {
 				continue;
 			}
 			if ( $place['at'] >= $until ) {
-				$check['young'] = 1;
+				$fresh = 0 === $fresh ? $post_id : $fresh;
 				continue;
 			}
 			$written[ $post_id ] = $place['at'];
@@ -408,6 +414,9 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 			$found             = array_intersect( $ready, array_keys( $lost ) );
 			$check['after']    = max( $ready );
 			$check['missing'] += count( $found );
+			if ( 0 < $fresh && $fresh <= $check['after'] ) {
+				$check['young'] = 1;
+			}
 			// This is saved first. A post that a request does not reach is found by the next check.
 			skyphusion_ai_embed_check_save( $check );
 			foreach ( $again ? $found : array() as $post_id ) {
@@ -415,6 +424,9 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 			}
 		}
 		$check['after'] = max( $posts );
+		if ( 0 < $fresh ) {
+			$check['young'] = 1;
+		}
 		skyphusion_ai_embed_forget_batch();
 	}
 }
