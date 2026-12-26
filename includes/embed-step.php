@@ -19,6 +19,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/** Seconds that the run command waits for a new index, and how many times in one run. */
+const SKYPHUSION_AI_EMBED_WAIT_SECONDS = 20;
+const SKYPHUSION_AI_EMBED_WAITS        = 6;
+
 /**
  * Option that holds the cursor.
  *
@@ -383,7 +387,8 @@ function skyphusion_ai_embed_busy_result( $batch, $after ) {
  * The cursor moves after each post. A post the model cannot store is
  * marked failed and the step moves on; retry sends it again. The daily
  * embeddings limit stops the step on that post, and the next step
- * starts there.
+ * starts there. An index that was just made and does not take a write yet
+ * does the same, with the state wait.
  *
  * @param int           $batch Batch size, or zero for the saved size.
  * @param callable|null $sync  Stores one post. Tests pass a stand-in.
@@ -428,7 +433,10 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 	);
 
 	$cursor['reason'] = isset( $ready['reason'] ) ? $ready['reason'] : '';
-	$credentials      = skyphusion_ai_embed_credentials();
+	if ( 'wait' === $ready['state'] ) {
+		return skyphusion_ai_embed_step_wait( $cursor, $result, skyphusion_ai_embed_ids() );
+	}
+	$credentials = skyphusion_ai_embed_credentials();
 	if ( 'ready' !== $ready['state'] || '' === $credentials['account_id'] || '' === $credentials['token'] ) {
 		$cursor['state'] = 'blocked';
 		skyphusion_ai_embed_cursor_save( $cursor );
@@ -455,6 +463,10 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 				$result['after']     = (int) $cursor['after'];
 				$result['remaining'] = skyphusion_ai_embed_left( $ids, (int) $cursor['after'] );
 				return $result;
+			}
+			// A new index is not ready. The cursor stays, so the next step tries this post again.
+			if ( ! empty( $done['wait'] ) ) {
+				return skyphusion_ai_embed_step_wait( $cursor, $result, $ids );
 			}
 			if ( 'embedded' === $state ) {
 				++$result['embedded'];
@@ -485,6 +497,24 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 		return $result;
 	}
 	$result['state'] = 'step';
+	return $result;
+}
+
+/**
+ * End a step that waits for a new index. The next step tries the same post.
+ *
+ * @param array<string, mixed> $cursor Cursor.
+ * @param array<string, mixed> $result Result so far.
+ * @param array<int, int>      $ids    Sorted ids.
+ * @return array<string, mixed>
+ */
+function skyphusion_ai_embed_step_wait( $cursor, $result, $ids ) {
+	$cursor['active'] = 1;
+	$cursor['state']  = 'running';
+	skyphusion_ai_embed_cursor_save( $cursor );
+	$result['state']     = 'wait';
+	$result['after']     = (int) $cursor['after'];
+	$result['remaining'] = skyphusion_ai_embed_left( $ids, (int) $cursor['after'] );
 	return $result;
 }
 
@@ -605,16 +635,32 @@ function skyphusion_ai_embed_left( $ids, $after ) {
 }
 
 /**
+ * Wait some seconds. Only a WP-CLI command calls this. A test may set
+ * skyphusion_ai_embed_pause.
+ *
+ * @param int $seconds Seconds.
+ * @return void
+ */
+function skyphusion_ai_embed_pause( $seconds ) {
+	if ( isset( $GLOBALS['skyphusion_ai_embed_pause'] ) && is_callable( $GLOBALS['skyphusion_ai_embed_pause'] ) ) {
+		call_user_func( $GLOBALS['skyphusion_ai_embed_pause'], $seconds );
+		return;
+	}
+	sleep( $seconds );
+}
+
+/**
  * Queue the next step while a pass runs.
  *
  * A pass stopped by the daily limit waits an hour. Otherwise the next
- * step runs in about a minute, also when another step held the lock.
+ * step runs in about a minute, also when another step held the lock or
+ * when a new index was not ready.
  *
  * @param string $state State of the step that just ran.
  * @return void
  */
 function skyphusion_ai_embed_schedule( $state ) {
-	if ( 'step' !== $state && 'limit' !== $state && 'busy' !== $state && 'removal' !== $state ) {
+	if ( ! in_array( $state, array( 'step', 'wait', 'limit', 'busy', 'removal' ), true ) ) {
 		return;
 	}
 	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {

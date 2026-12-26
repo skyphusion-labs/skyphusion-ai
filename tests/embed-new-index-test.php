@@ -1,0 +1,170 @@
+<?php
+/**
+ * What a run does with an index that was just made (issue #366).
+ * Loaded after embed-proof-test.php, which has the helpers of the index stand-in.
+ */
+
+/** The index in use was made this many seconds ago. */
+function ni_made($seconds)
+{
+    pl_made('a:skyphusion-ai', skyphusion_ai_embed_mark());
+    $GLOBALS['pl_made']['a:skyphusion-ai']['created_on'] = gmdate('Y-m-d\\TH:i:s', time() - $seconds) . '.123456Z';
+}
+
+/** One step of the run that is active, or of a new one. */
+function ni_step()
+{
+    pf_next();
+    $GLOBALS['skyphusion_ai_embed_posts'] = array_values($GLOBALS['cfais_posts_by_id']);
+    return skyphusion_ai_embed_step_now();
+}
+
+/** A run with WP-CLI. Gives the output, and the seconds of each wait. */
+function ni_cli()
+{
+    pf_next();
+    $waits = array();
+    $GLOBALS['cfais_cli_log'] = array();
+    $GLOBALS['skyphusion_ai_embed_posts'] = array_values($GLOBALS['cfais_posts_by_id']);
+    $GLOBALS['skyphusion_ai_embed_pause'] = static function ($seconds) use (&$waits) {
+        $waits[] = $seconds;
+    };
+    skyphusion_ai_embed_cli(array('run'), array());
+    unset($GLOBALS['skyphusion_ai_embed_pause']);
+    return array($GLOBALS['cfais_cli_log'], $waits);
+}
+
+// The first post is stored, and the index then does not take the second one.
+pl_fresh();
+ni_made(10);
+pl_store(1101, 1);
+pl_write(1102, 1);
+$GLOBALS['pl_fail'] = array('upsert' => 'notready');
+$GLOBALS['step_cron'] = array();
+$ni_first = ni_step();
+$ni_cursor = skyphusion_ai_embed_cursor();
+expect('a new index that is not ready gives the state wait', array($ni_first['state'], $ni_first['after'], $ni_first['remaining']), array('wait', 1101, 1));
+expect('the wait does not move the cursor', array($ni_cursor['after'], $ni_cursor['active'], $ni_cursor['state']), array(1101, 1, 'running'));
+$ni_due = $GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()] ?? 0;
+expect('and the next step runs in about a minute', $ni_due >= time() + 58 && $ni_due <= time() + 60, true);
+$GLOBALS['pl_fail'] = array();
+$ni_state = ni_step()['state'];
+expect('a 410 from a new index does not count as failed, and the next step stores the post', array($ni_cursor['failed'], $ni_state, skyphusion_ai_embed_failed(1102), pl_held('a:skyphusion-ai')), array(0, 'done', false, array('p1101', 'p1102')));
+
+foreach (array('two minutes old' => 121, 'of a clock that is far ahead' => -400) as $ni_name => $ni_age) {
+    pl_fresh();
+    ni_made($ni_age);
+    pl_write(1103, 1);
+    $GLOBALS['pl_fail'] = array('upsert' => 'notready');
+    $ni_state = ni_step()['state'];
+    expect('a 410 from an index fails: ' . $ni_name, array($ni_state, skyphusion_ai_embed_cursor()['failed'], skyphusion_ai_embed_failed(1103)), array('failed', 1, true));
+}
+pl_fresh();
+ni_made(10);
+pl_write(1104, 1);
+$GLOBALS['pl_fail'] = array('upsert' => 'refused');
+expect('another refusal by a new index fails', array(ni_step()['state'], skyphusion_ai_embed_cursor()['failed']), array('failed', 1));
+
+// The command waits, and goes on when the index is ready.
+pl_fresh();
+ni_made(10);
+pl_write(1105, 1);
+$GLOBALS['pl_fail'] = array('upsert' => 'notready');
+list($ni_out, $ni_waits) = ni_cli();
+expect('the CLI ends after 6 waits', array($ni_waits, end($ni_out), count(pl_sent('upsert'))), array(array_fill(0, 6, 20), 'embed_state=wait', 7));
+expect('and says why it waits', count(array_keys($ni_out, 'The new index is not ready yet. The run tries again in 20 seconds.', true)), 6);
+$ni_answer = $GLOBALS['pl_answer'];
+$ni_tries = 0;
+$GLOBALS['cfais_after_request'] = (static function ($request) use (&$ni_tries) {
+    return static function ($url, $args) use ($request, &$ni_tries) {
+        if ('/upsert' === substr($url, -7) && 3 === ++$ni_tries) {
+            $GLOBALS['pl_fail'] = array();
+        }
+        return $request($url, $args);
+    };
+})($ni_request = $GLOBALS['cfais_after_request']);
+list($ni_out, $ni_waits) = ni_cli();
+$GLOBALS['cfais_after_request'] = $ni_request;
+expect('the CLI goes on when the index is ready', array($ni_waits, end($ni_out), pl_held('a:skyphusion-ai')), array(array(20, 20), 'embed_state=ran', array('p1105')));
+
+// The read that comes after the model call finds no index.
+pl_fresh();
+ni_made(10);
+pl_write(1106, 1);
+$GLOBALS['cfais_last_post'] = array();
+$GLOBALS['cfais_body_from_request'] = static function () {
+    if (array() !== $GLOBALS['cfais_last_post'] && '' === (string) ($GLOBALS['cfais_last_request']['url'] ?? '')) {
+        $GLOBALS['skyphusion_ai_embed_proof'] = array();
+        $GLOBALS['pl_missing'] = array('a:skyphusion-ai' => 410);
+        $GLOBALS['cfais_last_post'] = array('args' => $GLOBALS['cfais_last_post']['args']);
+        $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+    }
+    return $GLOBALS['pl_answer']();
+};
+$ni_state = ni_step()['state'];
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('a new index that a read does not find gives the state wait', array($ni_state, skyphusion_ai_embed_cursor()['failed'], pl_sent('upsert')), array('wait', 0, array()));
+
+// This site makes the index, and the reads that follow do not find it yet.
+pl_fresh();
+pf_no_record();
+pl_write(1110, 1);
+$GLOBALS['pl_missing'] = array('a:skyphusion-ai' => 410);
+$GLOBALS['pl_now'] = 'unfound';
+$ni_states = array(ni_step()['state']);
+$ni_made = pl_sent('POST a:');
+$ni_states[] = ni_step()['state'];
+$ni_again = pl_sent('POST a:');
+$GLOBALS['pl_missing'] = array();
+$ni_states[] = ni_step()['state'];
+expect('an index that was just made is not made a second time', array($ni_states, $ni_made, $ni_again, pl_held('a:skyphusion-ai')), array(array('wait', 'wait', 'done'), array('POST a:'), array(), array('p1110')));
+// More than two minutes later the index is really not there, so it is made again.
+pl_fresh();
+$GLOBALS['cfais_options']['skyphusion_ai_embed_pin'] = array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'created_on' => gmdate('Y-m-d\\TH:i:s', time() - 121));
+pl_write(1111, 1);
+$GLOBALS['pl_missing'] = array('a:skyphusion-ai' => 410);
+expect('an older index that is gone is made again', array(ni_step()['state'], pl_sent('POST a:')), array('done', array('POST a:')));
+
+// A store that failed after the model call is in the count of the day.
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+pl_fresh();
+$GLOBALS['cfais_last_post'] = array();
+$GLOBALS['cfais_body_from_request'] = static function () {
+    $model = '' === (string) ($GLOBALS['cfais_last_request']['url'] ?? '');
+    $reply = json_decode($GLOBALS['pl_answer'](), true);
+    if ($model) {
+        $reply['result']['usage'] = array('neurons' => 7);
+    }
+    return json_encode($reply);
+};
+skyphusion_ai_embed_add_neurons(0);
+$ni_before = skyphusion_ai_embed_config()['neurons'];
+pl_store(1107, 1);
+$ni_one = skyphusion_ai_embed_config()['neurons'] - $ni_before;
+$GLOBALS['pl_fail'] = array('upsert' => 'refused');
+pl_store(1108, 1);
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('a store that failed adds its neurons to the count', array($ni_one, skyphusion_ai_embed_config()['neurons'] - $ni_before), array(7, 14));
+
+// Another request deletes the index during a store. The count does not put the old settings back.
+pl_fresh();
+pl_write(1109, 1);
+$ni_counted = null;
+$GLOBALS['cfais_last_post'] = array();
+$GLOBALS['cfais_body_from_request'] = static function () use (&$ni_counted) {
+    if (array() !== $GLOBALS['cfais_last_post'] && '' === (string) ($GLOBALS['cfais_last_request']['url'] ?? '')) {
+        $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+        $GLOBALS['pl_stale'] = array('options:' . skyphusion_ai_embed_option_name() => static function () use (&$ni_counted) {
+            // The count reads the settings again before it writes them, so it is not there yet.
+            $ni_counted = skyphusion_ai_embed_config()['neurons'];
+            pf_config(array('created' => 0, 'enabled' => 0));
+        });
+        $reply = json_decode($GLOBALS['pl_answer'](), true);
+        $reply['result']['usage'] = array('neurons' => 7);
+        return json_encode($reply);
+    }
+    return $GLOBALS['pl_answer']();
+};
+skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1109]);
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('the count of a store keeps the settings that another request saved', array($ni_counted, skyphusion_ai_embed_config()['created'], skyphusion_ai_embed_config()['neurons']), array(0, 0, 7));

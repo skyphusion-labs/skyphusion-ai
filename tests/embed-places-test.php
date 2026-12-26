@@ -57,6 +57,14 @@ $GLOBALS['pl_answer'] = static function () {
         }
         unset($GLOBALS['pl_missing'][$place]);
         pl_made($place, $body['description'] ?? '');
+        // A test can have an index that is made now, and one that the next reads do not find.
+        if (isset($GLOBALS['pl_now'])) {
+            $GLOBALS['pl_made'][$place]['created_on'] = gmdate('Y-m-d\\TH:i:s') . '.123456Z';
+            if ('unfound' === $GLOBALS['pl_now']) {
+                $GLOBALS['pl_missing'][$place] = 410;
+            }
+        }
+        return json_encode(array('success' => true, 'result' => $GLOBALS['pl_made'][$place]));
     } elseif (isset($GLOBALS['pl_missing'][$place])) {
         return '{"success":false,"errors":[{"code":' . (410 === $GLOBALS['pl_missing'][$place] ? 3005 : 3000) . '}]}';
     }
@@ -75,6 +83,10 @@ $GLOBALS['pl_answer'] = static function () {
     }
     if ('refused' === $fail) {
         return '{"success":false}';
+    }
+    // The index is there, but it does not take a write yet.
+    if ('notready' === $fail) {
+        return '{"success":false,"errors":[{"code":3005}]}';
     }
     if ('garbage' === $fail) {
         return '{"success":true,"result":{"vectors":[7]}}';
@@ -216,6 +228,8 @@ $GLOBALS['cfais_after_request'] = static function ($url, $args) {
             $GLOBALS['cfais_statuses'] = null === $missing ? array(409) : array();
         } elseif (null !== $missing) {
             $GLOBALS['cfais_statuses'] = array(410 === $missing ? 410 : 404);
+        } elseif ('/upsert' === substr($url, -7) && 'notready' === ($GLOBALS['pl_fail']['upsert'] ?? '')) {
+            $GLOBALS['cfais_statuses'] = array(410);
         } elseif ('/get_by_ids' === substr($url, -11) && 20 < count($body['ids'] ?? array())) {
             $GLOBALS['cfais_statuses'] = array(400);
         }
@@ -280,7 +294,7 @@ function pl_fresh()
     $GLOBALS['pl_worker'] = pl_worker_reply('https://other.example', array('their-index'));
     $GLOBALS['pl_worker_status'] = 200;
     unset($GLOBALS['skyphusion_ai_embed_private_rule']);
-    unset($GLOBALS['pl_during'], $GLOBALS['pl_stale'], $GLOBALS['pl_on_delete']);
+    unset($GLOBALS['pl_during'], $GLOBALS['pl_stale'], $GLOBALS['pl_on_delete'], $GLOBALS['pl_now']);
     unset($GLOBALS['pl_on'], $GLOBALS['pl_missing'], $GLOBALS['pl_size'], $GLOBALS['pl_refused_ids'], $GLOBALS['skyphusion_ai_embed_posts']);
     $GLOBALS['step_cron'] = array();
     $GLOBALS['cfais_option_ids'] = array();

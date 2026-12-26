@@ -55,6 +55,10 @@ If the daily embeddings limit stops a step, the last line is `embed_state=limit`
 A run that stopped resumes at the saved id.
 If a post could not be stored or removed, the last line is `embed_state=failed`.
 `embed_failed_in_run=` gives the number of those posts, and a rebuild is not marked as done.
+For some seconds after an index is made, Cloudflare can refuse a write to it.
+In the first two minutes the command then waits 20 seconds and tries the same post again, at most 6 times in one run.
+If the index is still not ready, the last line is `embed_state=wait`, and WP-Cron goes on in about a minute.
+Each new try calls the embeddings model for that one post again. The daily embeddings limit counts each call.
 With no account ID or token, the run stops as `blocked`.
 A step that is blocked with an account ID and a token stores nothing, but it still removes stored posts that are not public.
 One such step checks at most 200 posts and removes at most 20. The next blocked step checks others.
@@ -74,6 +78,7 @@ A site with no WP-CLI and no WP-Cron can call the same step over REST.
 Send `POST /wp-json/skyphusion-ai/v1/embed/step` as an admin, with an optional `batch` parameter.
 The reply gives `state`, `processed`, `embedded`, `after`, and `remaining`.
 Call it again while `state` is `step`.
+When `state` is `wait`, a new index is not ready yet. Wait 20 seconds or more, then call it again. WP-Cron tries again in about a minute too.
 The run is done when `state` is `done`.
 
 `wp skyphusion-ai embed retry` stores posts whose last store did not finish.

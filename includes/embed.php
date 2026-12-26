@@ -1607,6 +1607,9 @@ function skyphusion_ai_vectorize_request( $method, $url, $token, $body, $content
 /**
  * Create the index once, when the model has a preset.
  *
+ * The state wait says that this site made the index less than two minutes ago
+ * and a read does not find it yet.
+ *
  * @param array<string, mixed> $config Saved choices.
  * @return array{state: string}
  */
@@ -1634,6 +1637,10 @@ function skyphusion_ai_embed_ensure( $config ) {
 	// Each store asks for its own proof, so a read that fails does not end a pass.
 	if ( 'unread' === $proof && skyphusion_ai_embed_index_confirmed( $config ) ) {
 		return array( 'state' => 'ready' );
+	}
+	// For some seconds after a create, a read can still say that there is no index.
+	if ( 'gone' === $proof && skyphusion_ai_embed_index_is_new( $account, $index ) ) {
+		return array( 'state' => 'wait' );
 	}
 	if ( 'gone' === $proof ) {
 		$body = skyphusion_ai_embed_create_body( $index, $model );
@@ -1671,6 +1678,9 @@ function skyphusion_ai_embed_ensure( $config ) {
 		$result = skyphusion_ai_vectorize_request( 'POST', skyphusion_ai_vectorize_url( $account, '', '' ), $token, (string) wp_json_encode( $body ), 'application/json' );
 		$made   = ! is_wp_error( $result );
 		$taken  = ! $made && skyphusion_ai_embed_error_is( $result, 'name_taken' );
+		if ( $made ) {
+			skyphusion_ai_embed_pin_save( $account, $index, skyphusion_ai_embed_reply_time( $result ) );
+		}
 		// Another request, or another site, can make the index first.
 		$proof = $made ? 'ours' : skyphusion_ai_embed_index_proof( $account, $index, $model, $token, true );
 	}
@@ -2959,8 +2969,11 @@ function skyphusion_ai_embed_made_at( $account, $index ) {
 /**
  * Store or remove one post. An unchanged post does not call the model.
  *
+ * With wait set, the index was just made and does not take a write yet. The
+ * post is marked as failed, and a run tries the same post again.
+ *
  * @param array<string, mixed> $post One post.
- * @return array{state: string}
+ * @return array{state: string, unreached?: bool, wait?: bool, held?: bool}
  */
 function skyphusion_ai_embed_sync_post( $post ) {
 	$config  = skyphusion_ai_embed_config();
@@ -3072,6 +3085,10 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		);
 	}
 	$vectors = skyphusion_ai_embed_passage_vectors( $passages );
+	// The call is counted here, so a store that fails later is in the total too.
+	if ( function_exists( 'skyphusion_ai_neuron_state' ) ) {
+		skyphusion_ai_embed_add_neurons( (int) skyphusion_ai_neuron_state()['neurons'] - $before );
+	}
 	if ( is_wp_error( $vectors ) || ! is_array( $vectors ) || count( $vectors ) !== count( $passages ) ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
 		return array(
@@ -3126,11 +3143,10 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		return array(
 			'state'     => 'blocked',
 			'unreached' => $unreached,
+			'wait'      => $still && skyphusion_ai_embed_error_is( $saved, 'no_index' ) && skyphusion_ai_embed_index_is_new( $account, $current ),
 		);
 	}
 	if ( ! $still ) {
-		$after = function_exists( 'skyphusion_ai_neuron_state' ) ? (int) skyphusion_ai_neuron_state()['neurons'] : $before;
-		skyphusion_ai_embed_add_neurons( $after - $before );
 		return skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, max( $old, $new_count ), false );
 	}
 	// Until the extra passages are deleted, this place may hold the higher count.
@@ -3157,8 +3173,6 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		}
 		// The post can be hidden during this request too, and then its removal can wait.
 		if ( ! skyphusion_ai_embed_still_stored( $post_id, isset( $post['post_parent'] ) ? (int) $post['post_parent'] : 0 ) ) {
-			$after = function_exists( 'skyphusion_ai_neuron_state' ) ? (int) skyphusion_ai_neuron_state()['neurons'] : $before;
-			skyphusion_ai_embed_add_neurons( $after - $before );
 			return skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, $old, false );
 		}
 		$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
@@ -3173,11 +3187,6 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	skyphusion_ai_embed_hash_set( $post_id, $hash );
 	skyphusion_ai_embed_part_set( $post_id, $new_count );
 	skyphusion_ai_embed_fail_set( $post_id, false );
-	$after = $before;
-	if ( function_exists( 'skyphusion_ai_neuron_state' ) ) {
-		$after = (int) skyphusion_ai_neuron_state()['neurons'];
-	}
-	skyphusion_ai_embed_add_neurons( $after - $before );
 	return array( 'state' => 'embedded' );
 }
 
@@ -3215,6 +3224,10 @@ function skyphusion_ai_embed_add_neurons( $neurons ) {
 	$neurons = (int) $neurons;
 	if ( $neurons < 0 ) {
 		$neurons = 0;
+	}
+	// The model call can take long, and another request can change the settings in that time.
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( skyphusion_ai_embed_option_name(), 'options' );
 	}
 	$config = skyphusion_ai_embed_config();
 	$today  = function_exists( 'skyphusion_ai_neuron_today' ) ? skyphusion_ai_neuron_today() : gmdate( 'Y-m-d' );
@@ -5473,7 +5486,8 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
  * Run steps until the pass is done or stops.
  *
  * Each step prints one line. The last line is embed_state=ran when the
- * pass is done.
+ * pass is done. When a new index is not ready, the command waits and tries
+ * again, at most SKYPHUSION_AI_EMBED_WAITS times in one run.
  *
  * @param int $batch Batch size, or zero for the saved size.
  * @return void
@@ -5485,6 +5499,7 @@ function skyphusion_ai_embed_cli_steps( $batch ) {
 	}
 	$had   = ! empty( skyphusion_ai_embed_config()['created'] );
 	$guard = 0;
+	$waits = 0;
 	do {
 		++$guard;
 		// Another request can purge during the run, and this process holds copies.
@@ -5506,7 +5521,14 @@ function skyphusion_ai_embed_cli_steps( $batch ) {
 		$result = skyphusion_ai_embed_step( $batch );
 		$had    = $had || ! empty( skyphusion_ai_embed_config()['created'] );
 		WP_CLI::log( 'embed_step=' . (string) $guard . ' processed=' . (string) $result['processed'] . ' embedded=' . (string) $result['embedded'] . ' remaining=' . (string) $result['remaining'] );
-	} while ( 'step' === $result['state'] && 100000 > $guard );
+		$wait = 'wait' === $result['state'] && SKYPHUSION_AI_EMBED_WAITS > $waits;
+		if ( $wait ) {
+			++$waits;
+			/* translators: %d is a number of seconds. */
+			WP_CLI::log( sprintf( __( 'The new index is not ready yet. The run tries again in %d seconds.', 'skyphusion-ai' ), SKYPHUSION_AI_EMBED_WAIT_SECONDS ) );
+			skyphusion_ai_embed_pause( SKYPHUSION_AI_EMBED_WAIT_SECONDS );
+		}
+	} while ( ( $wait || 'step' === $result['state'] ) && 100000 > $guard );
 	if ( 'done' === $result['state'] ) {
 		WP_CLI::log( 'embed_state=ran' );
 		return;
