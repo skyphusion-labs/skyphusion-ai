@@ -269,6 +269,7 @@ function pl_fresh()
     unset($GLOBALS['pl_during'], $GLOBALS['pl_stale'], $GLOBALS['pl_on_delete']);
     unset($GLOBALS['pl_on'], $GLOBALS['pl_missing'], $GLOBALS['pl_size'], $GLOBALS['pl_refused_ids'], $GLOBALS['skyphusion_ai_embed_posts']);
     $GLOBALS['step_cron'] = array();
+    $GLOBALS['cfais_option_ids'] = array();
     $GLOBALS['wpdb'] = new Cfais_Meta_Db();
 }
 
@@ -522,7 +523,7 @@ class Pl_Selecting_Db extends Cfais_Meta_Db
     }
     public function get_col($query)
     {
-        if (strpos($query, 'FROM wp_options') !== false) {
+        if (strpos($query, 'FROM wp_options') !== false || strpos($query, 'SELECT p.ID FROM wp_posts') === 0) {
             return parent::get_col($query);
         }
         $found = array();
@@ -1821,22 +1822,11 @@ $pl_out = $pl_run();
 expect('Z5 a run with no index creates one', array(count(pl_sent('upsert')), skyphusion_ai_embed_config()['created'], in_array('embed_state=ran', $pl_out, true)), array(2, 1, true));
 
 // Z6: "no removal can be sent" is kept, so the rows are not read on each request.
-class Pl_Count_Db extends Cfais_Meta_Db
-{
-    public $lists = 0;
-    public function get_col($query)
-    {
-        if (strpos($query, 'FROM wp_options') !== false) {
-            ++$this->lists;
-        }
-        return parent::get_col($query);
-    }
-}
 pl_fresh();
 $GLOBALS['cfais_store'] = array();
 skyphusion_ai_embed_pending_write(641, str_repeat('b', 32), 'skyphusion-ai', 1);
 $GLOBALS['step_cron'] = array();
-$GLOBALS['wpdb'] = new Pl_Count_Db();
+$GLOBALS['wpdb'] = new Cfais_Meta_Db();
 skyphusion_ai_embed_removal_ensure();
 skyphusion_ai_embed_removal_ensure();
 expect('Z6 the second request reads no rows', array($GLOBALS['wpdb']->lists, $GLOBALS['step_cron']), array(1, array()));

@@ -2340,19 +2340,30 @@ function skyphusion_ai_embed_pending_removals() {
 		return null;
 	}
 	$prefix = skyphusion_ai_embed_pending_prefix();
-	$names  = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_id", $wpdb->esc_like( $prefix ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	if ( ! is_array( $names ) || ! empty( $wpdb->last_error ) ) {
-		return null;
-	}
+	$found  = array();
+	$last   = 0;
+	do {
+		$page = $wpdb->get_results( $wpdb->prepare( "SELECT option_id, option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE %s AND option_id > %d ORDER BY option_id LIMIT %d", $wpdb->esc_like( $prefix ) . '%', $last, SKYPHUSION_AI_EMBED_LIST_PAGE ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( ! is_array( $page ) || ! empty( $wpdb->last_error ) ) {
+			return null;
+		}
+		foreach ( $page as $option ) {
+			$last    = (int) $option->option_id;
+			$found[] = $option;
+		}
+		$more = SKYPHUSION_AI_EMBED_LIST_PAGE === count( $page );
+	} while ( $more );
 	$pending = array();
-	foreach ( $names as $name ) {
-		$row     = skyphusion_ai_embed_pending_read( (string) $name );
-		$post_id = (int) substr( (string) $name, strlen( $prefix ) );
+	foreach ( $found as $option ) {
+		$name    = (string) $option->option_name;
+		$row     = maybe_unserialize( $option->option_value );
+		$post_id = (int) substr( $name, strlen( $prefix ) );
 		if ( 1 > $post_id || ! isset( $row['count'], $row['account'], $row['index'] ) ) {
 			continue;
 		}
 		$pending[] = array(
-			'name'    => (string) $name,
+			'id'      => (int) $option->option_id,
+			'name'    => $name,
 			'post_id' => $post_id,
 			'count'   => max( 1, (int) $row['count'] ),
 			'account' => (string) $row['account'],
@@ -2594,21 +2605,110 @@ function skyphusion_ai_embed_removal_done( $post_id ) {
 }
 
 /**
+ * Rows that one query reads.
+ */
+const SKYPHUSION_AI_EMBED_LIST_PAGE = 1000;
+
+/**
+ * Removals and stores in one run.
+ */
+const SKYPHUSION_AI_EMBED_RUN_ITEMS = 20;
+
+/**
+ * Rows of posts that are not public which one run reads first.
+ */
+const SKYPHUSION_AI_EMBED_RUN_FIRST = 200;
+
+/**
+ * Rows that each run reads, also when it has no time left.
+ */
+const SKYPHUSION_AI_EMBED_RUN_ROWS = 200;
+
+/**
+ * Seconds in which one run looks for its work.
+ */
+const SKYPHUSION_AI_EMBED_RUN_SECONDS = 10;
+
+/**
+ * Option with the last row of the list that a run has read. The next run goes on after it.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_removal_from_name() {
+	return 'skyphusion_ai_embed_removal_from';
+}
+
+/**
+ * Split the waiting rows into the first rows of a run and the rest of the list.
+ *
+ * The first rows are of posts that are gone, not published, or have a password,
+ * tried longest ago first. An image goes with its parent. The rest is in the
+ * order of the list, from the place where the last run ended, and then from the
+ * start of the list. A short list is read as a whole, so all of it is first.
+ *
+ * @param array<int, array<string, mixed>> $rows Rows, tried longest ago first.
+ * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>}
+ */
+function skyphusion_ai_embed_removals_split( $rows ) {
+	global $wpdb;
+	if ( SKYPHUSION_AI_EMBED_RUN_ROWS >= count( $rows ) || ! isset( $wpdb->posts ) ) {
+		return array( $rows, array() );
+	}
+	$public = array();
+	foreach ( array_chunk( array_column( $rows, 'post_id' ), SKYPHUSION_AI_EMBED_LIST_PAGE ) as $ids ) {
+		$marks = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$sql   = "SELECT p.ID FROM {$wpdb->posts} AS p"
+			. " LEFT JOIN {$wpdb->posts} AS above ON above.ID = p.post_parent"
+			. " WHERE p.ID IN ({$marks}) AND p.post_password = '' AND ( p.post_status = 'publish'"
+			. " OR ( p.post_status = 'inherit' AND ( above.ID IS NULL OR ( above.post_password = '' AND above.post_status = 'publish' ) ) ) )";
+		$found = $wpdb->get_col( $wpdb->prepare( $sql, $ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// With no answer, the rows stay in the order of their last try.
+		if ( ! is_array( $found ) || ! empty( $wpdb->last_error ) ) {
+			return array( $rows, array() );
+		}
+		$public += array_fill_keys( array_map( 'intval', $found ), true );
+	}
+	$from  = (int) get_option( skyphusion_ai_embed_removal_from_name(), 0 );
+	$first = array();
+	$after = array();
+	$start = array();
+	foreach ( $rows as $row ) {
+		if ( ! isset( $public[ $row['post_id'] ] ) && SKYPHUSION_AI_EMBED_RUN_FIRST > count( $first ) ) {
+			$first[] = $row;
+		} elseif ( $from < $row['id'] ) {
+			$after[ $row['id'] ] = $row;
+		} else {
+			$start[ $row['id'] ] = $row;
+		}
+	}
+	ksort( $after );
+	ksort( $start );
+	return array( $first, array_merge( $after, $start ) );
+}
+
+/**
  * Try kept removals again, at most 20 in one run.
  *
- * Only rows of the saved account are sent. A removal gets its place in the run
- * before a store does, but one place is for the store that was tried longest
- * ago. The run loads posts until it has 20 removals and a store, or 20 removals
- * after 200 rows. A post with no text now is a removal. Removals for the current
- * index run first, then removals for another index of this account. A post that
- * belongs in the current index again is stored again last, which also drops
- * the passages it no longer has. A store can stop, so no removal waits for
- * one. A request with no reply ends the run. A refused entry does not stop the
- * entries after it.
+ * Only rows of the saved account are sent. The run reads the first rows until it
+ * has 20 removals, and then the rest of the list. See the split of the rows. It
+ * reads at least 200 rows. After that it stops when it has 20 removals, or after
+ * 10 seconds. The next run goes on after the last row of the rest, so each row is
+ * read in its turn. Two runs at the same time can read the same rows.
  *
+ * A removal gets its place in the run before a store does, and a removal of the
+ * first rows before one of the rest. But one place is for the rest, and one place
+ * is for the store that was tried longest ago. A post with no text now is a
+ * removal. Removals for the current index run first, then removals for another
+ * index of this account. A post that belongs in the current index again is stored
+ * again last, which also drops the passages it no longer has. A store can stop,
+ * so no removal waits for one. A request with no reply ends the run. A refused
+ * entry does not stop the entries after it.
+ *
+ * @param int $seconds Seconds in which the run looks for its work.
  * @return void
  */
-function skyphusion_ai_embed_retry_removals() {
+function skyphusion_ai_embed_retry_removals( $seconds = SKYPHUSION_AI_EMBED_RUN_SECONDS ) {
+	$began   = microtime( true );
 	$pending = skyphusion_ai_embed_pending_removals();
 	if ( empty( $pending ) ) {
 		return;
@@ -2632,43 +2732,67 @@ function skyphusion_ai_embed_retry_removals() {
 	}
 	// The rows tried longest ago come first, so a row that always fails does not hold back the rest.
 	sort( $queue );
-	$removals = array();
-	$stores   = array();
-	$read     = 0;
-	foreach ( $queue as list( , , $row ) ) {
+	list( $first, $rest ) = skyphusion_ai_embed_removals_split( array_column( $queue, 2 ) );
+
+	// Removals of the first rows, removals of the rest, and stores.
+	$found = array( array(), array(), array() );
+	$from  = 0;
+	$read  = 0;
+	$lead  = 0;
+	$count = count( $first ) + count( $rest );
+	while ( $read < $count ) {
+		$items = count( $found[0] ) + count( $found[1] );
+		// The run is full. The time counts only when the next run goes on from here.
+		if ( SKYPHUSION_AI_EMBED_RUN_ROWS <= $read && ( SKYPHUSION_AI_EMBED_RUN_ITEMS <= $items || ( array() !== $rest && $seconds <= microtime( true ) - $began ) ) ) {
+			break;
+		}
+		$leads = ! isset( $rest[ $read - $lead ] ) || ( isset( $first[ $lead ] ) && SKYPHUSION_AI_EMBED_RUN_ITEMS > $items );
+		if ( $leads ) {
+			$row = $first[ $lead ];
+			++$lead;
+		} else {
+			$row  = $rest[ $read - $lead ];
+			$from = $row['id'];
+		}
 		$here = skyphusion_ai_embed_pending_is_here( $row, $account, (string) $config['index'] );
 		$post = $here ? skyphusion_ai_embed_load( $row['post_id'] ) : null;
+		$kind = $leads ? 0 : 1;
 		// With no index of ours nothing is stored, and the removal is sent.
 		if ( $ours && null !== $post && skyphusion_ai_embed_included( $post, $config )
 			&& '' !== skyphusion_ai_embed_text( $post, (array) $config['fields'] )
 			&& ( skyphusion_ai_embed_is_public( $row['post_id'] ) || 'allow' === skyphusion_ai_embed_private_rule() ) ) {
-			if ( 20 > count( $stores ) ) {
-				$stores[] = array( $row );
-			}
-		} else {
-			$removals[] = array( $row, $here );
+			$kind = 2;
 		}
+		$found[ $kind ][] = array( $row['tried'], $read, $row, $here );
 		++$read;
 		if ( 0 === $read % 200 ) {
 			skyphusion_ai_embed_forget_batch();
 		}
-		// The run is full.
-		if ( 20 <= count( $removals ) && ( array() !== $stores || 200 <= $read ) ) {
-			break;
-		}
 	}
-	$removals = array_slice( $removals, 0, array() === $stores ? 20 : 19 );
+	// Saved before the requests, so a run that ends early does not hold the next one here.
+	if ( 0 < $from && function_exists( 'update_option' ) ) {
+		update_option( skyphusion_ai_embed_removal_from_name(), $from, false );
+	}
+	foreach ( $found as $kind => $rows ) {
+		sort( $rows );
+		$found[ $kind ] = $rows;
+	}
+	list( $leading, $others, $stores ) = $found;
+
+	$most     = SKYPHUSION_AI_EMBED_RUN_ITEMS - ( array() === $stores ? 0 : 1 );
+	$removals = array_slice( $leading, 0, $most - ( array() === $others ? 0 : 1 ) );
+	$removals = array_merge( $removals, array_slice( $others, 0, $most - count( $removals ) ) );
 
 	$drops = array();
 	$other = array();
-	foreach ( $removals as list( $row, $here ) ) {
+	foreach ( $removals as list( , , $row, $here ) ) {
 		if ( $here ) {
 			$drops[] = $row;
 		} else {
 			$other[] = $row;
 		}
 	}
-	$stores = array_slice( $stores, 0, 20 - count( $removals ) );
+	$stores = array_slice( $stores, 0, SKYPHUSION_AI_EMBED_RUN_ITEMS - count( $removals ) );
 	foreach ( $drops as $row ) {
 		// A post can be published again while the earlier removals are sent.
 		if ( $ours && skyphusion_ai_embed_still_stored( $row['post_id'] ) ) {
@@ -2696,7 +2820,7 @@ function skyphusion_ai_embed_retry_removals() {
 			skyphusion_ai_embed_place_drop( $row['post_id'], $row['account'], $row['index'], $places );
 		}
 	}
-	foreach ( $stores as list( $row ) ) {
+	foreach ( $stores as list( , , $row ) ) {
 		// Called for its fresh read: it clears the cached post and settings.
 		skyphusion_ai_embed_still_stored( $row['post_id'] );
 		$post = skyphusion_ai_embed_load( $row['post_id'] );

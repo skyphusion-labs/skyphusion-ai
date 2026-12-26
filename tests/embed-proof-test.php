@@ -66,6 +66,7 @@ foreach (skyphusion_ai_reset_option_names() as $pf_name) {
 }
 expect('a Reset keeps the install id', skyphusion_ai_embed_mark(), $pf_mark);
 $pf_uninstall = (string) file_get_contents(dirname(__DIR__) . '/uninstall.php');
+expect('uninstall deletes the place where a run goes on', strpos($pf_uninstall, "delete_option( '" . skyphusion_ai_embed_removal_from_name() . "' );") !== false, true);
 expect('uninstall deletes the install id and the index time', array(strpos($pf_uninstall, "'skyphusion_ai_embed_install'") !== false, strpos($pf_uninstall, "'skyphusion_ai_embed_pin'") !== false), array(true, true));
 
 // The mark of another install decides before every other sign.
@@ -956,12 +957,126 @@ foreach ($pf_ids as $pf_id) {
 }
 skyphusion_ai_embed_retry_removals();
 expect('removals after 250 stores are sent in this run', array(count(pl_sent('delete_by_ids')), array_intersect($pf_ids, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'))), array(5, array()));
-// A store in the first 200 rows has its place. A store after them waits.
-foreach (array(25 => array(19, 1), 199 => array(19, 1), 200 => array(20, 0)) as $pf_count => $pf_want) {
+// A store has its place, also after the 200 first rows, so the removals do not hold it back.
+foreach (array(25 => array(19, 1), 199 => array(19, 1), 200 => array(19, 1)) as $pf_count => $pf_want) {
     pf_rows(array_merge(array_fill(0, $pf_count, true), array(false)));
     skyphusion_ai_embed_retry_removals();
     expect('the removals and the stores of a run, with a store after ' . $pf_count . ' removals', array(count(pl_sent('delete_by_ids')), count(pl_sent('upsert'))), $pf_want);
 }
+
+// The list is one query for each 1,000 rows, and it is read as a whole.
+pl_fresh();
+for ($pf_id = 1; $pf_id <= 2000; $pf_id++) {
+    skyphusion_ai_embed_pending_write($pf_id, $pl_a, 'old-index', 1);
+}
+$GLOBALS['cfais_embed_meta'] = array();
+$GLOBALS['wpdb']->lists = 0;
+$pf_single = 0;
+$GLOBALS['pl_stale']['options:' . skyphusion_ai_embed_pending_name(1, $pl_a, 'old-index')] = static function () use (&$pf_single) {
+    ++$pf_single;
+};
+expect('the list of 2,000 waiting removals is three queries', array(array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), $GLOBALS['wpdb']->lists, $pf_single), array(range(1, 2000), 3, 0));
+
+// A long list with public posts, and no time left after the first 200 rows.
+/** The ids of the posts that a run with no time left loads. */
+function pf_short_run()
+{
+    pf_next();
+    $GLOBALS['cfais_embed_loaded'] = array();
+    $GLOBALS['pl_log'] = array();
+    skyphusion_ai_embed_retry_removals(0);
+    return array_keys($GLOBALS['cfais_embed_loaded']);
+}
+$pf_ids = pf_rows(array_merge(array_fill(0, 600, false), array(true)));
+$pf_read = pf_short_run();
+expect('a removal after 600 stores is in the first run', array(count($pf_read), count(pl_sent('delete_by_ids')), count(pl_sent('upsert')), in_array($pf_ids[0], array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)), array(200, 1, 19, false));
+// The first rows: a post that is gone, one with a password, and an image with its parent.
+foreach (array('gone', 'a password', 'an image') as $pf_case) {
+    pf_rows(array_merge(array_fill(0, 300, false), array(true)));
+    if ('gone' === $pf_case) {
+        $GLOBALS['cfais_posts_by_id'][3301] = null;
+    } elseif ('a password' === $pf_case) {
+        $GLOBALS['cfais_posts_by_id'][3301]['post_status'] = 'publish';
+        $GLOBALS['cfais_posts_by_id'][3301]['post_password'] = 'a password';
+    } else {
+        $GLOBALS['cfais_posts_by_id'][3301] = array('post_status' => 'inherit', 'post_type' => 'attachment', 'post_parent' => 9000) + $GLOBALS['cfais_posts_by_id'][3301];
+        $GLOBALS['cfais_posts_by_id'][9000] = embed_post(9000, 'Parent', 'Body', array('post_status' => 'private'));
+    }
+    pf_short_run();
+    expect('a removal is with the first rows: ' . $pf_case, array(count(pl_sent('delete_by_ids')), in_array(3301, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)), array(1, false));
+}
+// Each row is read in its turn. No request is accepted, so no row leaves the list.
+$pf_turns = static function ($removals, $stores) {
+    pf_rows(array_merge(array_fill(0, $removals, true), array_fill(0, $stores, false)));
+    $GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused', 'upsert' => 'refused');
+    $all = range(3001 + $removals, 3000 + $removals + $stores);
+    $runs = 0;
+    while (array() !== $all && 20 > $runs) {
+        $all = array_diff($all, pf_short_run());
+        ++$runs;
+    }
+    return $runs;
+};
+expect('450 rows are read in 3 runs of 200', $pf_turns(0, 450), 3);
+expect('and in 3 runs of 180 after 25 removals that are refused', $pf_turns(25, 450), 3);
+expect('and in 3 runs of 180 after 200 removals that are refused', $pf_turns(200, 450), 3);
+// The place where a run goes on.
+$pf_from = static function ($from) {
+    pf_rows(array_fill(0, 450, false));
+    $GLOBALS['pl_fail'] = array('upsert' => 'refused');
+    $rows = array_column(skyphusion_ai_embed_pending_removals(), 'id');
+    update_option('skyphusion_ai_embed_removal_from', $from($rows), false);
+    $read = pf_short_run();
+    return array($read[0], count($read), array_search((int) get_option('skyphusion_ai_embed_removal_from'), $rows, true));
+};
+expect('a run goes on after the last row', $pf_from(static function ($rows) { return $rows[299]; }), array(3301, 200, 49));
+expect('and from the start after the end of the list', $pf_from(static function ($rows) { return $rows[449]; }), array(3001, 200, 199));
+expect('and from the start after a row that is past the end', $pf_from(static function ($rows) { return $rows[449] + 1000; }), array(3001, 200, 199));
+expect('and from the start when the saved row is not a number', $pf_from(static function ($rows) { return 'x'; }), array(3001, 200, 199));
+expect('and after the place of a row that is gone', $pf_from(static function ($rows) {
+    skyphusion_ai_embed_removal_forget(skyphusion_ai_embed_pending_name(3300, str_repeat('a', 32), 'skyphusion-ai'));
+    return $rows[299];
+}), array(3301, 200, 49));
+// A run that gets no reply has saved its place.
+pf_rows(array_fill(0, 450, false));
+$pf_request = $GLOBALS['cfais_after_request'];
+$GLOBALS['cfais_after_request'] = static function ($url, $args) use ($pf_request) {
+    return '/upsert' === substr($url, -7) ? new WP_Error('http_request_failed', 'No reply.') : $pf_request($url, $args);
+};
+$pf_read = array(pf_short_run()[0], pf_short_run()[0], pf_short_run()[0]);
+$GLOBALS['cfais_after_request'] = $pf_request;
+$GLOBALS['cfais_last_request'] = array('url' => '', 'args' => array('body' => ''));
+expect('a run that ends early does not hold the next one', $pf_read, array(3001, 3201, 3401));
+// Two runs at the same time start from one place. Each row has its turn after them too.
+pf_rows(array_fill(0, 450, false));
+$GLOBALS['pl_fail'] = array('upsert' => 'refused');
+$pf_read = array();
+pf_at('/upsert', static function () use (&$pf_read) {
+    $pf_read = array_merge($pf_read, pf_short_run());
+    delete_option('skyphusion_ai_embed_removal_from');
+    $pf_read = array_merge($pf_read, pf_short_run());
+});
+for ($pf_run = 0; $pf_run < 3; $pf_run++) {
+    $pf_read = array_merge($pf_read, pf_short_run());
+}
+expect('two runs at the same time leave out no row', array_diff(range(3001, 3450), $pf_read), array());
+// A removal of the rest that the first query does not know, after many that are refused.
+pf_rows(array_merge(array_fill(0, 30, true), array_fill(0, 300, false)));
+$GLOBALS['cfais_posts_by_id'][3040] = embed_post(3040, '', '');
+for ($pf_id = 3001; $pf_id <= 3030; $pf_id++) {
+    $GLOBALS['pl_refused_ids'][] = 'p' . $pf_id;
+}
+pf_short_run();
+expect('one removal of the rest is in each run', array(count(pl_sent('delete_by_ids')), in_array(3040, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)), array(19, false));
+// With no answer to the query for the order, the rows go by their last try.
+pf_rows(array_merge(array_fill(0, 300, false), array(true)));
+for ($pf_id = 3001; $pf_id <= 3300; $pf_id++) {
+    skyphusion_ai_embed_pending_tried(skyphusion_ai_embed_pending_name($pf_id, $pl_a, 'skyphusion-ai'), 3301 - $pf_id);
+}
+skyphusion_ai_embed_pending_tried(skyphusion_ai_embed_pending_name(3301, $pl_a, 'skyphusion-ai'), 500);
+$GLOBALS['wpdb']->order_fails = true;
+$pf_read = pf_short_run();
+expect('with no answer for the order, the row that was tried longest ago is first', array($pf_read, count(pl_sent('delete_by_ids')), get_option('skyphusion_ai_embed_removal_from', 'none')), array(range(3300, 3001) + array(300 => 3301), 1, 'none'));
 
 // Also when a store gets no reply, which ends the run.
 pf_waiting(3);
