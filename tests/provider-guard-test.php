@@ -219,6 +219,16 @@ expect(
     $pg_compat('old-speech'),
     'models=yes speech=no register=yes notice=no connectors=yes'
 );
+expect(
+    'a new abstract method on the model base class registers nothing and tells the owner',
+    $pg_compat('old-base'),
+    'models=no speech=no register=no notice=yes connectors=no'
+);
+expect(
+    'the method lists match the methods of the provider classes',
+    $pg_compat('contracts'),
+    'classes=6 rows_without_a_class=0 drift='
+);
 
 /*
  * ------------------------------------------------- 4. the constant, out of process

@@ -425,7 +425,8 @@ $GLOBALS['cfais_body_from_request'] = function ($body) use (&$related_reads, &$r
         return 'query' === $related_refuse ? '{"success":false}' : $related_query;
     }
     $related_reads[] = count($sent['ids']);
-    if (count($sent['ids']) > 20 || 'read' === $related_refuse) {
+    $second = 'second read' === $related_refuse && 2 === count($related_reads);
+    if (count($sent['ids']) > 20 || 'read' === $related_refuse || $second) {
         return '{"success":false,"errors":[{"code":40007}]}';
     }
     $rows = array();
@@ -457,6 +458,18 @@ foreach (array('read', 'query') as $related_refuse) {
     expect('a refused ' . $related_refuse . ' keeps the saved list', $GLOBALS['cfais_embed_meta'][6][$related_list_key], array('earlier'));
     expect('a refused ' . $related_refuse . ' is reported as failed', strpos($related_log, "related_saved=0\nrelated_failed=1") !== false, true);
 }
+// The first 20 ids answer with no usable row, and the second read fails.
+$related_refuse = 'second read';
+$related_usable = 'none';
+$related_reads = array();
+$GLOBALS['cfais_embed_meta'][6][$related_list_key] = array('earlier');
+$GLOBALS['cfais_cli_log'] = array();
+skyphusion_ai_related_cli(array('refresh', '6'), array());
+$related_log = implode("\n", $GLOBALS['cfais_cli_log']);
+expect('a refused second read stops the reading', $related_reads, array(20, 20));
+expect('a refused second read keeps the saved list', $GLOBALS['cfais_embed_meta'][6][$related_list_key], array('earlier'));
+expect('a refused second read is reported as failed', strpos($related_log, "related_saved=0\nrelated_failed=1") !== false, true);
+
 $related_refuse = 'read';
 $GLOBALS['skyphusion_ai_embed_posts'] = array($related_page);
 $related_all = skyphusion_ai_related_refresh_all(5);

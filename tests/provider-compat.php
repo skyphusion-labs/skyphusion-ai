@@ -1,11 +1,13 @@
 <?php
 /**
  * The provider boot against a stand-in AI Client. Run as a subprocess by
- * tests/provider-guard-test.php: php provider-compat.php none|current|old|old-speech
+ * tests/provider-guard-test.php: php provider-compat.php none|current|old|old-speech|old-base|contracts
  *
  * Issue #359. The stand-in declares only what PHP needs to load the provider
  * classes. "old" adds the method that php-ai-client 0.3.x (bundled by the AI
  * plugin 0.1.1 to 0.4.1) asks of a text model. It is not a test of the client.
+ * "old-base" adds an abstract method to the model base class. "contracts" loads
+ * the current stand-in and compares the method lists with the classes.
  */
 
 namespace WordPress\AiClient {
@@ -20,13 +22,14 @@ namespace {
     if ('none' !== $client) {
         $stream_text = 'old' === $client ? 'public function streamGenerateTextResult(array $prompt): \Generator;' : '';
         $stream_speech = 'old-speech' === $client ? 'public function streamGenerateSpeechResult(array $prompt): \Generator;' : '';
+        $base_method = 'old-base' === $client ? 'abstract public function newThing();' : '';
         // eval, because one file cannot declare an interface two ways.
         eval('namespace WordPress\AiClient\Providers\ApiBasedImplementation {
             abstract class AbstractApiProvider {
                 abstract protected static function createModel(\WordPress\AiClient\Providers\Models\DTO\ModelMetadata $modelMetadata, \WordPress\AiClient\Providers\DTO\ProviderMetadata $providerMetadata): \WordPress\AiClient\Providers\Models\Contracts\ModelInterface;
                 abstract protected static function createProviderMetadata(): \WordPress\AiClient\Providers\DTO\ProviderMetadata;
             }
-            abstract class AbstractApiBasedModel {}
+            abstract class AbstractApiBasedModel { ' . $base_method . ' }
         }
         namespace WordPress\AiClient\Providers\Contracts {
             interface ProviderAvailabilityInterface { public function isConfigured(): bool; }
@@ -78,6 +81,43 @@ namespace {
     eval($found[0]);
 
     skyphusion_ai_provider_boot();
+
+    if ('contracts' === $client) {
+        $rows = array_merge(skyphusion_ai_provider_contracts(), skyphusion_ai_provider_speech_contracts());
+        $files = array(realpath($root . '/includes/provider-models.php'), realpath($root . '/includes/provider-speech.php'));
+        $classes = 0;
+        $matched = array();
+        $drift = array();
+        foreach (get_declared_classes() as $class) {
+            $reflect = new ReflectionClass($class);
+            if (!in_array($reflect->getFileName(), $files, true)) {
+                continue;
+            }
+            ++$classes;
+            $listed = array();
+            foreach ($rows as $number => $row) {
+                if (is_a($class, $row[0], true)) {
+                    $listed = array_merge($listed, $row[1]);
+                    $matched[$number] = true;
+                }
+            }
+            $written = array();
+            foreach ($reflect->getMethods() as $method) {
+                // A trait method has the file of the trait.
+                if (!$method->isPrivate() && in_array($method->getFileName(), $files, true)) {
+                    $written[] = $method->getName();
+                }
+            }
+            foreach (array_diff($listed, $written) as $name) {
+                $drift[] = 'listed, not written: ' . $class . '::' . $name;
+            }
+            foreach (array_diff($written, $listed) as $name) {
+                $drift[] = 'written, not listed: ' . $class . '::' . $name;
+            }
+        }
+        echo 'classes=' . $classes . ' rows_without_a_class=' . (count($rows) - count($matched)) . ' drift=' . implode('; ', $drift) . "\n";
+        exit(0);
+    }
 
     ob_start();
     foreach ($GLOBALS['compat_hooks']['admin_notices'] ?? array() as $callback) {

@@ -50,6 +50,9 @@ function skyphusion_ai_provider_speech_contracts() {
 /**
  * Methods that the installed AI Client asks for and our classes do not have.
  *
+ * The methods come from the type, and from the abstract methods of the base
+ * class or trait that supplies the rest.
+ *
  * Call this before a provider class file loads. PHP stops the request on a
  * class that lacks one method of its interface, and an older AI Client that a
  * plugin brings can ask for more (issue #359). Only the names are compared,
@@ -67,20 +70,23 @@ function skyphusion_ai_provider_missing_methods( array $contracts ) {
 			continue;
 		}
 		$have = array_map( 'strtolower', $ours );
+		$need = ( new ReflectionClass( $type ) )->getMethods( ReflectionMethod::IS_ABSTRACT );
 		if ( '' !== $supplier ) {
 			if ( ! class_exists( $supplier ) && ! trait_exists( $supplier ) ) {
 				$missing[] = $supplier;
 				continue;
 			}
 			foreach ( ( new ReflectionClass( $supplier ) )->getMethods() as $method ) {
-				if ( ! $method->isAbstract() ) {
+				if ( $method->isAbstract() ) {
+					$need[] = $method;
+				} else {
 					$have[] = strtolower( $method->getName() );
 				}
 			}
 		}
-		foreach ( ( new ReflectionClass( $type ) )->getMethods( ReflectionMethod::IS_ABSTRACT ) as $method ) {
+		foreach ( $need as $method ) {
 			if ( ! in_array( strtolower( $method->getName() ), $have, true ) ) {
-				$missing[] = $type . '::' . $method->getName();
+				$missing[] = $method->getDeclaringClass()->getName() . '::' . $method->getName();
 			}
 		}
 	}
