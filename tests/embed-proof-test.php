@@ -660,9 +660,9 @@ expect('a post that an older version removed is stored again', array($pf_state, 
 /** Another request changes a post. This request keeps its old copy of the post and its record. */
 function pf_old_cache($id, $other, $clears = 1)
 {
-    $old = array($GLOBALS['cfais_embed_meta'][$id] ?? array(), $GLOBALS['cfais_posts_by_id'][$id]);
+    $old = array($GLOBALS['cfais_embed_meta'][$id] ?? array(), $GLOBALS['cfais_posts_by_id'][$id] ?? null);
     $other();
-    $now = array($GLOBALS['cfais_embed_meta'][$id] ?? array(), $GLOBALS['cfais_posts_by_id'][$id]);
+    $now = array($GLOBALS['cfais_embed_meta'][$id] ?? array(), $GLOBALS['cfais_posts_by_id'][$id] ?? null);
     list($GLOBALS['cfais_embed_meta'][$id], $GLOBALS['cfais_posts_by_id'][$id]) = $old;
     $read = static function () use ($id, $now, &$clears, &$read) {
         // With two clears, the other request ends between the first read and the save.
@@ -1825,13 +1825,3 @@ pl_fresh();
 pl_store(992, 2);
 $pf_hash = skyphusion_ai_embed_hash_get(992);
 expect('a record with a write time is the same record for version 0.9.3', pf_reader_093(get_post_meta(992, skyphusion_ai_embed_places_key(), true)), array(array('account' => $pl_a, 'index' => 'skyphusion-ai', 'count' => 2, 'hash' => $pf_hash, 'absent' => array())));
-
-unset($GLOBALS['cfais_body_from_request'], $GLOBALS['skyphusion_ai_embed_posts']);
-$GLOBALS['cfais_options'] = $pl_prev['options'];
-$GLOBALS['cfais_stored'] = $pl_prev['stored'];
-$GLOBALS['cfais_store'] = $pl_prev['store'];
-$GLOBALS['cfais_embed_meta'] = $pl_prev['meta'];
-$GLOBALS['cfais_posts_by_id'] = $pl_prev['by_id'];
-$GLOBALS['wpdb'] = $pl_prev['wpdb'];
-putenv(false === $pl_prev['key'] ? 'CLOUDFLARE_API_KEY' : 'CLOUDFLARE_API_KEY=' . $pl_prev['key']);
-putenv(false === $pl_prev['account'] ? 'CLOUDFLARE_ACCOUNT_ID' : 'CLOUDFLARE_ACCOUNT_ID=' . $pl_prev['account']);

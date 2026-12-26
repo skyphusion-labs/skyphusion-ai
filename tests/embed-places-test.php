@@ -130,6 +130,20 @@ $GLOBALS['pl_answer'] = static function () {
     return '{"success":true,"result":{}}';
 };
 
+/** Put the state back as it was before the first file that uses the index stand-in. */
+function pl_restore($prev)
+{
+    unset($GLOBALS['cfais_body_from_request'], $GLOBALS['skyphusion_ai_embed_posts']);
+    $GLOBALS['cfais_options'] = $prev['options'];
+    $GLOBALS['cfais_stored'] = $prev['stored'];
+    $GLOBALS['cfais_store'] = $prev['store'];
+    $GLOBALS['cfais_embed_meta'] = $prev['meta'];
+    $GLOBALS['cfais_posts_by_id'] = $prev['by_id'];
+    $GLOBALS['wpdb'] = $prev['wpdb'];
+    putenv(false === $prev['key'] ? 'CLOUDFLARE_API_KEY' : 'CLOUDFLARE_API_KEY=' . $prev['key']);
+    putenv(false === $prev['account'] ? 'CLOUDFLARE_ACCOUNT_ID' : 'CLOUDFLARE_ACCOUNT_ID=' . $prev['account']);
+}
+
 /** An index with this description. Each one is made at another time. */
 function pl_made($place, $description = '')
 {

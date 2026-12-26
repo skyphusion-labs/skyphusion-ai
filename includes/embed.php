@@ -5003,11 +5003,12 @@ function skyphusion_ai_embed_move( $destination, $posts ) {
  * Copy stored vectors for the whole selection, one batch at a time.
  *
  * The destination is created once, before the first batch that has
- * vectors. A batch that cannot be read or written stops the copy.
+ * vectors. A batch that cannot be read or written stops the copy. A batch
+ * with no entry in the index does not.
  *
  * @param string $destination Index name.
  * @param int    $batch       Batch size, or zero for the saved size.
- * @return array{state: string, moved: int, batches?: int}
+ * @return array{state: string, moved: int, batches?: int, skipped?: int, not_found?: int, reason?: string}
  */
 function skyphusion_ai_embed_move_all( $destination, $batch = 0 ) {
 	$check = skyphusion_ai_embed_move_check( $destination );
@@ -5027,8 +5028,10 @@ function skyphusion_ai_embed_move_all( $destination, $batch = 0 ) {
 		function ( $rows ) use ( &$sum, &$created, $target ) {
 			$part          = skyphusion_ai_embed_move_batch( $target, $rows, $created );
 			$sum['moved'] += (int) $part['moved'];
-			if ( ! empty( $part['skipped'] ) ) {
-				$sum['skipped'] = ( isset( $sum['skipped'] ) ? $sum['skipped'] : 0 ) + $part['skipped'];
+			foreach ( array( 'skipped', 'not_found' ) as $count ) {
+				if ( ! empty( $part[ $count ] ) ) {
+					$sum[ $count ] = ( isset( $sum[ $count ] ) ? $sum[ $count ] : 0 ) + $part[ $count ];
+				}
 			}
 			if ( 'copied' !== $part['state'] ) {
 				$sum['state']  = $part['state'];
@@ -5086,10 +5089,13 @@ function skyphusion_ai_embed_move_check( $destination ) {
 /**
  * Copy the stored vectors of one batch of posts.
  *
+ * A post counts as not found when the index did not return each of its entries.
+ * The entries that it returned are copied, and the target place gets no hash.
+ *
  * @param string            $target  Checked destination index.
  * @param array<int, mixed> $posts   Posts whose vectors are copied.
  * @param bool              $created True once the destination create was sent. Set here.
- * @return array{state: string, moved: int}
+ * @return array{state: string, moved: int, skipped?: int, not_found?: int, reason?: string}
  */
 function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	$config  = skyphusion_ai_embed_config();
@@ -5166,104 +5172,81 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	foreach ( $owners as $post_id ) {
 		$hashes[ $post_id ] = skyphusion_ai_embed_place_hash( $post_id, $account, $current );
 	}
-	$read_url = skyphusion_ai_vectorize_url( $credentials['account_id'], (string) $config['index'], 'get_by_ids' );
-	$read     = skyphusion_ai_vectorize_request(
-		'POST',
-		$read_url,
-		$credentials['token'],
-		(string) wp_json_encode( array( 'ids' => $ids ) ),
-		'application/json'
-	);
-	if ( is_wp_error( $read ) ) {
-		return array(
-			'state'   => 'blocked',
-			'moved'   => 0,
-			'skipped' => $skipped,
-		);
-	}
+	// Every read is done before the first write, so a failed read leaves the target as it was.
 	$rows = array();
-	if ( isset( $read['result'] ) && is_array( $read['result'] ) && isset( $read['result'][0] ) ) {
-		$rows = $read['result'];
-	} elseif ( isset( $read['result']['vectors'] ) && is_array( $read['result']['vectors'] ) ) {
-		$rows = $read['result']['vectors'];
+	foreach ( array_chunk( $ids, SKYPHUSION_AI_EMBED_READ_IDS ) as $group ) {
+		$read = skyphusion_ai_embed_read_entries( $group, $account, $current, $credentials['token'] );
+		if ( is_wp_error( $read ) ) {
+			return array(
+				'state'   => 'blocked',
+				'moved'   => 0,
+				'skipped' => $skipped,
+				'reason'  => 'read_failed',
+			);
+		}
+		$rows += $read;
 	}
 	// Another site can hold an entry under the same id. Such a post is left out whole, with no place in the target, so the next run stores our own.
 	$foreign = array();
-	foreach ( $rows as $row ) {
-		if ( is_array( $row ) && isset( $row['id'], $owners[ (string) $row['id'] ] ) && ! skyphusion_ai_embed_row_is_ours( isset( $row['metadata'] ) ? $row['metadata'] : null ) ) {
-			$foreign[ $owners[ (string) $row['id'] ] ] = true;
+	foreach ( $owners as $id => $owner ) {
+		if ( isset( $rows[ $id ] ) && ! skyphusion_ai_embed_row_is_ours( $rows[ $id ]['metadata'] ) ) {
+			$foreign[ $owner ] = true;
 		}
 	}
 	$skipped += count( $foreign );
 	$lines    = array();
 	$copied   = array();
-	foreach ( $rows as $row ) {
-		if ( ! is_array( $row ) || ! isset( $row['id'] ) || ! isset( $row['values'] ) || ! is_array( $row['values'] ) ) {
-			continue;
-		}
-		$owner = isset( $owners[ (string) $row['id'] ] ) ? $owners[ (string) $row['id'] ] : 0;
+	$short    = array();
+	foreach ( $owners as $id => $owner ) {
 		if ( isset( $foreign[ $owner ] ) ) {
 			continue;
 		}
-		$values  = array();
-		$numeric = true;
-		foreach ( $row['values'] as $number ) {
-			if ( ! is_numeric( $number ) ) {
-				$numeric = false;
-				break;
+		$values  = isset( $rows[ $id ] ) ? array_values( $rows[ $id ]['values'] ) : array();
+		$encoded = false;
+		if ( array() !== $values && array_filter( $values, 'is_numeric' ) === $values ) {
+			$line = array(
+				'id'     => (string) $id,
+				'values' => array_map( 'floatval', $values ),
+			);
+			if ( array() !== $rows[ $id ]['metadata'] ) {
+				$line['metadata'] = $rows[ $id ]['metadata'];
 			}
-			$values[] = (float) $number;
+			$encoded = wp_json_encode( $line );
 		}
-		if ( ! $numeric || array() === $values ) {
+		if ( ! is_string( $encoded ) ) {
+			$short[ $owner ] = true;
 			continue;
 		}
-		$line = array(
-			'id'     => (string) $row['id'],
-			'values' => $values,
-		);
-		if ( isset( $row['metadata'] ) && is_array( $row['metadata'] ) ) {
-			$line['metadata'] = $row['metadata'];
-		}
-		$encoded = wp_json_encode( $line );
-		if ( is_string( $encoded ) ) {
-			$copied[ $owner ][ count( $lines ) ] = true;
-			$lines[ count( $lines ) ]            = $encoded;
-		}
+		$copied[ $owner ][ count( $lines ) ] = true;
+		$lines[ count( $lines ) ]            = $encoded;
 	}
-	if ( array() === $lines && array() !== $foreign ) {
+	$not_found = count( $short );
+	// With nothing to copy the move goes on. A later run stores these posts.
+	if ( array() === $lines ) {
 		return array(
-			'state'   => 'copied',
-			'moved'   => 0,
-			'skipped' => $skipped,
+			'state'     => 'copied',
+			'moved'     => 0,
+			'skipped'   => $skipped,
+			'not_found' => $not_found,
 		);
 	}
 	// The target places are recorded first. The reply can be lost after Cloudflare applied the write.
 	foreach ( $copied as $post_id => $at_lines ) {
-		if ( 0 === $post_id ) {
-			continue;
-		}
 		$count = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, $account, (string) $config['index'] ) );
 		if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $target, $count ) ) {
 			$lines = array_diff_key( $lines, $at_lines );
 			unset( $copied[ $post_id ] );
 		}
 	}
-	unset( $copied[0] );
 	if ( array() === $lines ) {
 		return array(
-			'state'   => 'blocked',
-			'moved'   => 0,
-			'skipped' => $skipped,
+			'state'     => 'blocked',
+			'moved'     => 0,
+			'skipped'   => $skipped,
+			'not_found' => $not_found,
 		);
 	}
-	$write_url = skyphusion_ai_vectorize_url( $credentials['account_id'], $target, 'upsert' );
-	$write     = skyphusion_ai_vectorize_request(
-		'POST',
-		$write_url,
-		$credentials['token'],
-		implode( "\n", $lines ) . "\n",
-		'application/x-ndjson'
-	);
+	$write = skyphusion_ai_embed_upsert_lines( array( 'index' => $target ), $credentials, $lines );
 	// A post can be hidden or deleted while the copy is on the way.
 	foreach ( array_keys( $copied ) as $post_id ) {
 		if ( ! skyphusion_ai_embed_still_stored( $post_id, 0, $target ) ) {
@@ -5274,12 +5257,19 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	}
 	if ( is_wp_error( $write ) ) {
 		return array(
-			'state'   => 'blocked',
-			'moved'   => 0,
-			'skipped' => $skipped,
+			'state'     => 'blocked',
+			'moved'     => 0,
+			'skipped'   => $skipped,
+			'not_found' => $not_found,
+			'reason'    => 'write_failed',
 		);
 	}
 	foreach ( array_keys( $copied ) as $post_id ) {
+		// A place with no hash is stored in full by the next run in that index.
+		if ( isset( $short[ $post_id ] ) ) {
+			skyphusion_ai_embed_place_accepted( $post_id, $account, $target, skyphusion_ai_embed_place_count( $post_id, $account, $target ), '' );
+			continue;
+		}
 		// The read found the post in the current index, so that place is known too.
 		// Each place keeps the hash of the text that it holds, not the last one stored elsewhere.
 		$hash  = skyphusion_ai_embed_place_hash( $post_id, $account, $current );
@@ -5291,9 +5281,10 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		skyphusion_ai_embed_place_accepted( $post_id, $account, $target, max( $count, $there ), $there > $count || $hashes[ $post_id ] !== $hash ? '' : $hash );
 	}
 	return array(
-		'state'   => 'copied',
-		'moved'   => count( $lines ),
-		'skipped' => $skipped,
+		'state'     => 'copied',
+		'moved'     => count( $lines ),
+		'skipped'   => $skipped,
+		'not_found' => $not_found,
 	);
 }
 
@@ -5610,10 +5601,25 @@ function skyphusion_ai_embed_cli_move( $assoc_args ) {
 	if ( ! empty( $result['skipped'] ) ) {
 		WP_CLI::log( 'embed_skipped=' . (string) $result['skipped'] );
 	}
+	if ( ! empty( $result['not_found'] ) ) {
+		WP_CLI::log( 'embed_not_found=' . (string) $result['not_found'] );
+	}
 	WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 	WP_CLI::log( 'embed_called=0' );
-	if ( 'name_taken' === ( $result['reason'] ?? '' ) ) {
+	$reason = $result['reason'] ?? '';
+	if ( 'name_taken' === $reason ) {
 		WP_CLI::log( skyphusion_ai_embed_name_taken_text() );
+	}
+	if ( 'read_failed' === $reason ) {
+		WP_CLI::log( 'embed_reason=read_failed' );
+		WP_CLI::log( __( 'Cloudflare did not answer a read of the index. Run the command again.', 'skyphusion-ai' ) );
+	}
+	if ( 'write_failed' === $reason ) {
+		WP_CLI::log( 'embed_reason=write_failed' );
+		WP_CLI::log( __( 'Cloudflare did not accept a write to the new index. Run the command again.', 'skyphusion-ai' ) );
+	}
+	if ( ! empty( $result['not_found'] ) ) {
+		WP_CLI::log( __( 'The index did not return all entries of these posts. Wait two minutes after a run, then run the command again.', 'skyphusion-ai' ) );
 	}
 }
 

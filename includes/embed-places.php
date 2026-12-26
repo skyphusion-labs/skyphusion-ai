@@ -20,6 +20,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 const SKYPHUSION_AI_EMBED_CLOCK_MARGIN = 5;
 
+/** The most ids that Vectorize accepts in one read by id. */
+const SKYPHUSION_AI_EMBED_READ_IDS = 20;
+
 /**
  * Post meta with the places of one post. The underscore keeps it protected.
  *
@@ -730,18 +733,18 @@ function skyphusion_ai_embed_adopt_unknown( $post_id, $name ) {
 }
 
 /**
- * The entries that one index holds under these ids, as id to metadata.
+ * The entries that one index holds under these ids, with their vectors.
  *
  * A failed request and a reply that does not parse are errors. Neither one
  * means that an id is not there.
  *
- * @param array<int, string> $ids     Vector ids.
+ * @param array<int, string> $ids     Vector ids, at most SKYPHUSION_AI_EMBED_READ_IDS.
  * @param string             $account Account id.
  * @param string             $index   Index name.
  * @param string             $token   API token.
- * @return array<string, array<string, mixed>>|WP_Error
+ * @return array<string, array{metadata: array<string, mixed>, values: array<int|string, mixed>}>|WP_Error
  */
-function skyphusion_ai_embed_read_rows( $ids, $account, $index, $token ) {
+function skyphusion_ai_embed_read_entries( $ids, $account, $index, $token ) {
 	$bad = new WP_Error( 'skyphusion_ai_embed', 'Vectorize did not answer the read.' );
 	if ( '' === skyphusion_ai_embed_index_name( $index ) || '' === skyphusion_ai_provider_account_id( $account ) ) {
 		return $bad;
@@ -760,9 +763,31 @@ function skyphusion_ai_embed_read_rows( $ids, $account, $index, $token ) {
 		if ( ! is_array( $row ) || ! isset( $row['id'] ) || ! is_string( $row['id'] ) ) {
 			return $bad;
 		}
-		$held[ $row['id'] ] = isset( $row['metadata'] ) && is_array( $row['metadata'] ) ? $row['metadata'] : array();
+		$held[ $row['id'] ] = array(
+			'metadata' => isset( $row['metadata'] ) && is_array( $row['metadata'] ) ? $row['metadata'] : array(),
+			'values'   => isset( $row['values'] ) && is_array( $row['values'] ) ? $row['values'] : array(),
+		);
 	}
 	return $held;
+}
+
+/**
+ * The entries that one index holds under these ids, as id to metadata.
+ *
+ * @param array<int, string> $ids     Vector ids.
+ * @param string             $account Account id.
+ * @param string             $index   Index name.
+ * @param string             $token   API token.
+ * @return array<string, array<string, mixed>>|WP_Error
+ */
+function skyphusion_ai_embed_read_rows( $ids, $account, $index, $token ) {
+	$held = skyphusion_ai_embed_read_entries( $ids, $account, $index, $token );
+	return is_wp_error( $held ) ? $held : array_map(
+		function ( $entry ) {
+			return $entry['metadata'];
+		},
+		$held
+	);
 }
 
 /**
@@ -783,7 +808,7 @@ function skyphusion_ai_embed_ids_here( $post_id, $count, $account, $index, $toke
 	$ids   = skyphusion_ai_embed_passage_ids( $post_id, $count );
 	$found = false;
 	$send  = array();
-	foreach ( array_chunk( $ids, 20 ) as $chunk ) {
+	foreach ( array_chunk( $ids, SKYPHUSION_AI_EMBED_READ_IDS ) as $chunk ) {
 		$held = skyphusion_ai_embed_read_rows( $chunk, $account, $index, $token );
 		if ( is_wp_error( $held ) ) {
 			return $held;

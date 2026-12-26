@@ -87,7 +87,7 @@ No command loads every post at once.
 Each prints `embed_batches=` (or `related_batches=`), the number of batches it read.
 These commands do not change the saved position of a run that is in progress.
 Move creates the other index once, then reads and writes one batch at a time.
-If one batch cannot be copied, the move stops there with `embed_state=blocked`.
+If one batch cannot be read or written, the move stops there with `embed_state=blocked`.
 `wp skyphusion-ai embed search` followed by the words prints matches.
 Search does not write the index.
 
@@ -100,8 +100,14 @@ If no other site uses that index, delete it in the Cloudflare dashboard.
 
 `wp skyphusion-ai embed move --index=other-name` copies stored vectors into that Vectorize index.
 The copy reads vectors by id and upserts them.
+One read has at most 20 ids. A post with more passages is read in groups.
 It does not call the embeddings model.
 It spends no neurons.
+Do not start a move in the first minute after a run or a save. Cloudflare can take that long before a read shows a new entry. Wait two minutes.
+`embed_not_found=` counts the posts for which the index did not return all entries. The move copies the entries that it found and goes on.
+Run the same command again to copy the rest. If you use the other index first, the next run there stores these posts.
+`embed_reason=read_failed` means that Cloudflare did not answer a read. That batch writes nothing.
+`embed_reason=write_failed` means that Cloudflare did not accept a write. Run the command again after either one.
 Create uses the preset of the saved model. A model with no preset stops the move before it writes.
 If the other index is there already, it must belong to this site. The move checks this for each batch.
 The upsert format is documented at https://developers.cloudflare.com/api/resources/vectorize/subresources/indexes/methods/upsert/.

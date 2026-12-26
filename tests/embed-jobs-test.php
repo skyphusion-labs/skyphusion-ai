@@ -208,11 +208,26 @@ expect('reconcile removes the locked posts', jobs_line('embed_removed=50'), true
 expect('reconcile reads 105 batches', jobs_line('embed_batches=105'), true);
 expect('reconcile does not call the model', $GLOBALS['cfais_last_post'], array('marker' => 1));
 
-// 6. move: one create, then one read and one write per batch.
+// 6. move: one create, then the reads and one write per batch.
 foreach ($jobs_posts as $jobs_post) {
     jobs_store($jobs_post);
 }
-$GLOBALS['cfais_body'] = json_encode(array('success' => true, 'result' => array(array('id' => 'p3', 'values' => array(0.25, 0.5), 'metadata' => array('title' => 'Item', 'url' => get_option('home') . '/item')))));
+// The index returns each entry that a read asks for, and refuses more than 20 ids.
+$GLOBALS['jobs_most_ids'] = 0;
+$GLOBALS['cfais_body_from_request'] = static function () {
+    $sent = (string) $GLOBALS['cfais_last_request']['args']['body'];
+    if ('/get_by_ids' !== substr((string) $GLOBALS['cfais_last_request']['url'], -11)) {
+        return '{"success":true,"result":{}}';
+    }
+    $ids = json_decode($sent, true)['ids'];
+    $GLOBALS['jobs_most_ids'] = max($GLOBALS['jobs_most_ids'], count($ids));
+    if (20 < count($ids)) {
+        return '{"success":false,"errors":[{"code":40007}]}';
+    }
+    return json_encode(array('success' => true, 'result' => array_map(static function ($id) {
+        return array('id' => $id, 'values' => array(0.25, 0.5), 'metadata' => array('title' => 'Item', 'url' => get_option('home') . '/item'));
+    }, $ids)));
+};
 $GLOBALS['cfais_request_urls'] = array();
 $GLOBALS['cfais_last_post'] = array('marker' => 1);
 $GLOBALS['cfais_cli_log'] = array();
@@ -233,12 +248,14 @@ foreach ($GLOBALS['cfais_request_urls'] as $jobs_url) {
     }
 }
 expect('move creates the other index once', $jobs_create, 1);
-expect('move reads one batch at a time', $jobs_read, 105);
+// Each batch has 25 posts, and the last one has 9.
+expect('move reads each batch in groups of 20', array($jobs_read, $GLOBALS['jobs_most_ids']), array(104 * 2 + 1, 20));
 expect('move writes one batch at a time', $jobs_write, 105);
 expect('move says how many batches it read', jobs_line('embed_batches=105'), true);
-expect('move copies each batch', jobs_line('embed_moved=105'), true);
+expect('move copies each batch', jobs_line('embed_moved=2609'), true);
 expect('move does not call the model', $GLOBALS['cfais_last_post'], array('marker' => 1));
 
+unset($GLOBALS['cfais_body_from_request']);
 $GLOBALS['cfais_body'] = '{"success":true,"result":[]}';
 $GLOBALS['cfais_request_urls'] = array();
 $GLOBALS['cfais_cli_log'] = array();
@@ -249,8 +266,20 @@ foreach ($GLOBALS['cfais_request_urls'] as $jobs_url) {
         $jobs_read++;
     }
 }
-expect('a batch that reads no vectors stops the move', jobs_line('embed_state=blocked'), true);
+expect('a batch with no entry does not stop the move', array(jobs_line('embed_state=copied'), jobs_line('embed_moved=0'), jobs_line('embed_not_found=2609')), array(true, true, true));
+expect('and every batch is read', $jobs_read, 104 * 2 + 1);
+
+// A read that Cloudflare refuses stops the move at that batch.
+$GLOBALS['cfais_body'] = '{"success":false}';
+$GLOBALS['cfais_request_urls'] = array();
+$GLOBALS['cfais_cli_log'] = array();
+embed_proven('shop-copy');
+$GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}');
+skyphusion_ai_embed_cli(array('move'), array('index' => 'shop-copy'));
+$jobs_read = count(preg_grep('#/get_by_ids$#', $GLOBALS['cfais_request_urls']));
+expect('a batch that cannot be read stops the move', array(jobs_line('embed_state=blocked'), jobs_line('embed_reason=read_failed')), array(true, true));
 expect('a blocked move reads no more batches', $jobs_read, 1);
+unset($GLOBALS['cfais_bodies'], $GLOBALS['jobs_most_ids']);
 
 // 7. related refresh: every post gets a list, in 105 batches.
 $GLOBALS['cfais_body'] = '{"success":true,"result":{"matches":[]}}';
