@@ -19,6 +19,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/** Seconds that the run command waits for a new index, and how many times in one run. */
+const SKYPHUSION_AI_EMBED_WAIT_SECONDS = 20;
+const SKYPHUSION_AI_EMBED_WAITS        = 6;
+
 /**
  * Option that holds the cursor.
  *
@@ -93,7 +97,7 @@ function skyphusion_ai_embed_cursor() {
 		'embedded' => isset( $stored['embedded'] ) ? max( 0, (int) $stored['embedded'] ) : 0,
 		'failed'   => isset( $stored['failed'] ) ? max( 0, (int) $stored['failed'] ) : 0,
 		'state'    => $state,
-		'reason'   => isset( $stored['reason'] ) && 'name_taken' === $stored['reason'] ? 'name_taken' : '',
+		'reason'   => isset( $stored['reason'] ) && in_array( $stored['reason'], array( 'name_taken', 'name_busy' ), true ) ? $stored['reason'] : '',
 	);
 }
 
@@ -383,7 +387,8 @@ function skyphusion_ai_embed_busy_result( $batch, $after ) {
  * The cursor moves after each post. A post the model cannot store is
  * marked failed and the step moves on; retry sends it again. The daily
  * embeddings limit stops the step on that post, and the next step
- * starts there.
+ * starts there. An index that was just made and does not take a write yet
+ * does the same, with the state wait.
  *
  * @param int           $batch Batch size, or zero for the saved size.
  * @param callable|null $sync  Stores one post. Tests pass a stand-in.
@@ -428,7 +433,10 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 	);
 
 	$cursor['reason'] = isset( $ready['reason'] ) ? $ready['reason'] : '';
-	$credentials      = skyphusion_ai_embed_credentials();
+	if ( 'wait' === $ready['state'] ) {
+		return skyphusion_ai_embed_step_wait( $cursor, $result, skyphusion_ai_embed_ids() );
+	}
+	$credentials = skyphusion_ai_embed_credentials();
 	if ( 'ready' !== $ready['state'] || '' === $credentials['account_id'] || '' === $credentials['token'] ) {
 		$cursor['state'] = 'blocked';
 		skyphusion_ai_embed_cursor_save( $cursor );
@@ -456,6 +464,10 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 				$result['remaining'] = skyphusion_ai_embed_left( $ids, (int) $cursor['after'] );
 				return $result;
 			}
+			// A new index is not ready. The cursor stays, so the next step tries this post again.
+			if ( ! empty( $done['wait'] ) ) {
+				return skyphusion_ai_embed_step_wait( $cursor, $result, $ids );
+			}
 			if ( 'embedded' === $state ) {
 				++$result['embedded'];
 				++$cursor['embedded'];
@@ -482,9 +494,28 @@ function skyphusion_ai_embed_step_locked_run( $batch, $sync ) {
 		if ( 'done' === $result['state'] ) {
 			skyphusion_ai_embed_schema_settle();
 		}
+		skyphusion_ai_embed_check_after_pass();
 		return $result;
 	}
 	$result['state'] = 'step';
+	return $result;
+}
+
+/**
+ * End a step that waits for a new index. The next step tries the same post.
+ *
+ * @param array<string, mixed> $cursor Cursor.
+ * @param array<string, mixed> $result Result so far.
+ * @param array<int, int>      $ids    Sorted ids.
+ * @return array<string, mixed>
+ */
+function skyphusion_ai_embed_step_wait( $cursor, $result, $ids ) {
+	$cursor['active'] = 1;
+	$cursor['state']  = 'running';
+	skyphusion_ai_embed_cursor_save( $cursor );
+	$result['state']     = 'wait';
+	$result['after']     = (int) $cursor['after'];
+	$result['remaining'] = skyphusion_ai_embed_left( $ids, (int) $cursor['after'] );
 	return $result;
 }
 
@@ -605,22 +636,32 @@ function skyphusion_ai_embed_left( $ids, $after ) {
 }
 
 /**
+ * Wait some seconds. Only a WP-CLI command calls this. A test may set
+ * skyphusion_ai_embed_pause.
+ *
+ * @param int $seconds Seconds.
+ * @return void
+ */
+function skyphusion_ai_embed_pause( $seconds ) {
+	if ( isset( $GLOBALS['skyphusion_ai_embed_pause'] ) && is_callable( $GLOBALS['skyphusion_ai_embed_pause'] ) ) {
+		call_user_func( $GLOBALS['skyphusion_ai_embed_pause'], $seconds );
+		return;
+	}
+	sleep( $seconds );
+}
+
+/**
  * Queue the next step while a pass runs.
  *
  * A pass stopped by the daily limit waits an hour. Otherwise the next
- * step runs in about a minute, also when another step held the lock.
+ * step runs in about a minute, also when another step held the lock or
+ * when a new index was not ready.
  *
  * @param string $state State of the step that just ran.
  * @return void
  */
 function skyphusion_ai_embed_schedule( $state ) {
-	if ( 'step' !== $state && 'limit' !== $state && 'busy' !== $state && 'removal' !== $state ) {
-		return;
-	}
-	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
-		return;
-	}
-	if ( wp_next_scheduled( skyphusion_ai_embed_step_hook() ) ) {
+	if ( ! in_array( $state, array( 'step', 'wait', 'limit', 'busy', 'removal' ), true ) ) {
 		return;
 	}
 	$waits = array(
@@ -628,14 +669,37 @@ function skyphusion_ai_embed_schedule( $state ) {
 		'removal' => 300,
 	);
 	$wait  = isset( $waits[ $state ] ) ? $waits[ $state ] : 60;
-	wp_schedule_single_event( time() + $wait, skyphusion_ai_embed_step_hook() );
+	skyphusion_ai_embed_schedule_at( time() + $wait );
+}
+
+/**
+ * Queue the step event for this time. An event that comes earlier stays.
+ *
+ * There is one step event. A later one is replaced, so a check that is planned
+ * does not delay a pass.
+ *
+ * @param int $when Time.
+ * @return void
+ */
+function skyphusion_ai_embed_schedule_at( $when ) {
+	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
+		return;
+	}
+	$next = wp_next_scheduled( skyphusion_ai_embed_step_hook() );
+	if ( $next && $next <= $when ) {
+		return;
+	}
+	if ( $next && function_exists( 'wp_clear_scheduled_hook' ) ) {
+		wp_clear_scheduled_hook( skyphusion_ai_embed_step_hook() );
+	}
+	wp_schedule_single_event( $when, skyphusion_ai_embed_step_hook() );
 }
 
 /**
  * Cron callback. One step, then queue the next.
  *
  * A pass stops while embeddings are off. Kept removals are tried first,
- * also with no pass.
+ * also with no pass. With no pass, a check that is due comes next.
  *
  * @return void
  */
@@ -644,6 +708,8 @@ function skyphusion_ai_embed_on_step_event() {
 	skyphusion_ai_embed_removal_ensure();
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( empty( $cursor['active'] ) ) {
+		skyphusion_ai_embed_check_run();
+		skyphusion_ai_embed_check_ensure();
 		return;
 	}
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
@@ -759,8 +825,8 @@ function skyphusion_ai_embed_render_progress() {
 		return;
 	}
 	// A store outside a run can find this too.
-	if ( 'blocked' === $cursor['state'] && 'name_taken' === $cursor['reason'] ) {
-		echo '<p class="notice notice-warning inline">' . esc_html( skyphusion_ai_embed_name_taken_text() ) . '</p>';
+	if ( 'blocked' === $cursor['state'] && '' !== $cursor['reason'] ) {
+		echo '<p class="notice notice-warning inline">' . esc_html( skyphusion_ai_embed_name_text( $cursor['reason'] ) ) . '</p>';
 		return;
 	}
 	if ( empty( $cursor['active'] ) ) {

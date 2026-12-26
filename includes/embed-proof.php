@@ -14,6 +14,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/** Seconds in which Cloudflare can still refuse a write to an index that was just made. */
+const SKYPHUSION_AI_EMBED_NEW_SECONDS = 120;
+
+/** Seconds by which the clock of Cloudflare can be ahead of the clock of this server. */
+const SKYPHUSION_AI_EMBED_CLOCK_AHEAD = 300;
+
+/** Entries that one list of an index asks for. */
+const SKYPHUSION_AI_EMBED_LIST_IDS = 20;
+
 /**
  * Start of the description of each index that this plugin makes.
  *
@@ -56,6 +65,63 @@ function skyphusion_ai_embed_pin( $account, $index ) {
 		return '';
 	}
 	return $account === $pin['account'] && $index === $pin['index'] ? (string) $pin['created_on'] : '';
+}
+
+/**
+ * The time in a reply about an index, to the second, or an empty string.
+ *
+ * @param mixed $reply Decoded reply of a create or a read.
+ * @return string
+ */
+function skyphusion_ai_embed_reply_time( $reply ) {
+	return is_array( $reply ) && isset( $reply['result']['created_on'] ) ? substr( (string) $reply['result']['created_on'], 0, 19 ) : '';
+}
+
+/**
+ * Save the time when the index in use was made.
+ *
+ * There is one record, and it is for the index in use. A copy target does not
+ * replace it.
+ *
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @param string $time    Time from skyphusion_ai_embed_reply_time().
+ * @return void
+ */
+function skyphusion_ai_embed_pin_save( $account, $index, $time ) {
+	if ( '' === $time || skyphusion_ai_embed_pin( $account, $index ) === $time || (string) skyphusion_ai_embed_config()['index'] !== $index ) {
+		return;
+	}
+	update_option(
+		'skyphusion_ai_embed_pin',
+		array(
+			'account'    => $account,
+			'index'      => $index,
+			'created_on' => $time,
+		),
+		false
+	);
+	// The index is new to this site, so what it keeps is checked after the next pass.
+	skyphusion_ai_embed_check_plan( array( 'short' => 0 ) );
+}
+
+/**
+ * True for the first two minutes after an index was made.
+ *
+ * The time is the one that the last proof or create saved. Without one the answer is false.
+ *
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @return bool
+ */
+function skyphusion_ai_embed_index_is_new( $account, $index ) {
+	$made = skyphusion_ai_embed_made_at( $account, $index );
+	$time = '' === $made ? false : strtotime( $made . 'Z' );
+	if ( false === $time ) {
+		return false;
+	}
+	$age = time() - $time;
+	return SKYPHUSION_AI_EMBED_NEW_SECONDS > $age && -SKYPHUSION_AI_EMBED_CLOCK_AHEAD <= $age;
 }
 
 /**
@@ -159,7 +225,7 @@ function skyphusion_ai_embed_sample_posts() {
 function skyphusion_ai_embed_sample_rows( $account, $index, $token, &$lost = false ) {
 	$rows = array();
 	$own  = array_map( 'skyphusion_ai_embed_vector_id', skyphusion_ai_embed_sample_posts() );
-	$url  = skyphusion_ai_vectorize_url( $account, $index, 'list?count=20' );
+	$url  = skyphusion_ai_vectorize_url( $account, $index, 'list?count=' . SKYPHUSION_AI_EMBED_LIST_IDS );
 	$list = skyphusion_ai_vectorize_request( 'GET', $url, $token, '', 'application/json' );
 	if ( is_wp_error( $list ) || ! isset( $list['result']['vectors'] ) || ! is_array( $list['result']['vectors'] ) ) {
 		$lost = skyphusion_ai_embed_unreached( $list );
@@ -244,7 +310,7 @@ function skyphusion_ai_embed_read_proof( $account, $index, $model, $token, &$los
 		return 'foreign';
 	}
 	$mark   = isset( $found['result']['description'] ) ? (string) $found['result']['description'] : '';
-	$time   = isset( $found['result']['created_on'] ) ? substr( (string) $found['result']['created_on'], 0, 19 ) : '';
+	$time   = skyphusion_ai_embed_reply_time( $found );
 	$pin    = '' === $time ? '' : skyphusion_ai_embed_pin( $account, $index );
 	$prefix = skyphusion_ai_embed_mark_prefix();
 	if ( 0 === strpos( $mark, $prefix ) ) {
@@ -256,17 +322,8 @@ function skyphusion_ai_embed_read_proof( $account, $index, $model, $token, &$los
 	} else {
 		$proof = skyphusion_ai_embed_proof_by_rows( $account, $index, $token, '' !== $pin, $lost );
 	}
-	// There is one record, and it is for the index in use. A copy target does not replace it.
-	if ( 'ours' === $proof && '' !== $time && $time !== $pin && (string) skyphusion_ai_embed_config()['index'] === $index ) {
-		update_option(
-			'skyphusion_ai_embed_pin',
-			array(
-				'account'    => $account,
-				'index'      => $index,
-				'created_on' => $time,
-			),
-			false
-		);
+	if ( 'ours' === $proof ) {
+		skyphusion_ai_embed_pin_save( $account, $index, $time );
 	}
 	return $proof;
 }
@@ -337,5 +394,6 @@ function skyphusion_ai_embed_store_refusal( $post_id, $account, $index, $model, 
 	return array(
 		'state'     => 'blocked',
 		'unreached' => $lost,
+		'wait'      => 'gone' === $proof && skyphusion_ai_embed_index_is_new( $account, $index ),
 	);
 }

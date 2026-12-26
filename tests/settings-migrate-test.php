@@ -341,6 +341,10 @@ function wp_schedule_single_event($when, $hook)
     $GLOBALS['mig_events'][$hook] = (int) $when;
     return true;
 }
+function maybe_unserialize($data)
+{
+    return unserialize($data);
+}
 class Mig_Db
 {
     public $options = 'wp_options';
@@ -352,6 +356,14 @@ class Mig_Db
     public function esc_like($text)
     {
         return $text;
+    }
+    public function get_results($query)
+    {
+        $rows = array();
+        foreach ($this->get_col($query) as $at => $name) {
+            $rows[] = (object) array('option_id' => 1 + $at, 'option_name' => $name, 'option_value' => serialize($GLOBALS['mig_options'][$name]));
+        }
+        return $rows;
     }
     public function get_col($query)
     {

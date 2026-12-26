@@ -297,12 +297,12 @@ $GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}', '{"success":tru
 expect('the deploy that removes hidden posts still stops', strpos(vis_refusal(), 'the plugin removed them') !== false, true);
 expect('the private, locked and deleted posts were removed', $GLOBALS['cfais_calls'], 3);
 expect('the public post stays', skyphusion_ai_embed_hash_get(101), 'stored');
-// One removal failed before, so one more delete is sent for that post.
+// Each post had one delete that worked, so no more deletes are sent.
 $GLOBALS['cfais_calls'] = 0;
 $GLOBALS['cfais_bodies'] = array('{"success":true,"result":{}}', '{"success":true,"result":{}}', '{"success":true,"result":{}}');
 expect('the next deploy waits after a removal', strpos(vis_refusal(), 'Wait five minutes') !== false, true);
 vis_age_removal();
-expect('the deploy is allowed when the wait is over', array(vis_refusal(), $GLOBALS['cfais_calls']), array('', 1));
+expect('the deploy is allowed when the wait is over', array(vis_refusal(), $GLOBALS['cfais_calls']), array('', 0));
 $vis_db->last_error = 'gone';
 expect('no deploy when the index records cannot be read', strpos(vis_refusal(), 'could not check for them') !== false, true);
 
@@ -481,7 +481,7 @@ $vis_keep = static function ($post_id) use ($vis_reply) {
     $vis_reply(500, 1);
     skyphusion_ai_embed_remove($post_id, skyphusion_ai_embed_config(), skyphusion_ai_embed_credentials());
 };
-foreach (array(array(401, 10000), array(403, 3000), array(429, 3000), array(500, 3000), array(503, 3005), array(404, 7003), array(404, 40040), array(404, 3005), array(410, 3000), array(200, 3000)) as $vis_case) {
+foreach (array(array(401, 10000), array(403, 3000), array(429, 3000), array(500, 3000), array(503, 3005), array(404, 7003), array(404, 40040), array(404, 3005), array(410, 3000), array(410, 40027), array(200, 3000)) as $vis_case) {
     $vis_keep(302);
     $vis_reply($vis_case[0], $vis_case[1]);
     skyphusion_ai_embed_retry_removals();

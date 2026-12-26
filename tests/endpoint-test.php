@@ -160,8 +160,12 @@ require __DIR__ . '/llms-test.php';
 require __DIR__ . '/reader-visibility-test.php';
 require __DIR__ . '/site-key-test.php';
 require __DIR__ . '/embed-places-test.php';
-// Uses the index stand-in and the fixtures of the file above, and restores them.
+// These use the index stand-in and the fixtures of the file above.
 require __DIR__ . '/embed-proof-test.php';
+require __DIR__ . '/embed-move-test.php';
+require __DIR__ . '/embed-new-index-test.php';
+require __DIR__ . '/embed-check-test.php';
+pl_restore($pl_prev);
 require __DIR__ . '/admin-screen-test.php';
 // LAST on purpose. cold-path-test.php sets CLOUDFLARE_API_KEY and restores
 // it; running it last means no earlier file can read the value it sets.

@@ -195,9 +195,19 @@ function embed_place($id)
     ));
 }
 
+if (!function_exists('maybe_unserialize')) {
+    function maybe_unserialize($data)
+    {
+        return is_string($data) && preg_match('/^[abisdNO][:;]/', $data) ? unserialize($data) : $data;
+    }
+}
 // The one database read the Worker deploy check makes.
 class Cfais_Meta_Db
 {
+    /** The query for the public posts of the waiting removals fails. */
+    public $order_fails = false;
+    /** The number of queries for the waiting removals. */
+    public $lists = 0;
     public $postmeta = 'wp_postmeta';
     public $last_error = '';
     public $posts = 'wp_posts';
@@ -214,8 +224,56 @@ class Cfais_Meta_Db
     {
         return $text;
     }
+    /** The waiting removals, with an id that stays the same for each name. */
+    public function get_results($query)
+    {
+        ++$this->lists;
+        $this->last_error = 'the order is not known' === $this->last_error ? '' : $this->last_error;
+        $names = $this->get_col($query);
+        $ids = array_intersect_key($GLOBALS['cfais_option_ids'] ?? array(), array_flip($names));
+        foreach ($names as $name) {
+            if (!isset($ids[$name])) {
+                $ids[$name] = $GLOBALS['cfais_option_next'] = 1 + ($GLOBALS['cfais_option_next'] ?? 0);
+            }
+        }
+        $GLOBALS['cfais_option_ids'] = $ids;
+        asort($ids);
+        $rows = array();
+        foreach ($ids as $name => $id) {
+            if ($id > $this->args[1] && count($rows) < $this->args[2]) {
+                $value = $GLOBALS['cfais_options'][$name];
+                $rows[] = (object) array('option_id' => (string) $id, 'option_name' => $name, 'option_value' => is_array($value) ? serialize($value) : $value);
+            }
+        }
+        return $rows;
+    }
+    /** The posts of this list that are published with no password. An image goes with its parent. */
+    private function public_posts($query)
+    {
+        // Without this part of the query, the parent does not count.
+        $parent = strpos($query, "( above.post_password = '' AND above.post_status = 'publish' )") !== false;
+        $this->last_error = $this->order_fails ? 'the order is not known' : '';
+        $open = static function ($post) {
+            return '' === (string) ($post['post_password'] ?? '') && 'publish' === $post['post_status'];
+        };
+        $found = array();
+        foreach ($this->order_fails ? array() : (array) $this->args[0] as $id) {
+            $post = $GLOBALS['cfais_posts_by_id'][$id] ?? null;
+            if (null === $post) {
+                continue;
+            }
+            $above = $GLOBALS['cfais_posts_by_id'][(int) ($post['post_parent'] ?? 0)] ?? null;
+            if ($open($post) || ('inherit' === $post['post_status'] && '' === (string) ($post['post_password'] ?? '') && (!$parent || null === $above || $open($above)))) {
+                $found[] = (string) $id;
+            }
+        }
+        return $found;
+    }
     public function get_col($query)
     {
+        if (strpos($query, 'SELECT p.ID FROM wp_posts') === 0) {
+            return $this->public_posts($query);
+        }
         // The option list by name prefix, read from the options stand-in.
         if (strpos($query, 'FROM wp_options') !== false) {
             $prefix = rtrim((string) $this->args[0], '%');
