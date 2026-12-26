@@ -46,9 +46,11 @@ function skyphusion_ai_embed_check_name() {
  * The due key is the time of the next event, or zero with no check to do. The
  * after key is the last post id read. The missing key counts the posts of this
  * check that are not complete. The short key is that count when no more passes
- * are started. The rounds key has the passes for each account and index name.
+ * are started. The young key is one when this check left out a write that was
+ * too new. The extra key is one for the check that follows for such a write.
+ * The rounds key has the passes for each account and index name.
  *
- * @return array{account: string, index: string, due: int, after: int, missing: int, short: int, rounds: array<string, array{since: int, count: int}>}
+ * @return array{account: string, index: string, due: int, after: int, missing: int, short: int, young: int, extra: int, rounds: array<string, array{since: int, count: int}>}
  */
 function skyphusion_ai_embed_check() {
 	$stored = get_option( skyphusion_ai_embed_check_name(), array() );
@@ -58,7 +60,7 @@ function skyphusion_ai_embed_check() {
 		'index'   => (string) skyphusion_ai_embed_config()['index'],
 	);
 	$same   = '' !== $check['account'] && isset( $stored['account'], $stored['index'] ) && $check['account'] === $stored['account'] && $check['index'] === $stored['index'];
-	foreach ( array( 'due', 'after', 'missing', 'short' ) as $key ) {
+	foreach ( array( 'due', 'after', 'missing', 'short', 'young', 'extra' ) as $key ) {
 		$check[ $key ] = $same && isset( $stored[ $key ] ) ? max( 0, (int) $stored[ $key ] ) : 0;
 	}
 	$check['rounds'] = array();
@@ -111,6 +113,8 @@ function skyphusion_ai_embed_check_plan( $change = array() ) {
 		'due'     => time() + SKYPHUSION_AI_EMBED_CHECK_AGE,
 		'after'   => 0,
 		'missing' => 0,
+		'young'   => 0,
+		'extra'   => 0,
 	);
 	skyphusion_ai_embed_check_save( skyphusion_ai_embed_check(), array_merge( $first, $change ) );
 	skyphusion_ai_embed_check_ensure();
@@ -168,8 +172,9 @@ function skyphusion_ai_embed_check_is_due() {
  *
  * @return string Empty when there was nothing to do, wait when Cloudflare gave
  *                no clear answer, more when posts are left to read, done when
- *                the index is complete, again when a new pass was started, and
- *                short when posts are not complete and no pass was started.
+ *                the index is complete, later when one more check follows for a
+ *                new write, again when a new pass was started, and short when
+ *                posts are not complete and no pass was started.
  */
 function skyphusion_ai_embed_check_run() {
 	if ( ! skyphusion_ai_embed_check_is_due() || ! skyphusion_ai_embed_check_can() ) {
@@ -243,6 +248,11 @@ function skyphusion_ai_embed_check_part( $token ) {
 		return '';
 	}
 	if ( 0 === $check['missing'] ) {
+		// Only one check follows, so a site with many saves does not read its index without an end.
+		if ( 0 < $check['young'] && 0 === $check['extra'] ) {
+			skyphusion_ai_embed_check_plan( array( 'extra' => 1 ) );
+			return 'later';
+		}
 		skyphusion_ai_embed_check_end();
 		return 'done';
 	}
@@ -313,7 +323,7 @@ function skyphusion_ai_embed_check_recorded( $check ) {
  * @return string|null Empty for an index with no entries. Null when there is no clear answer.
  */
 function skyphusion_ai_embed_check_witness( $check, $token, $count ) {
-	$url  = skyphusion_ai_vectorize_url( $check['account'], $check['index'], 'list?count=20' );
+	$url  = skyphusion_ai_vectorize_url( $check['account'], $check['index'], 'list?count=' . SKYPHUSION_AI_EMBED_LIST_IDS );
 	$list = skyphusion_ai_vectorize_request( 'GET', $url, $token, '', 'application/json' );
 	if ( is_wp_error( $list ) || ! isset( $list['result']['vectors'] ) || ! is_array( $list['result']['vectors'] ) ) {
 		return null;
@@ -328,11 +338,12 @@ function skyphusion_ai_embed_check_witness( $check, $token, $count ) {
 /**
  * Read the entries of the posts after the saved position.
  *
- * A write that is less than ten minutes old is not judged. The position is
- * saved after each read. A post that needs more reads than one event has is
- * read to its end, so each event moves the position.
+ * A write that is less than ten minutes old is not judged, and the check notes
+ * that it left one out. The position is saved after each read. A post that
+ * needs more reads than one event has is read to its end, so each event moves
+ * the position.
  *
- * @param array<string, mixed> $check Check. The position and the count change here.
+ * @param array<string, mixed> $check Check. The position, the count and the young key change here.
  * @param string               $token API token.
  * @param int                  $count Number of entries that the index has.
  * @param bool                 $again True to let the next pass store a post that is not complete.
@@ -358,7 +369,11 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 		$written = array();
 		foreach ( $posts as $post_id ) {
 			$place = skyphusion_ai_embed_check_place( $post_id, $check );
-			if ( null === $place || $place['at'] >= $until ) {
+			if ( null === $place ) {
+				continue;
+			}
+			if ( $place['at'] >= $until ) {
+				$check['young'] = 1;
 				continue;
 			}
 			$written[ $post_id ] = $place['at'];

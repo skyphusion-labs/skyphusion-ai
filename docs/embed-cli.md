@@ -18,6 +18,8 @@ Status also prints where the stored entries are.
 The ID is `invalid` when the stored value is not an account id.
 Save that account again to remove them.
 The daily task, a run, a rebuild, a retry and a reconcile try the waiting removals first.
+One such try does at most 20 removals and stores. In a list of more than 200, posts that are not published or have a password come first.
+When there are many of those, one of the 20 is for the other removals, and one is for a store. The next try goes on in the list.
 A hidden or deleted post is removed, or waits, also when no index is set up.
 `embed_unremoved_unknown=` counts those with no known place.
 `embed_unremoved_not_in_index=` counts the ones that a read did not find in the index in use now.
@@ -77,11 +79,12 @@ The run then stops as `blocked` and says that Cloudflare does not accept the nam
 After you delete an index, use a name that was never used before.
 Cloudflare can accept an entry and not keep it when an index is made again under a used name.
 So the plugin checks an index that it made, or that it accepted for the first time.
-The check starts 10 minutes after a run ends, and WP-Cron runs it:
+The check starts 10 minutes after a run ends. WP-Cron runs it, so with no WP-Cron there is no check:
 
 - It compares the number of entries in the index with the records of this site.
 - When there are fewer, it asks for the entries by id. One WP-Cron event makes 25 reads, or more for one long post. The next event goes on after about a minute.
-- A write that is less than 10 minutes old is not judged. A read with no clear answer changes nothing, and the check tries again after 10 minutes.
+- A write that is less than 10 minutes old is not judged. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one. A write that is less than 10 minutes old at that time is not checked.
+- A read with no clear answer changes nothing, and the check tries again after 10 minutes.
 - When entries are not there, it starts one more run, which stores only those posts. The daily embeddings limit counts them.
 - It starts at most 2 such runs in 24 hours for one account and index name. After that it gives the number of posts and stops.
 
@@ -89,8 +92,9 @@ The check starts 10 minutes after a run ends, and WP-Cron runs it:
 `embed_missing=` counts the posts whose entries Cloudflare did not keep after those runs. The settings screen shows the number too.
 In that case, delete the index, save a name that was never used, and run again.
 The check does not run while a run is in progress, while embeddings are off, or through the Workers for Platforms bridge.
+Through that bridge the plugin gets no creation time of the index, so it does not compare it.
 The check compares numbers first. Entries that the plugin has no record of can make the number high enough, and then the check does not find a missing one.
-A move does not check the other index. That index is checked after you save its name and run.
+A move does not check the other index, and it compares no creation time after a copy. That index is checked after you save its name and run.
 
 The settings button runs one step.
 After that, WP-Cron runs one step about every minute until the run is done.

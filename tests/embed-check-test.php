@@ -161,6 +161,39 @@ pl_store(1203, 1);
 ck_lose(array('p1203'));
 ck_event();
 expect('a write that is less than ten minutes old is not judged', array(pf_hashed(), (int) skyphusion_ai_embed_cursor()['active']), array(array(1201, 1202, 1203), 0));
+$ck_left = ck_wait();
+ck_due();
+ck_event();
+expect('one more check reads a write that was left out', array($ck_left, pf_hashed(), (int) skyphusion_ai_embed_cursor()['active']), array(600, array(1201, 1202), 1));
+ck_ready(array(1, 1));
+$ck_waits = array();
+for ($ck_round = 0; $ck_round < 2; $ck_round++) {
+    pl_store(1203, 1, 'B' . $ck_round);
+    ck_lose(array('p1203'));
+    ck_event();
+    $ck_waits[] = ck_wait();
+    $ck_check = get_option(skyphusion_ai_embed_check_name());
+    if (0 === $ck_round) {
+        update_option(skyphusion_ai_embed_check_name(), array_merge((array) $ck_check, array('due' => time() - 1)), false);
+    }
+}
+expect('there is only one such check, and then the check ends', array($ck_waits, $ck_check), array(array(600, null), false));
+// The write is left out in the first event of a check that needs two.
+ck_ready(array(1, 40, 1));
+$GLOBALS['cfais_embed_meta'][1201][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now();
+pl_store(1200, 500);
+$GLOBALS['cfais_embed_meta'][1200][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now(700);
+$GLOBALS['pl_count'] = 1;
+ck_event();
+$ck_waits = array(ck_wait());
+$ck_check = (array) get_option(skyphusion_ai_embed_check_name());
+update_option(skyphusion_ai_embed_check_name(), array_merge($ck_check, array('due' => time() - 1)), false);
+$GLOBALS['step_cron'] = array();
+$GLOBALS['cfais_embed_meta'][1201][skyphusion_ai_embed_places_key()][0]['at'] = skyphusion_ai_embed_now(700);
+ck_event();
+$ck_waits[] = ck_wait();
+expect('a write that was left out in an earlier event of the check counts too', $ck_waits, array(60, 600));
+unset($GLOBALS['pl_count']);
 // The post is stored again while the check reads.
 ck_ready(array(1, 1));
 ck_lose(array('p1202'));

@@ -20,6 +20,9 @@ const SKYPHUSION_AI_EMBED_NEW_SECONDS = 120;
 /** Seconds by which the clock of Cloudflare can be ahead of the clock of this server. */
 const SKYPHUSION_AI_EMBED_CLOCK_AHEAD = 300;
 
+/** Entries that one list of an index asks for. */
+const SKYPHUSION_AI_EMBED_LIST_IDS = 20;
+
 /**
  * Start of the description of each index that this plugin makes.
  *
@@ -222,7 +225,7 @@ function skyphusion_ai_embed_sample_posts() {
 function skyphusion_ai_embed_sample_rows( $account, $index, $token, &$lost = false ) {
 	$rows = array();
 	$own  = array_map( 'skyphusion_ai_embed_vector_id', skyphusion_ai_embed_sample_posts() );
-	$url  = skyphusion_ai_vectorize_url( $account, $index, 'list?count=20' );
+	$url  = skyphusion_ai_vectorize_url( $account, $index, 'list?count=' . SKYPHUSION_AI_EMBED_LIST_IDS );
 	$list = skyphusion_ai_vectorize_request( 'GET', $url, $token, '', 'application/json' );
 	if ( is_wp_error( $list ) || ! isset( $list['result']['vectors'] ) || ! is_array( $list['result']['vectors'] ) ) {
 		$lost = skyphusion_ai_embed_unreached( $list );
