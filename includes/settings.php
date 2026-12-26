@@ -355,7 +355,9 @@ function skyphusion_ai_token_source_notice( $key ) {
  * @return bool
  */
 function skyphusion_ai_connectors_available() {
-	return class_exists( 'WordPress\\AiClient\\AiClient' );
+	// An AI Client that a plugin brings to an older WordPress has no Connectors screen (issue #359).
+	return class_exists( 'WordPress\\AiClient\\AiClient' )
+		&& array() === skyphusion_ai_provider_missing_methods( skyphusion_ai_provider_contracts() );
 }
 
 /**

@@ -14,6 +14,91 @@ require_once __DIR__ . '/budget.php';
 require_once __DIR__ . '/prompt-cache.php';
 require_once __DIR__ . '/models.php';
 
+/**
+ * What the classes in provider-models.php have, per AI Client type.
+ *
+ * Each row is the type, the methods our class writes, and the AI Client class
+ * or trait that supplies the rest. Keep it in step with provider-models.php.
+ *
+ * @return array<int, array{0: string, 1: array<int, string>, 2: string}>
+ */
+function skyphusion_ai_provider_contracts() {
+	$ns    = 'WordPress\\AiClient\\Providers\\';
+	$model = $ns . 'ApiBasedImplementation\\AbstractApiBasedModel';
+	return array(
+		array( $ns . 'ApiBasedImplementation\\AbstractApiProvider', array( 'baseUrl', 'createProviderMetadata', 'createProviderAvailability', 'createModelMetadataDirectory', 'createModel' ), '' ),
+		array( $ns . 'Contracts\\ProviderAvailabilityInterface', array( 'isConfigured' ), '' ),
+		array( $ns . 'Http\\Contracts\\WithRequestAuthenticationInterface', array(), $ns . 'Http\\Traits\\WithRequestAuthenticationTrait' ),
+		array( $ns . 'Contracts\\ModelMetadataDirectoryInterface', array( 'listModelMetadata', 'hasModelMetadata', 'getModelMetadata' ), '' ),
+		array( $ns . 'Models\\TextGeneration\\Contracts\\TextGenerationModelInterface', array( 'generateTextResult' ), $model ),
+		array( $ns . 'Models\\ImageGeneration\\Contracts\\ImageGenerationModelInterface', array( 'generateImageResult' ), $model ),
+	);
+}
+
+/**
+ * The same rows for the class in provider-speech.php.
+ *
+ * @return array<int, array{0: string, 1: array<int, string>, 2: string}>
+ */
+function skyphusion_ai_provider_speech_contracts() {
+	$ns = 'WordPress\\AiClient\\Providers\\';
+	return array(
+		array( $ns . 'Models\\SpeechGeneration\\Contracts\\SpeechGenerationModelInterface', array( 'generateSpeechResult' ), $ns . 'ApiBasedImplementation\\AbstractApiBasedModel' ),
+	);
+}
+
+/**
+ * Methods that the installed AI Client asks for and our classes do not have.
+ *
+ * Call this before a provider class file loads. PHP stops the request on a
+ * class that lacks one method of its interface, and an older AI Client that a
+ * plugin brings can ask for more (issue #359). Only the names are compared,
+ * not the signatures.
+ *
+ * @param array<int, array{0: string, 1: array<int, string>, 2: string}> $contracts Rows to check.
+ * @return array<int, string> Missing types and methods.
+ */
+function skyphusion_ai_provider_missing_methods( array $contracts ) {
+	$missing = array();
+	foreach ( $contracts as $contract ) {
+		list( $type, $ours, $supplier ) = $contract;
+		if ( ! interface_exists( $type ) && ! class_exists( $type ) ) {
+			$missing[] = $type;
+			continue;
+		}
+		$have = array_map( 'strtolower', $ours );
+		if ( '' !== $supplier ) {
+			if ( ! class_exists( $supplier ) && ! trait_exists( $supplier ) ) {
+				$missing[] = $supplier;
+				continue;
+			}
+			foreach ( ( new ReflectionClass( $supplier ) )->getMethods() as $method ) {
+				if ( ! $method->isAbstract() ) {
+					$have[] = strtolower( $method->getName() );
+				}
+			}
+		}
+		foreach ( ( new ReflectionClass( $type ) )->getMethods( ReflectionMethod::IS_ABSTRACT ) as $method ) {
+			if ( ! in_array( strtolower( $method->getName() ), $have, true ) ) {
+				$missing[] = $type . '::' . $method->getName();
+			}
+		}
+	}
+	return $missing;
+}
+
+/**
+ * Tell the owner why Workers AI is not in the WordPress AI Client.
+ *
+ * @return void
+ */
+function skyphusion_ai_provider_client_notice() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	echo '<div class="notice notice-warning"><p>' . esc_html__( 'Skyphusion AI did not add Workers AI to the WordPress AI Client. The AI Client on this site does not fit this version of Skyphusion AI. An older version of the AI plugin can cause this. The other parts of Skyphusion AI continue to operate. To use Workers AI in the AI Client, update WordPress to 7.0.3 or later and update the AI plugin.', 'skyphusion-ai' ) . '</p></div>';
+}
+
 function skyphusion_ai_provider_boot() {
 	if ( ! class_exists( 'WordPress\\AiClient\\AiClient' ) ) {
 		return;
@@ -23,9 +108,13 @@ function skyphusion_ai_provider_boot() {
 	if ( ! interface_exists( $text ) || ! interface_exists( $image ) ) {
 		return;
 	}
+	if ( array() !== skyphusion_ai_provider_missing_methods( skyphusion_ai_provider_contracts() ) ) {
+		add_action( 'admin_notices', 'skyphusion_ai_provider_client_notice' );
+		return;
+	}
 	require_once __DIR__ . '/provider-models.php';
 	$speech = 'WordPress\\AiClient\\Providers\\Models\\SpeechGeneration\\Contracts\\SpeechGenerationModelInterface';
-	if ( interface_exists( $speech ) ) {
+	if ( interface_exists( $speech ) && array() === skyphusion_ai_provider_missing_methods( skyphusion_ai_provider_speech_contracts() ) ) {
 		require_once __DIR__ . '/provider-speech.php';
 	}
 	add_action( 'init', 'skyphusion_ai_provider_register', 5 );

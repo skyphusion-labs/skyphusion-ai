@@ -190,6 +190,37 @@ if (is_string($pg_saved_key)) {
 }
 
 /*
+ * ------------------------------------------- 3b. an older AI Client, out of process
+ * Issue #359. tests/provider-compat.php declares a stand-in client, which this
+ * process must not see.
+ */
+$pg_compat = function ($client) {
+    return trim((string) shell_exec(
+        escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/provider-compat.php') . ' ' . escapeshellarg($client) . ' 2>&1'
+    ));
+};
+expect(
+    'no AI Client: nothing loads and no notice shows',
+    $pg_compat('none'),
+    'models=no speech=no register=no notice=no connectors=no'
+);
+expect(
+    'the current AI Client registers the provider',
+    $pg_compat('current'),
+    'models=yes speech=yes register=yes notice=no connectors=yes'
+);
+expect(
+    'an AI Client that asks for a streaming method registers nothing and tells the owner',
+    $pg_compat('old'),
+    'models=no speech=no register=no notice=yes connectors=no'
+);
+expect(
+    'a speech method that we do not have leaves speech out and keeps the provider',
+    $pg_compat('old-speech'),
+    'models=yes speech=no register=yes notice=no connectors=yes'
+);
+
+/*
  * ------------------------------------------------- 4. the constant, out of process
  * The constant beats the saved option for the Connectors key.
  *
