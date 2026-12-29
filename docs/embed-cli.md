@@ -22,7 +22,11 @@ The ID is `invalid` when the stored value is not an account id.
 Save that account again to remove them.
 The daily task, a run, a rebuild, a retry and a reconcile try the waiting removals first.
 One such try does at most 20 removals and stores. In a list of more than 200, posts that are not published or have a password come first.
+The try sends the removals of those posts before it reads the rest of the list.
 When there are many of those, one of the 20 is for the other removals, and one is for a store. The next try goes on in the list.
+A try looks for its work for about 10 seconds. When one third of the PHP time limit is shorter, it uses that time, but not less than 2 seconds. It reads at least 200 rows.
+After two times that time, the try sends no new removal or store, but it sends at least one of each kind that it found.
+When the server ends a try early, the next try still goes on in the list. A store that the ended try did not do is done when the list comes round to it again.
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
 A hidden or deleted post is removed, or waits, also when no index is set up.
 `embed_unremoved_unknown=` counts those with no known place.

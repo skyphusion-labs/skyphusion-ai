@@ -2689,12 +2689,95 @@ const SKYPHUSION_AI_EMBED_RUN_FORGET = 200;
 const SKYPHUSION_AI_EMBED_RUN_SECONDS = 10;
 
 /**
+ * The least seconds, on a server with a short PHP time limit.
+ */
+const SKYPHUSION_AI_EMBED_RUN_SECONDS_FLOOR = 2;
+
+/**
+ * Seconds in which one run looks for its work on this server.
+ *
+ * A PHP time limit can only make it shorter: one third of the limit, and not
+ * less than the floor. No limit, or a value that cannot be read, gives the
+ * usual time. The run sends no new request after two times this time, but one
+ * removal, one removal of the rest and one store are always sent.
+ *
+ * @param int|null $limit PHP time limit in seconds, or null to read it.
+ * @return int
+ */
+function skyphusion_ai_embed_run_seconds( $limit = null ) {
+	$limit = (int) ( null === $limit ? ini_get( 'max_execution_time' ) : $limit );
+	if ( 1 > $limit ) {
+		return SKYPHUSION_AI_EMBED_RUN_SECONDS;
+	}
+	return min( SKYPHUSION_AI_EMBED_RUN_SECONDS, max( SKYPHUSION_AI_EMBED_RUN_SECONDS_FLOOR, intdiv( $limit, 3 ) ) );
+}
+
+/**
+ * Seconds on the clock. A test can set $GLOBALS skyphusion_ai_embed_clock.
+ *
+ * @return float
+ */
+function skyphusion_ai_embed_clock() {
+	if ( isset( $GLOBALS['skyphusion_ai_embed_clock'] ) && is_callable( $GLOBALS['skyphusion_ai_embed_clock'] ) ) {
+		return (float) call_user_func( $GLOBALS['skyphusion_ai_embed_clock'] );
+	}
+	return microtime( true );
+}
+
+/**
+ * Send one kept removal.
+ *
+ * @param array<string, mixed> $row         Row.
+ * @param bool                 $here        True for the index in use.
+ * @param bool                 $ours        True when the index in use is ours.
+ * @param array<string, mixed> $config      Settings.
+ * @param array<string, mixed> $credentials Account and token.
+ * @param int                  $last        Order of the last try. It goes up by one.
+ * @return bool False when a request got no reply.
+ */
+function skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credentials, &$last ) {
+	if ( $here ) {
+		// A post can be published again while the earlier removals are sent.
+		if ( $ours && skyphusion_ai_embed_still_stored( $row['post_id'] ) ) {
+			return true;
+		}
+		skyphusion_ai_embed_pending_tried( $row['name'], ++$last );
+		$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials, '' === $row['account'] ? $row : null );
+		return empty( $removed['unreached'] );
+	}
+	skyphusion_ai_embed_pending_tried( $row['name'], ++$last );
+	// A copy can write this place again during the delete, and then the place stays.
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( $row['post_id'], 'post_meta' );
+	}
+	$places = skyphusion_ai_embed_places( $row['post_id'] );
+	$result = skyphusion_ai_embed_delete_passages( $row['post_id'], $row['count'], $row['account'], $row['index'], $credentials['token'] );
+	if ( 'removed' === $result || 'missing' === $result ) {
+		skyphusion_ai_embed_removal_forget( $row['name'] );
+		skyphusion_ai_embed_place_drop( $row['post_id'], $row['account'], $row['index'], $places );
+	}
+	return 'unreached' !== $result;
+}
+
+/**
  * Option with the last row of the list that a run has read. The next run goes on after it.
  *
  * @return string
  */
 function skyphusion_ai_embed_removal_from_name() {
 	return 'skyphusion_ai_embed_removal_from';
+}
+
+/**
+ * Save the place in the list where the next run goes on.
+ *
+ * @param int $from Id of the last row of the rest that was read, or 0 for none.
+ * @return void
+ */
+function skyphusion_ai_embed_removal_from( $from ) {
+	if ( 0 < $from && function_exists( 'update_option' ) ) {
+		update_option( skyphusion_ai_embed_removal_from_name(), $from, false );
+	}
 }
 
 /**
@@ -2751,8 +2834,11 @@ function skyphusion_ai_embed_removals_split( $rows ) {
  * Only rows of the saved account are sent. The run reads the first rows until it
  * has 20 removals, and then the rest of the list. See the split of the rows. It
  * reads at least 200 rows. After that it stops when it has 20 removals, or after
- * 10 seconds. The next run goes on after the last row of the rest, so each row is
- * read in its turn. Two runs at the same time can read the same rows.
+ * the seconds of skyphusion_ai_embed_run_seconds(). The next run goes on after
+ * the last row of the rest, so each row is read in its turn. In a long list the
+ * first removals are sent before the rest is read, and the first removal of the
+ * rest is sent at once, so a run that the server ends still sends some. After
+ * two times the seconds, no new request starts but the first of each kind.
  *
  * A removal gets its place in the run before a store does, and a removal of the
  * first rows before one of the rest. But one place is for the rest, and one place
@@ -2766,7 +2852,7 @@ function skyphusion_ai_embed_removals_split( $rows ) {
  * @param int $seconds Seconds in which the run looks for its work.
  * @return void
  */
-function skyphusion_ai_embed_retry_removals( $seconds = SKYPHUSION_AI_EMBED_RUN_SECONDS ) {
+function skyphusion_ai_embed_retry_removals( $seconds = null ) {
 	// One removal run at a time, so two events do not send one removal twice.
 	$lock = skyphusion_ai_embed_removal_lock_name();
 	$held = skyphusion_ai_embed_lock_take( $lock );
@@ -2789,7 +2875,9 @@ function skyphusion_ai_embed_retry_removals( $seconds = SKYPHUSION_AI_EMBED_RUN_
  * @return void
  */
 function skyphusion_ai_embed_removal_run( $seconds ) {
-	$began   = microtime( true );
+	$began   = skyphusion_ai_embed_clock();
+	$send    = 2 * skyphusion_ai_embed_run_seconds();
+	$seconds = null === $seconds ? skyphusion_ai_embed_run_seconds() : $seconds;
 	$pending = skyphusion_ai_embed_pending_removals();
 	if ( empty( $pending ) ) {
 		return;
@@ -2821,13 +2909,32 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 	$read  = 0;
 	$lead  = 0;
 	$count = count( $first ) + count( $rest );
+	// Removals sent while the list is read: the first rows, and one of the rest.
+	$sent      = 0;
+	$early     = false;
+	$rest_sent = false;
 	while ( $read < $count ) {
-		$items = count( $found[0] ) + count( $found[1] );
+		$items = count( $found[0] ) + count( $found[1] ) + $sent;
 		// The run is full. The time counts only when the next run goes on from here.
-		if ( SKYPHUSION_AI_EMBED_RUN_ROWS <= $read && ( SKYPHUSION_AI_EMBED_RUN_ITEMS <= $items || ( array() !== $rest && $seconds <= microtime( true ) - $began ) ) ) {
+		if ( SKYPHUSION_AI_EMBED_RUN_ROWS <= $read && ( SKYPHUSION_AI_EMBED_RUN_ITEMS <= $items || ( array() !== $rest && $seconds <= skyphusion_ai_embed_clock() - $began ) ) ) {
 			break;
 		}
 		$leads = ! isset( $rest[ $read - $lead ] ) || ( isset( $first[ $lead ] ) && SKYPHUSION_AI_EMBED_RUN_ITEMS > $items );
+		// The first removals are sent before the rest of a long list is read. One
+		// place stays for the rest and one for a store.
+		if ( ! $leads && ! $early ) {
+			$early = true;
+			sort( $found[0] );
+			foreach ( array_splice( $found[0], 0, SKYPHUSION_AI_EMBED_RUN_ITEMS - 2 ) as list( , , $row, $here ) ) {
+				if ( 0 < $sent && $send <= skyphusion_ai_embed_clock() - $began ) {
+					break;
+				}
+				++$sent;
+				if ( ! skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credentials, $last ) ) {
+					return;
+				}
+			}
+		}
 		if ( $leads ) {
 			$row = $first[ $lead ];
 			++$lead;
@@ -2844,25 +2951,37 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 			&& ( skyphusion_ai_embed_is_public( $row['post_id'] ) || 'allow' === skyphusion_ai_embed_private_rule() ) ) {
 			$kind = 2;
 		}
-		$found[ $kind ][] = array( $row['tried'], $read, $row, $here );
 		++$read;
+		if ( 1 === $kind && ! $rest_sent ) {
+			// Sent at once, so also a run that ends during the list sends one of the rest.
+			$rest_sent = true;
+			++$sent;
+			skyphusion_ai_embed_removal_from( $from );
+			if ( ! skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credentials, $last ) ) {
+				return;
+			}
+		} else {
+			$found[ $kind ][] = array( $row['tried'], $read, $row, $here );
+		}
 		if ( 0 === $read % SKYPHUSION_AI_EMBED_RUN_FORGET ) {
 			skyphusion_ai_embed_forget_batch();
+			// A removal of the rest that is found and not sent keeps the place before it.
+			if ( array() === $found[1] ) {
+				skyphusion_ai_embed_removal_from( $from );
+			}
 		}
 	}
-	// Saved before the requests, so a run that ends early does not hold the next one here.
-	if ( 0 < $from && function_exists( 'update_option' ) ) {
-		update_option( skyphusion_ai_embed_removal_from_name(), $from, false );
-	}
+	// Saved before the other requests, so a run that ends early does not hold the next one here.
+	skyphusion_ai_embed_removal_from( $from );
 	foreach ( $found as $kind => $rows ) {
 		sort( $rows );
 		$found[ $kind ] = $rows;
 	}
 	list( $leading, $others, $stores ) = $found;
 
-	$most     = SKYPHUSION_AI_EMBED_RUN_ITEMS - ( array() === $stores ? 0 : 1 );
-	$removals = array_slice( $leading, 0, $most - ( array() === $others ? 0 : 1 ) );
-	$removals = array_merge( $removals, array_slice( $others, 0, $most - count( $removals ) ) );
+	$most     = SKYPHUSION_AI_EMBED_RUN_ITEMS - ( array() === $stores ? 0 : 1 ) - $sent;
+	$removals = array_slice( $leading, 0, max( 0, $most - ( array() === $others || $rest_sent ? 0 : 1 ) ) );
+	$removals = array_merge( $removals, array_slice( $others, 0, max( 0, $most - count( $removals ) ) ) );
 
 	$drops = array();
 	$other = array();
@@ -2873,35 +2992,22 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 			$other[] = $row;
 		}
 	}
-	$stores = array_slice( $stores, 0, SKYPHUSION_AI_EMBED_RUN_ITEMS - count( $removals ) );
-	foreach ( $drops as $row ) {
-		// A post can be published again while the earlier removals are sent.
-		if ( $ours && skyphusion_ai_embed_still_stored( $row['post_id'] ) ) {
-			continue;
+	$stores = array_slice( $stores, 0, SKYPHUSION_AI_EMBED_RUN_ITEMS - count( $removals ) - $sent );
+	foreach ( array_merge( $drops, $other ) as $at => $row ) {
+		if ( 0 < $sent && $send <= skyphusion_ai_embed_clock() - $began ) {
+			break;
 		}
-		skyphusion_ai_embed_pending_tried( $row['name'], ++$last );
-		$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials, '' === $row['account'] ? $row : null );
-		if ( ! empty( $removed['unreached'] ) ) {
+		++$sent;
+		if ( ! skyphusion_ai_embed_removal_send( $row, $at < count( $drops ), $ours, $config, $credentials, $last ) ) {
 			return;
 		}
 	}
-	foreach ( $other as $row ) {
-		skyphusion_ai_embed_pending_tried( $row['name'], ++$last );
-		// A copy can write this place again during the delete, and then the place stays.
-		if ( function_exists( 'wp_cache_delete' ) ) {
-			wp_cache_delete( $row['post_id'], 'post_meta' );
-		}
-		$places = skyphusion_ai_embed_places( $row['post_id'] );
-		$result = skyphusion_ai_embed_delete_passages( $row['post_id'], $row['count'], $row['account'], $row['index'], $credentials['token'] );
-		if ( 'unreached' === $result ) {
-			return;
-		}
-		if ( 'removed' === $result || 'missing' === $result ) {
-			skyphusion_ai_embed_removal_forget( $row['name'] );
-			skyphusion_ai_embed_place_drop( $row['post_id'], $row['account'], $row['index'], $places );
-		}
-	}
+	$stored_one = false;
 	foreach ( $stores as list( , , $row ) ) {
+		if ( $stored_one && $send <= skyphusion_ai_embed_clock() - $began ) {
+			break;
+		}
+		$stored_one = true;
 		// Called for its fresh read: it clears the cached post and settings.
 		skyphusion_ai_embed_still_stored( $row['post_id'] );
 		$post = skyphusion_ai_embed_load( $row['post_id'] );

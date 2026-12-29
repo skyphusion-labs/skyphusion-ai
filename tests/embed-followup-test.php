@@ -121,6 +121,87 @@ skyphusion_ai_embed_on_removal_event();
 $GLOBALS['cfais_body_from_request'] = $fu_answer;
 expect('S1 a second run during the first one sends nothing', array($fu_again, count(pl_sent('delete_by_ids')), $GLOBALS['wpdb']->rows), array(true, 1, array()));
 
+
+// Issue 388: a long list on a server that ends a request early.
+/** One try on a server that ends the request when this many posts are loaded. */
+function fu_killed($loads)
+{
+    pf_next();
+    $GLOBALS['cfais_embed_loaded'] = array();
+    $GLOBALS['skyphusion_ai_embed_clock'] = static function () use ($loads) {
+        if ($loads <= count($GLOBALS['cfais_embed_loaded'])) {
+            throw new RuntimeException('killed');
+        }
+        return 0.0;
+    };
+    try {
+        skyphusion_ai_embed_retry_removals();
+        $ended = 'ended';
+    } catch (RuntimeException $error) {
+        $ended = $error->getMessage();
+    }
+    unset($GLOBALS['skyphusion_ai_embed_clock']);
+    return array($ended, count(pl_sent('delete_by_ids')), (int) get_option(skyphusion_ai_embed_removal_from_name(), 0));
+}
+
+// 3001 to 3005 are hidden. 3015 and 3025 are public and have no text. The others are stores.
+pf_rows(array_merge(array_fill(0, 5, true), array_fill(0, 600, false)));
+foreach (array(3015, 3025) as $fu_id) {
+    foreach (array('post_title', 'post_content', 'post_excerpt') as $fu_field) {
+        $GLOBALS['cfais_posts_by_id'][$fu_id][$fu_field] = '';
+    }
+}
+$fu_one = fu_killed(250);
+expect('388 a try that is ended sends the first group and one of the rest', array($fu_one[0], $fu_one[1], 0 < $fu_one[2]), array('killed', 6, true));
+$fu_two = fu_killed(250);
+expect('388 the next try sends more and goes on in the list', array($fu_two[0], $fu_two[1], $fu_two[2] > $fu_one[2]), array('killed', 1, true));
+$fu_three = fu_killed(250);
+expect('388 a try with only stores left saves its place during the list', array($fu_three[0], $fu_three[2] > $fu_two[2]), array('killed', true));
+
+// SM-22: the time of a run follows a short PHP limit, and only down.
+expect('SM-22 the seconds of a run for PHP limits 0, -1, 5, 30, 300 and no number', array_map('skyphusion_ai_embed_run_seconds', array(0, -1, 5, 30, 300, 'none', 1, 24)), array(10, 10, 2, 10, 10, 10, 2, 8));
+
+// SM-22: the most that one run does. Each request takes this many seconds.
+function fu_worst($each)
+{
+    pf_rows(array_merge(array_fill(0, 40, true), array_fill(0, 250, false)));
+    foreach (array(3045, 3046, 3047) as $id) {
+        foreach (array('post_title', 'post_content', 'post_excerpt') as $field) {
+            $GLOBALS['cfais_posts_by_id'][$id][$field] = '';
+        }
+    }
+    $GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused', 'upsert' => 'refused');
+    $pauses = 0;
+    $GLOBALS['skyphusion_ai_embed_pause'] = static function () use (&$pauses) {
+        ++$pauses;
+    };
+    $GLOBALS['skyphusion_ai_embed_clock'] = static function () use ($each) {
+        return (float) ($each * count($GLOBALS['pl_log']));
+    };
+    skyphusion_ai_embed_retry_removals();
+    unset($GLOBALS['skyphusion_ai_embed_clock'], $GLOBALS['skyphusion_ai_embed_pause']);
+    $GLOBALS['pl_fail'] = array();
+    return array(count(pl_sent('delete_by_ids')), count(pl_sent('upsert')), count($GLOBALS['pl_log']), $pauses);
+}
+$fu_quick = fu_worst(0);
+expect('SM-22 a run sends at most 20 removals and stores, at most 60 requests, and never waits', array(20 >= $fu_quick[0] + $fu_quick[1], 60 >= $fu_quick[2], $fu_quick[3]), array(true, true, 0));
+$fu_slow = fu_worst(20);
+expect('SM-22 with requests of 20 seconds one removal, one of the rest and one store are sent', array($fu_slow[0], $fu_slow[1], $fu_slow[3]), array(2, 1, 0));
+
+// N9: 300 removals, and the first 250 are always refused. Removal 251 is sent.
+pf_rows(array_fill(0, 300, true));
+$GLOBALS['pl_refused_ids'] = array_map(static function ($id) {
+    return 'p' . $id;
+}, range(3001, 3250));
+$fu_runs = 0;
+while ($fu_runs < 30 && in_array(3251, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)) {
+    ++$fu_runs;
+    pf_next();
+    skyphusion_ai_embed_retry_removals();
+}
+unset($GLOBALS['pl_refused_ids']);
+expect('N9 removal 251 is sent within 15 runs', array($fu_runs <= 15, in_array(3251, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)), array(true, false));
+
 $GLOBALS['pl_fail'] = array();
 pl_fresh();
 $GLOBALS['wpdb'] = $fu_wpdb;
