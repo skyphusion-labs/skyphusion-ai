@@ -51,6 +51,7 @@ const REFUSALS = Object.freeze({
 	model: [503, 'The assistant has no model.'],
 	limiter: [503, 'The assistant is not available.'],
 	lookup: [503, 'The assistant cannot search this site now. Try again later.'],
+	answer: [503, 'The assistant cannot answer now. Try again later.'],
 });
 
 function skyphusionAiRefuse(name, headers) {
@@ -335,11 +336,19 @@ export default {
 			prompt += '\n' + earlier;
 		}
 		const runModel = skyphusionAiTextModel(env, model);
-		const aiStream = await skyphusionAiRun(env, runModel, {
-			messages: [{ role: 'user', content: prompt }],
-			stream: true,
-			max_tokens: ANSWER_MAX_TOKENS,
-		}, 'text', 'assistant', model);
+		// The catch is here, after each check above. A failed call is not made
+		// again, and its error text does not leave the Worker.
+		let aiStream;
+		try {
+			aiStream = await skyphusionAiRun(env, runModel, {
+				messages: [{ role: 'user', content: prompt }],
+				stream: true,
+				max_tokens: ANSWER_MAX_TOKENS,
+			}, 'text', 'assistant', model);
+		} catch (error) {
+			return skyphusionAiRefuse('answer', headers);
+		}
+
 		headers.set('content-type', 'text/event-stream; charset=utf-8');
 		headers.set('cache-control', 'no-cache');
 		return new Response(skyphusionAiEvents(aiStream, pages), { headers: headers });
@@ -645,6 +654,9 @@ function skyphusionAiCors(env) {
 function skyphusionAiEvents(aiStream, pages) {
 	const encoder = new TextEncoder();
 	const decoder = new TextDecoder();
+	let reader = null;
+	// Set when the visitor leaves. Nothing is sent or closed after that.
+	let cancelled = false;
 	return new ReadableStream({
 		async start(controller) {
 			const citations = Array.isArray(pages) ? pages.filter(function (page) {
@@ -653,43 +665,80 @@ function skyphusionAiEvents(aiStream, pages) {
 			if (citations.length) {
 				controller.enqueue(encoder.encode('data: ' + JSON.stringify({ citations: citations }) + '\n\n'));
 			}
-			const reader = aiStream.getReader();
-			let buffer = '';
-			while (true) {
-				const chunk = await reader.read();
-				if (chunk.done) {
-					break;
-				}
-				buffer += decoder.decode(chunk.value, { stream: true });
-				let split = buffer.indexOf('\n');
-				while (split !== -1) {
-					const line = buffer.slice(0, split).trim();
-					buffer = buffer.slice(split + 1);
-					split = buffer.indexOf('\n');
-					if (!line.startsWith('data:')) {
-						continue;
+			// An answer can fail after the reply started: a read fails, a line
+			// holds an error, or no text comes at all. One event with a fixed code
+			// ends the answer. The error text does not leave the Worker.
+			let failed = false;
+			let pieces = 0;
+			try {
+				reader = aiStream.getReader();
+				let buffer = '';
+				while (!cancelled && !failed) {
+					const chunk = await reader.read();
+					// A cancel also ends the read. Nothing more is sent then.
+					if (cancelled) {
+						break;
 					}
-					const data = line.slice(5).trim();
-					if (data === '[DONE]') {
-						continue;
-					}
-					let text = '';
-					try {
-						const parsed = JSON.parse(data);
-						if (typeof parsed.response === 'string') {
-							text = parsed.response;
-						} else if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta && typeof parsed.choices[0].delta.content === 'string') {
-							text = parsed.choices[0].delta.content;
+					// At the end, what is left in the buffer is the last line.
+					buffer += chunk.done ? decoder.decode() + '\n' : decoder.decode(chunk.value, { stream: true });
+					let split = buffer.indexOf('\n');
+					while (split !== -1 && !failed) {
+						const line = buffer.slice(0, split).trim();
+						buffer = buffer.slice(split + 1);
+						split = buffer.indexOf('\n');
+						if (!line.startsWith('data:')) {
+							continue;
 						}
-					} catch (error) {
-						text = '';
+						const data = line.slice(5).trim();
+						if (data === '[DONE]') {
+							continue;
+						}
+						let text = '';
+						let errored = false;
+						try {
+							const parsed = JSON.parse(data);
+							if (typeof parsed.response === 'string') {
+								text = parsed.response;
+							} else if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta && typeof parsed.choices[0].delta.content === 'string') {
+								text = parsed.choices[0].delta.content;
+							}
+							errored = skyphusionAiHasError(parsed);
+						} catch (error) {
+							text = '';
+						}
+						if (text) {
+							pieces++;
+							controller.enqueue(encoder.encode('data: ' + JSON.stringify({ text: text }) + '\n\n'));
+						} else if (errored) {
+							failed = true;
+							reader.cancel().catch(function () {});
+						}
 					}
-					if (text) {
-						controller.enqueue(encoder.encode('data: ' + JSON.stringify({ text: text }) + '\n\n'));
+					if (chunk.done) {
+						break;
 					}
 				}
+			} catch (error) {
+				failed = true;
+			}
+			if (cancelled) {
+				return;
+			}
+			if (failed || pieces === 0) {
+				controller.enqueue(encoder.encode('data: ' + JSON.stringify({ error: 'answer' }) + '\n\n'));
 			}
 			controller.close();
 		},
+		cancel(reason) {
+			cancelled = true;
+			return reader ? reader.cancel(reason).catch(function () {}) : undefined;
+		},
+	});
+}
+
+// An empty list or a null field is not an error.
+function skyphusionAiHasError(row) {
+	return [row.error, row.errors].some(function (value) {
+		return Array.isArray(value) ? value.length > 0 : Boolean(value);
 	});
 }

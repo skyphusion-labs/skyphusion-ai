@@ -50,6 +50,20 @@ let refuse = false;
 // A page with no title and no address. The Worker answers, and sends no citation list.
 const page = { matches: [{ metadata: { post_id: 1, site: 'shop.example' } }] };
 let found = () => page;
+// 'model' fails the model stream. 'line' fails the reply on its way to the browser.
+let breaks = '';
+function cutStream(line) {
+	const lines = [line];
+	return new ReadableStream({
+		pull(controller) {
+			if (lines.length === 0) {
+				controller.error(new Error('the stream failed'));
+				return;
+			}
+			controller.enqueue(new TextEncoder().encode(lines.shift()));
+		},
+	});
+}
 const limiter = { limit: async () => ({ success: !refuse }) };
 const env = {
 	ALLOWED_ORIGIN: 'https://shop.example',
@@ -64,6 +78,12 @@ const env = {
 				return { data: [[1, 2]] };
 			}
 			if (data.stream) {
+				if (breaks === 'empty') {
+					return new Response('data: [DONE]\n\n').body;
+				}
+				if (breaks === 'model') {
+					return cutStream('data: {"response":"Half an"}\n\n');
+				}
 				return new Response('data: ' + JSON.stringify({ response: reply }) + '\n\n').body;
 			}
 			return { response: 'Summary.' };
@@ -80,6 +100,9 @@ const sandbox = {
 	TextDecoder: TextDecoder,
 	fetch: async (url, init) => {
 		sent.push(JSON.parse(init.body));
+		if (breaks === 'line') {
+			return new Response(cutStream('data: {"text":"Half an"}\n\n'));
+		}
 		const response = await worker.fetch(new Request(url, {
 			method: 'POST',
 			headers: {
@@ -140,5 +163,26 @@ check('the fixed answer for no page is shown', last(), 'No page on this site mat
 found = () => { throw new Error('index does not exist'); };
 await ask('no index');
 check('a short message is shown for a missing index', last(), 'The assistant cannot search this site now. Try again later.');
+
+// Issue #390, threat model N25. A cut answer is shown, but is not an earlier turn.
+found = () => page;
+const CUT = 'The assistant did not finish the answer. Try again later.';
+for (const kind of ['model', 'line']) {
+	breaks = kind;
+	await ask('cut at the ' + kind);
+	const tail = transcript.children.slice(-2).map((child) => child.textContent);
+	check('a cut answer is shown with a fixed text, cut at the ' + kind, tail, ['Half an', CUT]);
+	breaks = '';
+	await ask('after the cut at the ' + kind);
+	const kept = sent[sent.length - 1].turns.map((turn) => turn.question);
+	check('a cut answer is not sent as an earlier turn, cut at the ' + kind, kept.indexOf('cut at the ' + kind), -1);
+}
+
+breaks = 'empty';
+await ask('an empty answer');
+check('an empty answer is shown with a fixed text', transcript.children.slice(-1)[0].textContent, CUT);
+breaks = '';
+await ask('after the empty answer');
+check('an empty answer is not sent as an earlier turn', sent[sent.length - 1].turns.map((turn) => turn.question).indexOf('an empty answer'), -1);
 
 process.exit(failures > 0 ? 1 : 0);

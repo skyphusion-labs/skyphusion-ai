@@ -45,9 +45,14 @@
 				var reader = response.body.getReader();
 				var decoder = new TextDecoder();
 				var pending = "";
+				var failed = false;
 				function pump() {
 					return reader.read().then(function (result) {
 						if (result.done) {
+							if (failed) {
+								stopped();
+								return;
+							}
 							var reply = document.createElement("p");
 							reply.textContent = out.textContent;
 							transcript.appendChild(reply);
@@ -69,6 +74,9 @@
 							}
 							try {
 								var parsed = JSON.parse(data);
+								if (parsed.error) {
+									failed = true;
+								}
 								if (parsed.text) {
 									out.textContent += parsed.text;
 								}
@@ -118,7 +126,20 @@
 					});
 				}
 				return pump();
-			});
+			}).catch(stopped);
+			// The answer is cut. The page shows what came, then a fixed text. It
+			// is not kept as a turn.
+			function stopped() {
+				if (out.textContent) {
+					var part = document.createElement("p");
+					part.textContent = out.textContent;
+					transcript.appendChild(part);
+					out.textContent = "";
+				}
+				var note = document.createElement("p");
+				note.textContent = "The assistant did not finish the answer. Try again later.";
+				transcript.appendChild(note);
+			}
 		});
 	});
 })();

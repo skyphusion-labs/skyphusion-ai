@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Raise this when the Worker script or its bindings change. A live Worker with
  * an older number is behind.
  */
-const SKYPHUSION_AI_WORKER_REVISION = 3;
+const SKYPHUSION_AI_WORKER_REVISION = 4;
 
 /**
  * Rate limit bindings. The two namespace ids must differ. The period is 10 or
@@ -413,6 +413,19 @@ function skyphusion_ai_worker_site_url() {
 		return '';
 	}
 	return rtrim( (string) home_url( '/', $scheme ), '/' );
+}
+
+/**
+ * The warning for a site address that does not use https. It reads the value
+ * that a deploy puts in the SITE_URL binding, not the current request.
+ *
+ * @return string Empty for an https address, and for no address.
+ */
+function skyphusion_ai_worker_http_warning() {
+	if ( 0 !== strpos( skyphusion_ai_worker_site_url(), 'http:' ) ) {
+		return '';
+	}
+	return __( 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect can change the request of the hourly task.', 'skyphusion-ai' );
 }
 
 /**
@@ -938,7 +951,7 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	skyphusion_ai_worker_clear_pending();
 	return array(
 		'url'  => skyphusion_ai_worker_url(),
-		'note' => $plain ? __( 'The chat works only on http pages, because the Site Address starts with http.', 'skyphusion-ai' ) : '',
+		'note' => $plain ? __( 'The chat works only on http pages, because the Site Address starts with http.', 'skyphusion-ai' ) . ' ' . skyphusion_ai_worker_http_warning() : '',
 	);
 }
 
@@ -988,9 +1001,16 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 		return $same;
 	}
 	// Two sites on one account use the same script name.
-	$live = skyphusion_ai_worker_live( $credentials['account_id'], $token, $timeout );
+	$number = 0;
+	$live   = skyphusion_ai_worker_live( $credentials['account_id'], $token, $timeout, $number );
 	if ( is_wp_error( $live ) ) {
-		return skyphusion_ai_worker_refusal( $live->get_error_message(), $live->get_error_code() );
+		// Fixed text and the code only. The Cloudflare text is not shown.
+		$text = __( 'The plugin could not read the Worker on this account. Nothing was deleted.', 'skyphusion-ai' );
+		if ( 0 !== $number ) {
+			/* translators: %d: a Cloudflare error code or an HTTP status. */
+			$text = sprintf( __( 'The plugin could not read the Worker on this account, with error code %d. Nothing was deleted.', 'skyphusion-ai' ), $number );
+		}
+		return skyphusion_ai_worker_refusal( $text, $live->get_error_code() );
 	}
 	if ( 'missing' === $live['state'] ) {
 		return skyphusion_ai_worker_removed();
@@ -1009,6 +1029,9 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 		return skyphusion_ai_worker_remove_lost( $credentials['account_id'], $token, $timeout );
 	}
 	if ( is_wp_error( $deleted ) && 'skyphusion_ai_worker_missing' !== $deleted->get_error_code() ) {
+		if ( 0 === $number ) {
+			return skyphusion_ai_worker_refusal( __( 'The plugin could not confirm the delete, and got no error code.', 'skyphusion-ai' ), 'skyphusion_ai_worker_unconfirmed' );
+		}
 		/* translators: %d: a Cloudflare error code or an HTTP status. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'Cloudflare refused the delete, with error code %d.', 'skyphusion-ai' ), $number ) );
 	}
@@ -1044,7 +1067,7 @@ function skyphusion_ai_worker_remove_lost( $account, $token, $timeout ) {
 	}
 	if ( 'other' === $state ) {
 		/* translators: %s: the address of the other site. */
-		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $live['address'] ) );
+		return skyphusion_ai_worker_refusal( sprintf( __( 'The reply from Cloudflare to the delete was lost. The Worker on this account now serves another site, %s. The plugin cannot tell if the delete worked. The saved record stays.', 'skyphusion-ai' ), $live['address'] ), 'skyphusion_ai_worker_unconfirmed' );
 	}
 	return skyphusion_ai_worker_refusal( __( 'The reply from Cloudflare to the delete was lost, and the Worker could not be checked. The Worker may be deleted. Select Remove the Worker again.', 'skyphusion-ai' ), 'skyphusion_ai_worker_unconfirmed' );
 }
@@ -1199,10 +1222,11 @@ function skyphusion_ai_worker_shown_address( $key ) {
  * @param string $account Account id.
  * @param string $token   API token.
  * @param int    $timeout Seconds to wait for the Cloudflare call.
+ * @param int    $error_number Set to the Cloudflare code or the HTTP status of a refused read.
  * @return array{state: string, address: string, scheme: string, index: string}|WP_Error
  */
-function skyphusion_ai_worker_live( $account, $token, $timeout = 30 ) {
-	$settings = skyphusion_ai_worker_api( 'GET', skyphusion_ai_worker_script_url( $account ) . '/settings', $token, '', 'application/json', $timeout );
+function skyphusion_ai_worker_live( $account, $token, $timeout = 30, &$error_number = 0 ) {
+	$settings = skyphusion_ai_worker_api( 'GET', skyphusion_ai_worker_script_url( $account ) . '/settings', $token, '', 'application/json', $timeout, $error_number );
 	if ( is_wp_error( $settings ) ) {
 		if ( 'skyphusion_ai_worker_missing' === $settings->get_error_code() ) {
 			return array(
@@ -1966,6 +1990,10 @@ function skyphusion_ai_worker_render() {
 	echo '<h2>' . esc_html__( 'Assistant Worker', 'skyphusion-ai' ) . '</h2>';
 	skyphusion_ai_worker_render_notice();
 	echo '<p>' . esc_html__( 'Deploy the assistant onto your Cloudflare account. A blank address keeps the PHP call. The page does not show the token.', 'skyphusion-ai' ) . '</p>';
+	$http = skyphusion_ai_worker_http_warning();
+	if ( '' !== $http ) {
+		echo '<div class="notice notice-warning inline"><p>' . esc_html( $http ) . '</p></div>';
+	}
 	$pending = skyphusion_ai_worker_pending();
 	// A record with no address is from a deploy that did not finish.
 	$unconfirmed = 0 < $pending || ( '' === $url && array() !== skyphusion_ai_worker_saved() );
@@ -2201,10 +2229,13 @@ function skyphusion_ai_worker_edge_html( $url, $model ) {
 	if ( 10 < $keep ) {
 		$keep = 10;
 	}
-	$html  = '<form class="skyphusion-ai-assistant-edge" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '" data-site="' . esc_attr( skyphusion_ai_embed_site_key() ) . '">';
+	// The browser script sends the question to the Worker. Without the script
+	// the form must send nothing: the input has no name, and the method keeps
+	// the page address as it is.
+	$html  = '<form class="skyphusion-ai-assistant-edge" method="post" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '" data-site="' . esc_attr( skyphusion_ai_embed_site_key() ) . '">';
 	$html .= '<div class="skyphusion-ai-assistant-transcript"></div>';
 	$html .= '<p><label>' . esc_html__( 'Ask this site', 'skyphusion-ai' ) . ' ';
-	$html .= '<input type="text" name="skyphusion_ai_assistant_question" value="" maxlength="500" /></label></p>';
+	$html .= '<input type="text" value="" maxlength="500" /></label></p>';
 	$html .= '<button type="submit">' . esc_html__( 'Ask', 'skyphusion-ai' ) . '</button>';
 	$html .= '<pre class="skyphusion-ai-assistant-stream"></pre>';
 	$html .= '</form>';
