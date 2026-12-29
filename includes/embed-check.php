@@ -147,7 +147,7 @@ function skyphusion_ai_embed_update_check_due( $seen ) {
 	}
 	// Once for each version, also when the version stamp cannot be written.
 	$noted = (string) get_option( skyphusion_ai_embed_update_check_name(), '' );
-	if ( SKYPHUSION_AI_VERSION !== $noted && SKYPHUSION_AI_VERSION . ' done' !== $noted ) {
+	if ( explode( ' ', $noted )[0] !== SKYPHUSION_AI_VERSION ) {
 		update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION, true );
 	}
 }
@@ -161,13 +161,19 @@ function skyphusion_ai_embed_update_check_due( $seen ) {
  * @return void
  */
 function skyphusion_ai_embed_take_update_check() {
-	if ( ! defined( 'SKYPHUSION_AI_VERSION' ) || SKYPHUSION_AI_VERSION !== (string) get_option( skyphusion_ai_embed_update_check_name(), '' ) ) {
+	if ( ! defined( 'SKYPHUSION_AI_VERSION' ) ) {
+		return;
+	}
+	// The version, and after a try with nothing to read, the time of the next try.
+	$noted = explode( ' after ', (string) get_option( skyphusion_ai_embed_update_check_name(), '' ) );
+	if ( SKYPHUSION_AI_VERSION !== $noted[0] || ( isset( $noted[1] ) && time() < (int) $noted[1] ) ) {
 		return;
 	}
 	$config = skyphusion_ai_embed_config();
 	if ( ! empty( $config['created'] ) && skyphusion_ai_embed_on( $config ) && ! skyphusion_ai_cf_bridge_on() ) {
-		// The check is kept for one account. With none to read, the next request tries again.
+		// The check is kept for one account. With none to read, a request 5 minutes on tries again.
 		if ( '' === skyphusion_ai_embed_account() || ! skyphusion_ai_embed_check_can() ) {
+			update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION . ' after ' . ( time() + 300 ), true );
 			return;
 		}
 		$check = skyphusion_ai_embed_check();

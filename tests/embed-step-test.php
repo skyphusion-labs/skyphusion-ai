@@ -21,6 +21,13 @@ if (!function_exists('wp_schedule_single_event')) {
         return true;
     }
 }
+if (!function_exists('wp_clear_scheduled_hook')) {
+    function wp_clear_scheduled_hook($hook)
+    {
+        unset($GLOBALS['step_cron'][$hook]);
+        return 1;
+    }
+}
 if (!function_exists('register_rest_route')) {
     function register_rest_route($namespace, $route, $args)
     {

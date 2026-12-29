@@ -1912,6 +1912,8 @@ function skyphusion_ai_embed_public_url( $url, $limit = 200 ) {
  * The key of this site: host, port and path of the saved Site Address.
  *
  * It does not use home_url(), which other plugins change for each request.
+ * WP_HOME and the option_home filter change the saved value too. Where they
+ * follow the request host, the key does.
  *
  * @return string Empty when the saved address has no host that can be read.
  */

@@ -19,6 +19,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/** Seconds from one removal event to the next. */
+const SKYPHUSION_AI_EMBED_REMOVAL_WAIT = 300;
+
+/**
+ * Seconds that the lock of a removal run lives. The server can end a run and
+ * leave the lock, so it is shorter than the wait for the next removal event.
+ * It is above the seconds of a run whose requests each take the full timeout,
+ * for a post of one model call.
+ */
+const SKYPHUSION_AI_EMBED_REMOVAL_LOCK_SECONDS = 240;
+
 /** Seconds that the run command waits for a new index, and how many times in one run. */
 const SKYPHUSION_AI_EMBED_WAIT_SECONDS = 20;
 const SKYPHUSION_AI_EMBED_WAITS        = 6;
@@ -332,7 +343,8 @@ function skyphusion_ai_embed_lock_take( $name = '' ) {
 		// No database object means a harness, never a live site. There is nothing to lock on.
 		return 'unlocked';
 	}
-	$value = bin2hex( random_bytes( 8 ) ) . ':' . (string) ( time() + skyphusion_ai_embed_lock_ttl() );
+	$lives = skyphusion_ai_embed_removal_lock_name() === $name ? SKYPHUSION_AI_EMBED_REMOVAL_LOCK_SECONDS : skyphusion_ai_embed_lock_ttl();
+	$value = bin2hex( random_bytes( 8 ) ) . ':' . (string) ( time() + $lives );
 	if ( 1 === skyphusion_ai_embed_lock_insert( $db, $value, $name ) ) {
 		return $value;
 	}
@@ -691,7 +703,7 @@ function skyphusion_ai_embed_schedule( $state ) {
 	}
 	$waits = array(
 		'limit'   => 3600,
-		'removal' => 300,
+		'removal' => SKYPHUSION_AI_EMBED_REMOVAL_WAIT,
 	);
 	$wait  = isset( $waits[ $state ] ) ? $waits[ $state ] : 60;
 	skyphusion_ai_embed_schedule_at( time() + $wait, 'removal' === $state ? skyphusion_ai_embed_removal_hook() : '' );
@@ -748,13 +760,17 @@ function skyphusion_ai_embed_on_step_event() {
 
 /**
  * Cron callback for waiting removals. WordPress takes the event out before this
- * runs, so it is queued again while a removal can be sent.
+ * runs, so the next one is queued first, and a run that the server ends still has
+ * one. It is taken out again when no removal can be sent.
  *
  * @return void
  */
 function skyphusion_ai_embed_on_removal_event() {
+	skyphusion_ai_embed_schedule( 'removal' );
 	skyphusion_ai_embed_retry_removals();
-	skyphusion_ai_embed_removal_ensure();
+	if ( array() === skyphusion_ai_embed_removals_due() && function_exists( 'wp_clear_scheduled_hook' ) ) {
+		wp_clear_scheduled_hook( skyphusion_ai_embed_removal_hook() );
+	}
 }
 
 /**
@@ -816,7 +832,7 @@ function skyphusion_ai_embed_rest_step( $request ) {
 
 add_action( 'rest_api_init', 'skyphusion_ai_embed_register_rest' );
 add_action( skyphusion_ai_embed_step_hook(), 'skyphusion_ai_embed_on_step_event' );
-	add_action( skyphusion_ai_embed_removal_hook(), 'skyphusion_ai_embed_on_removal_event' );
+add_action( skyphusion_ai_embed_removal_hook(), 'skyphusion_ai_embed_on_removal_event' );
 
 /**
  * Transient that carries the busy notice to the next screen load of one admin.

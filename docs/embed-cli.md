@@ -27,6 +27,7 @@ When there are many of those, one of the 20 is for the other removals, and one i
 A try looks for its work for about 10 seconds. When one third of the PHP time limit is shorter, it uses that time, but not less than 2 seconds. It reads at least 200 rows.
 After two times that time, the try sends no new removal or store, but it sends at least one of each kind that it found.
 When the server ends a try early, the next try still goes on in the list. A store that the ended try did not do is done when the list comes round to it again.
+One try runs at a time. A try holds its lock for 240 seconds at most, so a try that the server ends does not hold back the next one.
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
 A hidden or deleted post is removed, or waits, also when no index is set up.
 For some seconds after an index is made, Cloudflare can refuse a delete. The plugin does not wait then. The removal waits for a later try, and the settings screen counts it until then.
@@ -54,6 +55,7 @@ Each stored entry holds the key of the Site Address, and the plugin saves that k
 After a change of the Site Address, a save of a post, or a run, stores it again also when its text is the same. The daily embeddings limit counts it.
 A record that version 0.9.4 or earlier saved holds no key, so an update alone stores nothing again. Such a version could leave a post out of search after the Site Address changed and changed back. To correct that, run `wp skyphusion-ai embed rebuild`.
 A host that is not ASCII, on a server with no PHP intl extension, is not compared.
+The Site Address is read through `WP_HOME` and the `option_home` filter. Where those follow the host of the request, a save or a run under another host stores posts again.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
 `embed_failed_in_reconcile=` gives the number of those posts.
@@ -100,7 +102,7 @@ Cloudflare can accept an entry and not keep it when an index is made again under
 So the plugin checks an index that it made, or that it accepted for the first time.
 Such an index has a creation time that the plugin did not save before. Only then does the plugin plan a check. It starts 10 minutes after the end of the run that made or accepted the index.
 Other runs plan no check, with two exceptions. A run that ends while a check is planned moves that check to 10 minutes after its own end. A run that ends after a check that gave a number of missing posts plans a new check.
-An update from version 0.9.4 or earlier plans one check of the index in use too. The plugin plans it on the first request after the update on which it can read the account. It plans none when embeddings are off then, or through the Workers for Platforms bridge. A check that gave a number of missing posts stays as it is.
+An update from version 0.9.4 or earlier plans one check of the index in use too. The plugin plans it on the first request after the update. When it cannot read the account or the token then, it tries again after 5 minutes. It plans none when embeddings are off then, or through the Workers for Platforms bridge. A check that gave a number of missing posts stays as it is.
 WP-Cron runs the check, so with no WP-Cron there is no check:
 
 - It compares the number of entries in the index with the records of this site.

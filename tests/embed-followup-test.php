@@ -188,6 +188,94 @@ expect('SM-22 a run sends at most 20 removals and stores, at most 60 requests, a
 $fu_slow = fu_worst(20);
 expect('SM-22 with requests of 20 seconds one removal, one of the rest and one store are sent', array($fu_slow[0], $fu_slow[1], $fu_slow[3]), array(2, 1, 0));
 
+// B1: the lock of a removal run that the server ended does not outlive the next event.
+/** A lock that a run left behind this many seconds ago. Returns the deletes of one removal event. */
+function fu_left($ago)
+{
+    fu_waiting();
+    $GLOBALS['pl_fail'] = array();
+    $GLOBALS['wpdb'] = new Fu_Locking_Db();
+    $name = skyphusion_ai_embed_removal_lock_name();
+    skyphusion_ai_embed_lock_take($name);
+    list($owner, $expiry) = explode(':', $GLOBALS['wpdb']->rows[$name]);
+    $GLOBALS['wpdb']->rows[$name] = $owner . ':' . ($expiry - $ago);
+    skyphusion_ai_embed_on_removal_event();
+    return count(pl_sent('delete_by_ids'));
+}
+expect('B1 a removal lock that is 241 seconds old does not stop the removal event', fu_left(241), 1);
+expect('B1 a removal lock that is 200 seconds old stops it', fu_left(200), 0);
+$GLOBALS['wpdb'] = new Fu_Locking_Db();
+skyphusion_ai_embed_lock_take();
+$fu_row = explode(':', $GLOBALS['wpdb']->rows[skyphusion_ai_embed_lock_name()]);
+expect('B1 the step lock keeps its 900 seconds', 2 > abs($fu_row[1] - time() - 900), true);
+
+/**
+ * The seconds of one run whose requests each take their full timeout: two
+ * removals, and a store that reads the proof twice and drops old passages.
+ */
+function fu_seconds()
+{
+    pf_rows(array_merge(array_fill(0, 40, true), array_fill(0, 250, false)));
+    foreach (array(3045, 3046, 3047) as $id) {
+        foreach (array('post_title', 'post_content', 'post_excerpt') as $field) {
+            $GLOBALS['cfais_posts_by_id'][$id][$field] = '';
+        }
+    }
+    for ($id = 3041; $id <= 3290; $id++) {
+        skyphusion_ai_embed_part_set($id, 3);
+    }
+    $GLOBALS['pl_made']['a:skyphusion-ai']['description'] = '';
+    $clock = 0.0;
+    $model = false;
+    $answer = $GLOBALS['cfais_body_from_request'];
+    $GLOBALS['cfais_body_from_request'] = static function () use ($answer, &$clock, &$model) {
+        $index = '' !== (string) ($GLOBALS['cfais_last_request']['url'] ?? '');
+        // The reply of the model is read two times, and its time counts once.
+        if ($index || !$model) {
+            $clock += (float) ($index ? $GLOBALS['cfais_last_request'] : $GLOBALS['cfais_last_post'])['args']['timeout'];
+        }
+        $model = !$index;
+        // Each kept proof is out of date after this much time.
+        unset($GLOBALS['skyphusion_ai_embed_proof'], $GLOBALS['skyphusion_ai_embed_private_rule']);
+        return $answer();
+    };
+    $GLOBALS['skyphusion_ai_embed_clock'] = static function () use (&$clock) {
+        return $clock;
+    };
+    skyphusion_ai_embed_retry_removals();
+    unset($GLOBALS['skyphusion_ai_embed_clock']);
+    $GLOBALS['cfais_body_from_request'] = $answer;
+    return $clock;
+}
+$fu_seconds = fu_seconds();
+expect('B1 the removal lock lives at least as long as that run and ends before the next event', array(190.0 <= $fu_seconds, $fu_seconds <= SKYPHUSION_AI_EMBED_REMOVAL_LOCK_SECONDS, SKYPHUSION_AI_EMBED_REMOVAL_LOCK_SECONDS < SKYPHUSION_AI_EMBED_REMOVAL_WAIT), array(true, true, true));
+
+// NB1: the next removal event is queued before the run.
+fu_waiting();
+$GLOBALS['step_cron'] = array();
+$fu_answer = $GLOBALS['cfais_body_from_request'];
+$GLOBALS['cfais_body_from_request'] = static function () {
+    throw new RuntimeException('killed');
+};
+try {
+    skyphusion_ai_embed_on_removal_event();
+    $fu_ended = 'ended';
+} catch (RuntimeException $error) {
+    $fu_ended = $error->getMessage();
+}
+$GLOBALS['cfais_body_from_request'] = $fu_answer;
+expect('NB1 a removal event that the server ends has a next event', array($fu_ended, isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array('killed', true));
+fu_waiting();
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['step_cron'] = array();
+skyphusion_ai_embed_on_removal_event();
+expect('NB1 after the last removal is sent no event stays queued', array(count(pl_sent('delete_by_ids')), isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array(1, false));
+pl_fresh();
+skyphusion_ai_embed_pending_write(5001, str_repeat('b', 32), 'skyphusion-ai', 1);
+$GLOBALS['step_cron'] = array();
+skyphusion_ai_embed_on_removal_event();
+expect('NB1 a removal for another account cannot be sent, and no event stays queued', array(count(skyphusion_ai_embed_pending_removals()), isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array(1, false));
+
 // N9: 300 removals, and the first 250 are always refused. Removal 251 is sent.
 pf_rows(array_fill(0, 300, true));
 $GLOBALS['pl_refused_ids'] = array_map(static function ($id) {
@@ -407,9 +495,17 @@ $fu_key = getenv('CLOUDFLARE_API_KEY');
 putenv('CLOUDFLARE_API_KEY');
 skyphusion_ai_embed_take_update_check();
 $fu_before = fu_planned();
+$fu_noted = get_option(skyphusion_ai_embed_update_check_name());
+skyphusion_ai_embed_take_update_check();
+expect('NB3 with no key to read, the next request does not try again', get_option(skyphusion_ai_embed_update_check_name()) === $fu_noted && 0 === strpos($fu_noted, SKYPHUSION_AI_VERSION . ' after '), true);
 putenv('CLOUDFLARE_API_KEY=' . $fu_key);
 skyphusion_ai_embed_take_update_check();
-expect('387 with no key to read, the next request plans the check', array($fu_before[0], fu_planned()[0]), array(false, true));
+expect('NB3 a key that is back within 5 minutes is not read yet', fu_planned()[0], false);
+skyphusion_ai_embed_update_check_due('0.9.3');
+expect('NB3 an upgrade step that runs again keeps that time', get_option(skyphusion_ai_embed_update_check_name()), $fu_noted);
+update_option(skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION . ' after ' . (time() - 1));
+skyphusion_ai_embed_take_update_check();
+expect('387 with no key to read, the check is planned after the key is back', array($fu_before[0], fu_planned()[0]), array(false, true));
 
 // N2: the stamp cannot be written, so every request runs the upgrade again.
 fu_updated_index();
