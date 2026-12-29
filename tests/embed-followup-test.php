@@ -202,6 +202,77 @@ while ($fu_runs < 30 && in_array(3251, array_column(skyphusion_ai_embed_pending_
 unset($GLOBALS['pl_refused_ids']);
 expect('N9 removal 251 is sent within 15 runs', array($fu_runs <= 15, in_array(3251, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)), array(true, false));
 
+// Issue 383: a new index can refuse a request with 410 and code 40027.
+// N7: only a reply that proves that there is no index ends a removal as missing.
+function fu_delete_410($how)
+{
+    pl_fresh();
+    pl_store(901, 1);
+    $inner = $GLOBALS['cfais_body_from_request'];
+    $GLOBALS['pl_fail'] = array('delete_by_ids' => 'deleted' === $how ? 'deleted' : 'notready', 'index' => 'deleted' === $how ? 'deleted' : '');
+    if ('empty' === $how) {
+        $GLOBALS['cfais_body_from_request'] = static function (...$args) use ($inner) {
+            $reply = $inner(...$args);
+            return false === strpos((string) $GLOBALS['cfais_last_request']['url'], '/delete_by_ids') ? $reply : '';
+        };
+    }
+    $state = pl_draft(901);
+    $GLOBALS['cfais_body_from_request'] = $inner;
+    $GLOBALS['pl_fail'] = array();
+    return array($state, count(skyphusion_ai_embed_pending_removals()));
+}
+expect('N7 a delete answered 410 and 40027 keeps the removal', fu_delete_410('notready'), array('blocked', 1));
+expect('N7 a delete answered 410 with no body keeps the removal', fu_delete_410('empty'), array('blocked', 1));
+expect('N7 a delete answered 410 and 3005, with no index, ends the removal', fu_delete_410('deleted'), array('removed', 0));
+
+$fu_pauses = 0;
+$GLOBALS['skyphusion_ai_embed_pause'] = static function () use (&$fu_pauses) {
+    ++$fu_pauses;
+};
+
+// N8: a cron run does not wait. S5: the screen counts the removals that wait.
+pl_fresh();
+for ($fu_id = 911; $fu_id <= 930; ++$fu_id) {
+    pl_store($fu_id, 1);
+}
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'notready');
+for ($fu_id = 911; $fu_id <= 930; ++$fu_id) {
+    pl_draft($fu_id);
+}
+$GLOBALS['pl_log'] = array();
+skyphusion_ai_embed_on_removal_event();
+expect('N8 a cron run with 20 refused removals never waits and sends each once at most', array($fu_pauses, 20 >= count(pl_sent('delete_by_ids')), count(skyphusion_ai_embed_pending_removals())), array(0, true, 20));
+expect('S5 the screen counts the removals that wait', false !== strpos(pl_render(), 'wait for removal from the index: 20.'), true);
+
+// The paths that docs/embed-cli.md says do not wait.
+pl_fresh();
+$GLOBALS['pl_fail'] = array('upsert' => 'notready');
+pl_store(941, 1);
+$GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][941]);
+$GLOBALS['pl_log'] = array();
+$fu_log = pl_cli('retry');
+expect('383 a retry sends a refused store once, does not wait and leaves it failed', array($fu_pauses, count(pl_sent('upsert')), in_array('embed_retried=0', $fu_log, true), skyphusion_ai_embed_failed(941)), array(0, 1, true, true));
+
+pl_fresh();
+pl_store(942, 1);
+$GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][942]);
+$GLOBALS['pl_fail'] = array('upsert' => 'notready');
+$GLOBALS['pl_log'] = array();
+$GLOBALS['cfais_cli_log'] = array();
+skyphusion_ai_embed_cli(array('move'), array('index' => 'other-name'));
+expect('383 a move sends a refused write once, does not wait and says so', array($fu_pauses, count(pl_sent('upsert')), in_array('embed_reason=write_failed', $GLOBALS['cfais_cli_log'], true)), array(0, 1, true));
+
+pl_fresh();
+pl_store(943, 3);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'notready');
+$GLOBALS['pl_log'] = array();
+$fu_state = skyphusion_ai_embed_sync_post(pl_write(943, 1, 'b'))['state'];
+expect('383 a refused delete of extra passages fails the post, does not wait and keeps a row', array($fu_state, $fu_pauses, skyphusion_ai_embed_failed(943), count(skyphusion_ai_embed_pending_removals())), array('blocked', 0, true, 1));
+$GLOBALS['pl_fail'] = array();
+pl_cli('retry');
+expect('383 a later try deletes the extra passages', array(pl_held('a:skyphusion-ai'), skyphusion_ai_embed_failed(943), skyphusion_ai_embed_pending_removals()), array(array('p943'), false, array()));
+unset($GLOBALS['skyphusion_ai_embed_pause'], $GLOBALS['skyphusion_ai_embed_posts']);
+
 $GLOBALS['pl_fail'] = array();
 pl_fresh();
 $GLOBALS['wpdb'] = $fu_wpdb;

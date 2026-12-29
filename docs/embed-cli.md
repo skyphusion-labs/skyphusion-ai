@@ -29,6 +29,8 @@ After two times that time, the try sends no new removal or store, but it sends a
 When the server ends a try early, the next try still goes on in the list. A store that the ended try did not do is done when the list comes round to it again.
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
 A hidden or deleted post is removed, or waits, also when no index is set up.
+For some seconds after an index is made, Cloudflare can refuse a delete. The plugin does not wait then. The removal waits for a later try, and the settings screen counts it until then.
+A store that has fewer passages than before also deletes the extra passages. When that delete is refused, the post counts as failed, and a later try stores it again.
 `embed_unremoved_unknown=` counts those with no known place.
 `embed_unremoved_not_in_index=` counts the ones that a read did not find in the index in use now.
 `embed_unremoved=unread` means that the list could not be read.
@@ -114,6 +116,7 @@ A move does not check the other index, and it compares no creation time after a 
 `wp skyphusion-ai embed retry` stores posts whose last store did not finish.
 The daily embeddings limit stops a retry on that post, as it stops a run step.
 The retry then prints `embed_state=limit`, and the post stays failed for the next retry.
+A retry does not wait for a new index, as a run does. When Cloudflare refuses the store, the post stays failed until the next run or retry. The check after a new index does not send it.
 
 Status, estimate, retry, reconcile, move, and `related refresh` read the posts in batches too.
 They use the same post ids and the same batch size as a run, 25 by default.
@@ -145,6 +148,7 @@ Do not start a move in the first minute after a run or a save. Cloudflare can ta
 Run the same command again to copy the rest. If you use the other index first, the next run there stores these posts.
 `embed_reason=read_failed` means that Cloudflare did not answer a read. That batch writes nothing.
 `embed_reason=write_failed` means that Cloudflare did not accept a write. Run the command again after either one.
+A move does not wait for a new index, as a run does. Right after the move makes the other index, Cloudflare can refuse the write for some seconds. Run the command again after a minute.
 Create uses the preset of the saved model. A model with no preset stops the move before it writes.
 If the other index is there already, it must belong to this site. The move checks this for each batch.
 The upsert format is documented at https://developers.cloudflare.com/api/resources/vectorize/subresources/indexes/methods/upsert/.
