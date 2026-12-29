@@ -1986,3 +1986,25 @@ foreach (skyphusion_ai_embed_passage_ids(755, $pl_most) as $pl_passage) {
 pl_write(755, 1);
 $pl_removed = skyphusion_ai_embed_delete_passages(755, $pl_most, str_repeat('a', 32), 'skyphusion-ai', 'token');
 expect('N21 a post with the most passages is removed in full', array($pl_removed, pl_held('a:skyphusion-ai')), array('removed', array()));
+
+// Issue #352 (N20): a removal with no clear answer of a 0.9.1 record. The old
+// hash stays on the post, and the place record must overrule it.
+foreach (array('refused', 'lost') as $pl_how) {
+    foreach (array(false, true) as $pl_row_fails) {
+        pl_fresh();
+        pl_legacy(760);
+        skyphusion_ai_embed_part_set(760, 0);
+        $GLOBALS['cfais_posts_by_id'][760]['post_status'] = 'draft';
+        $GLOBALS['pl_fail'] = array('delete_by_ids' => $pl_how);
+        if ($pl_row_fails) {
+            $GLOBALS['cfais_option_write_fails'] = skyphusion_ai_embed_pending_name(760, '', 'skyphusion-ai');
+        }
+        $pl_state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][760])['state'];
+        unset($GLOBALS['cfais_option_write_fails']);
+        $GLOBALS['pl_fail'] = array();
+        $pl_case = $pl_how . ($pl_row_fails ? ', and no waiting row' : '');
+        expect('N20 ' . $pl_case . ': the post may still be held', array($pl_state, skyphusion_ai_embed_may_be_held(760), count(skyphusion_ai_embed_pending_removals())), array('blocked', true, $pl_row_fails ? 0 : 1));
+        $GLOBALS['cfais_posts_by_id'][760]['post_status'] = 'publish';
+        expect('N20 ' . $pl_case . ': the next save stores the text again', skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][760])['state'], 'embedded');
+    }
+}
