@@ -79,11 +79,15 @@ For an embedding call, it is false.
 The choice replaces the log setting of the gateway for that call.
 With true, AI Gateway stores a log of the call. A log can hold the prompt and the response.
 With false, AI Gateway stores no log entry for the call, and so no request or response body.
-Cloudflare names one exception. A request paid through Unified Billing is always logged.
+A Logpush job on the gateway is different. It exports logs whatever the log choice is.
+The export holds the encrypted request and response bodies, also when Log prompts is off.
+Cloudflare names two exceptions for the stored log.
+A request paid through Unified Billing or through Machine Payments (x402) is always logged.
 That log holds metadata and billing details, and no request or response body.
 A Workers AI call is paid that way when the gateway uses Unified billing for Workers AI.
 With no saved gateway id, the Worker sends no log choice.
-This follows the [Cloudflare logging documentation](https://developers.cloudflare.com/ai-gateway/observability/logging/).
+This follows the Cloudflare pages on [logging](https://developers.cloudflare.com/ai-gateway/observability/logging/)
+and on [Logpush](https://developers.cloudflare.com/ai-gateway/observability/logging/logpush/).
 It was not checked against a live gateway.
 A later gateway or model change does not update a live Worker.
 The settings screen says when that Worker is behind.
@@ -246,7 +250,7 @@ That person can save a short description or image alternative text on any post w
 That person can also call the page lookup of your Worker, which has no rate limit.
 A deploy that succeeds makes a new secret.
 Set the Site Address to the final https address of your site.
-A redirect changes the POST request of the hourly task.
+A redirect can change the POST request of the hourly task.
 
 If the Site Address changes from http to https, the site stops using the Worker until you deploy again.
 A notice tells you to deploy.

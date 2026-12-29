@@ -1096,6 +1096,16 @@ skyphusion_ai_worker_render();
 $worker_unsure_screen = (string) ob_get_clean();
 expect('the screen says the Worker may be deleted', strpos($worker_unsure_screen, 'The Worker may be deleted. Select Remove the Worker again.') !== false, true);
 expect('that screen does not say it was not removed', strpos($worker_unsure_screen, 'The Worker was not removed.'), false);
+// Issue #394. A delete with no error code does not say that the Worker stayed.
+$GLOBALS['cfais_bodies'] = array($worker_ours, $worker_refused);
+$GLOBALS['cfais_statuses'] = array(200, 0);
+skyphusion_ai_worker_handle_remove();
+$GLOBALS['cfais_statuses'] = array();
+ob_start();
+skyphusion_ai_worker_render();
+$worker_nocode_screen = (string) ob_get_clean();
+expect('the screen says the delete with no code is not confirmed', strpos($worker_nocode_screen, 'The plugin could not confirm the delete, and got no error code.') !== false, true);
+expect('the screen of a delete with no code does not say it was not removed', strpos($worker_nocode_screen, 'The Worker was not removed.'), false);
 unset($GLOBALS['skyphusion_ai_worker_pause']);
 $GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
 skyphusion_ai_worker_handle_remove();
@@ -1235,7 +1245,7 @@ foreach (array('no binding' => $worker_unknown['no binding'], 'two bindings' => 
 $worker_stopped('this host with the ftp scheme', $worker_run(array_merge(array($worker_binding('ftp://shop.example')), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
 // A redeploy does not move a live https Worker to http.
 // Issue #322, threat model N27. The warning is fixed text.
-$worker_http_warning = 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect changes the request of the hourly task.';
+$worker_http_warning = 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect can change the request of the hourly task.';
 $worker_http_note = 'The chat works only on http pages, because the Site Address starts with http. ' . $worker_http_warning;
 $worker_https_live = $worker_binding('https://shop.example');
 $worker_http_live = $worker_binding('http://shop.example');

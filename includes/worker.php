@@ -425,7 +425,7 @@ function skyphusion_ai_worker_http_warning() {
 	if ( 0 !== strpos( skyphusion_ai_worker_site_url(), 'http:' ) ) {
 		return '';
 	}
-	return __( 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect changes the request of the hourly task.', 'skyphusion-ai' );
+	return __( 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect can change the request of the hourly task.', 'skyphusion-ai' );
 }
 
 /**
@@ -1030,7 +1030,7 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 	}
 	if ( is_wp_error( $deleted ) && 'skyphusion_ai_worker_missing' !== $deleted->get_error_code() ) {
 		if ( 0 === $number ) {
-			return skyphusion_ai_worker_refusal( __( 'The plugin could not confirm the delete, and got no error code.', 'skyphusion-ai' ) );
+			return skyphusion_ai_worker_refusal( __( 'The plugin could not confirm the delete, and got no error code.', 'skyphusion-ai' ), 'skyphusion_ai_worker_unconfirmed' );
 		}
 		/* translators: %d: a Cloudflare error code or an HTTP status. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'Cloudflare refused the delete, with error code %d.', 'skyphusion-ai' ), $number ) );
