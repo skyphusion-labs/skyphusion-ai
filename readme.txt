@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.4
+Stable tag: 0.9.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -298,6 +298,22 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.5 =
+
+* After the update, the plugin checks the index that you use now one time, and stores posts that are missing. It starts about 10 minutes after the update and needs WP-Cron. A complete index costs no neurons. The check is not planned when embeddings are off or when the site uses the Workers for Platforms bridge.
+* If the site uses the assistant Worker, deploy the Worker again to get the two Worker changes below. The old Worker stays in use until then.
+* Assistant Worker: when the index cannot be read, a visitor gets a clear message and no text model call is made.
+* Assistant Worker: when no page of the site is found for a question, a visitor gets a fixed answer and no text model call is made.
+* When the reply to a request to remove the Worker is lost, the plugin reads the account again, two times at most. It says that the Worker is removed only when Cloudflare says that it is not there.
+* A removal that waits does not slow a run now. Removals have their own WP-Cron event.
+* A retry of a long list of waiting removals sends the first removals before it reads the rest of the list.
+* If a check finds missing posts and the request ends early, the next event starts the run that the check counted.
+* The check does not skip an entry that has a saved time more than 5 minutes in the future.
+* When the address of the site changes, a post is stored again at its next save or in the next run, so search can find it. This works for posts stored with 0.9.5 or later. For older ones, run `wp skyphusion-ai embed rebuild`, which spends neurons. Where `WP_HOME` follows the host of the request, a save or a run under another host stores posts again, and the daily limit counts it.
+* `wp skyphusion-ai embed retry` counts each post that it stored.
+* `wp skyphusion-ai embed status --store`, `embed reconcile`, and `related show` say when a read or a removal did not work. Site Health and the status show no count for an index that is not confirmed. A script that reads this output can see new values. They are in docs/embed-cli.md.
+* The Delete index button gives one message for a box that is not selected and another when Cloudflare did not confirm the delete.
+
 = 0.9.4 =
 
 * Cloudflare can accept an entry and not keep it when an index is made again under a used name. The plugin now checks an index that it makes, or that it accepts for the first time. The check starts about 10 minutes after the run ends, and needs WP-Cron.
@@ -524,6 +540,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 * Settings screen, WP-CLI command, search box, keyboard search, and optional chat button.
 
 == Upgrade Notice ==
+
+= 0.9.5 =
+The plugin checks your index one time after the update and stores missing posts again. This needs WP-Cron. If the site uses the assistant Worker, deploy the Worker again. The old Worker stays in use until then.
 
 = 0.9.4 =
 The plugin now checks a new search index after a run and stores missing entries again. The update does not check the index you use now. If you made that index again under a used name, run wp skyphusion-ai embed rebuild once. That spends neurons.
