@@ -297,6 +297,54 @@ $GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][953]
 expect('367 a post that only the first call stored is counted', in_array('embed_retried=1', pl_cli('retry'), true), true);
 unset($GLOBALS['skyphusion_ai_embed_posts']);
 
+// Issue 379: a request can end after the round is saved and before the run is.
+function fu_killed_event()
+{
+    ck_lose(array('p1202'));
+    ck_due();
+    $GLOBALS['cfais_option_write_dies'] = skyphusion_ai_embed_cursor_name();
+    try {
+        ck_event();
+        $ended = 'ended';
+    } catch (RuntimeException $error) {
+        $ended = $error->getMessage();
+    }
+    unset($GLOBALS['cfais_option_write_dies']);
+    return $ended;
+}
+function fu_round()
+{
+    return array((int) skyphusion_ai_embed_cursor()['active'], array_column(skyphusion_ai_embed_check()['rounds'], 'count'), skyphusion_ai_embed_check()['starting']);
+}
+ck_ready(array(1, 1));
+$fu_ends = array();
+for ($fu_i = 0; $fu_i < 5; $fu_i++) {
+    $fu_ends[] = fu_killed_event();
+}
+expect('N14 a request that ends 5 times after the round is saved counts one round', array($fu_ends, fu_round()), array(array_fill(0, 5, 'killed'), array(0, array(1), 1)));
+ck_due();
+ck_event();
+expect('379 the next event starts the counted run and clears the mark', fu_round(), array(1, array(1), 0));
+
+// With both rounds on record, the second one still has its run.
+ck_ready(array(1, 1));
+ck_rounds(1);
+fu_killed_event();
+ck_due();
+ck_event();
+expect('379 with two rounds on record the counted run starts', fu_round(), array(1, array(2), 0));
+ck_event();
+$fu_after = fu_round();
+ck_lose(array('p1202'));
+ck_due();
+ck_event();
+expect('N14 and no more runs start', array($fu_after[0], fu_round()[0], skyphusion_ai_embed_check()['short']), array(0, 0, 1));
+ck_ready(array(1, 1));
+fu_killed_event();
+skyphusion_ai_embed_check_plan();
+expect('N14 a new plan clears the mark', skyphusion_ai_embed_check()['starting'], 0);
+unset($GLOBALS['skyphusion_ai_embed_posts']);
+
 $GLOBALS['pl_fail'] = array();
 pl_fresh();
 $GLOBALS['wpdb'] = $fu_wpdb;

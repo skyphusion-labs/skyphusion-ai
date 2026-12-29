@@ -60,7 +60,7 @@ function skyphusion_ai_embed_check() {
 		'index'   => (string) skyphusion_ai_embed_config()['index'],
 	);
 	$same   = '' !== $check['account'] && isset( $stored['account'], $stored['index'] ) && $check['account'] === $stored['account'] && $check['index'] === $stored['index'];
-	foreach ( array( 'due', 'after', 'missing', 'short', 'young', 'extra' ) as $key ) {
+	foreach ( array( 'due', 'after', 'missing', 'short', 'young', 'extra', 'starting' ) as $key ) {
 		$check[ $key ] = $same && isset( $stored[ $key ] ) ? max( 0, (int) $stored[ $key ] ) : 0;
 	}
 	$check['rounds'] = array();
@@ -110,11 +110,12 @@ function skyphusion_ai_embed_check_end() {
  */
 function skyphusion_ai_embed_check_plan( $change = array() ) {
 	$first = array(
-		'due'     => time() + SKYPHUSION_AI_EMBED_CHECK_AGE,
-		'after'   => 0,
-		'missing' => 0,
-		'young'   => 0,
-		'extra'   => 0,
+		'due'      => time() + SKYPHUSION_AI_EMBED_CHECK_AGE,
+		'after'    => 0,
+		'missing'  => 0,
+		'young'    => 0,
+		'extra'    => 0,
+		'starting' => 0,
 	);
 	skyphusion_ai_embed_check_save( skyphusion_ai_embed_check(), array_merge( $first, $change ) );
 	skyphusion_ai_embed_check_ensure();
@@ -217,6 +218,11 @@ function skyphusion_ai_embed_check_part( $token ) {
 		skyphusion_ai_embed_check_save( $check, $later );
 		return 'wait';
 	}
+	// A round is on record and the request ended before its run was saved. This
+	// comes before the count compare, which no longer sees the posts to store.
+	if ( 0 < $check['starting'] ) {
+		return skyphusion_ai_embed_check_start( $check, $later );
+	}
 	if ( 0 === $check['after'] ) {
 		$recorded = skyphusion_ai_embed_check_recorded( $check );
 		if ( null === $recorded ) {
@@ -270,12 +276,26 @@ function skyphusion_ai_embed_check_part( $token ) {
 		skyphusion_ai_embed_check_save( $check, $stop );
 		return 'short';
 	}
-	// The round is saved before the pass, so a request that ends here does not start one more.
+	// The round and a mark are saved before the pass, so a request that ends here
+	// does not count one more, and the next event starts the counted pass.
 	++$round['count'];
 	$check['rounds'][ $name ] = $round;
-	skyphusion_ai_embed_check_save( $check, $later );
+	$check['starting']        = 1;
+	return skyphusion_ai_embed_check_start( $check, $later );
+}
+
+/**
+ * Start the pass of a round that is on record, then clear its mark.
+ *
+ * @param array<string, mixed> $check Check, with the mark set.
+ * @param array<string, int>   $later When the check is due again.
+ * @return string again.
+ */
+function skyphusion_ai_embed_check_start( $check, $later ) {
+	$check = skyphusion_ai_embed_check_save( $check, $later );
 	skyphusion_ai_embed_schedule( 'step' );
 	skyphusion_ai_embed_cursor_start();
+	skyphusion_ai_embed_check_save( $check, array( 'starting' => 0 ) );
 	return 'again';
 }
 
