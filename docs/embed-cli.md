@@ -127,7 +127,7 @@ It prints three lines:
 
 The daily embeddings limit stops a retry on that post, as it stops a run step.
 The retry then prints `embed_state=limit`, and the post stays failed for the next retry.
-A retry does not wait for a new index, as a run does. When Cloudflare refuses the store, the post stays failed until the next run or retry. The check after a new index does not send it.
+A retry does not wait for a new index, as a run does. When Cloudflare refuses the store, the post stays failed until the next run or retry. The check after a new index does not send it. See [A new index can refuse a write](#a-new-index-can-refuse-a-write).
 
 Status, estimate, retry, reconcile, move, and `related refresh` read the posts in batches too.
 They use the same post ids and the same batch size as a run, 25 by default.
@@ -159,7 +159,7 @@ Do not start a move in the first minute after a run or a save. Cloudflare can ta
 Run the same command again to copy the rest. If you use the other index first, the next run there stores these posts.
 `embed_reason=read_failed` means that Cloudflare did not answer a read. That batch writes nothing.
 `embed_reason=write_failed` means that Cloudflare did not accept a write. Run the command again after either one.
-A move does not wait for a new index, as a run does. Right after the move makes the other index, Cloudflare can refuse the write for some seconds. Run the command again after a minute.
+A move does not wait for a new index, as a run does. Right after the move makes the other index, Cloudflare can refuse the write for some seconds. Run the command again after a minute. See [A new index can refuse a write](#a-new-index-can-refuse-a-write).
 Create uses the preset of the saved model. A model with no preset stops the move before it writes.
 If the other index is there already, it must belong to this site. The move checks this for each batch.
 The upsert format is documented at https://developers.cloudflare.com/api/resources/vectorize/subresources/indexes/methods/upsert/.
