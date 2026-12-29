@@ -1085,10 +1085,13 @@ expect('one removal of the rest is in each run', array(count(pl_sent('delete_by_
 pf_rows(array_fill(0, 600, false));
 $pf_at = array_column(skyphusion_ai_embed_pending_removals(), 'id', 'post_id');
 $GLOBALS['wpdb']->order_fails = true;
+$GLOBALS['pl_fail'] = array('upsert' => 'refused');
 $pf_read = pf_short_run();
 expect('381 with no answer for the order the run stops at the limit and saves its place', array($pf_read, (int) get_option(skyphusion_ai_embed_removal_from_name(), 0)), array(range(3001, 3200), (int) $pf_at[3200]));
 $pf_read = pf_short_run();
 expect('381 and the next run goes on from that place', $pf_read, range(3201, 3400));
+expect('N23 and no row is lost', count(skyphusion_ai_embed_pending_removals()), 600);
+$GLOBALS['pl_fail'] = array();
 
 // Issue 380: the saved place is the last row read, also when a removal before it was not sent.
 pf_rows(array_fill(0, 600, false));

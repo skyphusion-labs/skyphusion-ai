@@ -2784,6 +2784,9 @@ function skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credent
 		}
 		skyphusion_ai_embed_pending_tried( $row['name'], ++$last );
 		$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials, '' === $row['account'] ? $row : null );
+		if ( 'blocked' === $removed['state'] ) {
+			$GLOBALS['skyphusion_ai_embed_refused'][ $row['post_id'] ] = true;
+		}
 		return empty( $removed['unreached'] );
 	}
 	skyphusion_ai_embed_pending_tried( $row['name'], ++$last );
@@ -2796,8 +2799,61 @@ function skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credent
 	if ( 'removed' === $result || 'missing' === $result ) {
 		skyphusion_ai_embed_removal_forget( $row['name'] );
 		skyphusion_ai_embed_place_drop( $row['post_id'], $row['account'], $row['index'], $places );
+	} elseif ( 'held' !== $result ) {
+		$GLOBALS['skyphusion_ai_embed_refused'][ $row['post_id'] ] = true;
 	}
 	return 'unreached' !== $result;
+}
+
+/**
+ * True when a waiting row is for a post that is stored again, not removed.
+ *
+ * @param array<string, mixed>|null $post   The post, or null when it is gone or the row is not for this index.
+ * @param int                       $post_id Post id.
+ * @param bool                      $ours   True when the index in use is ours.
+ * @param array<string, mixed>      $config Settings.
+ * @return bool
+ */
+function skyphusion_ai_embed_row_is_store( $post, $post_id, $ours, $config ) {
+	// With no index of ours nothing is stored, and the removal is sent.
+	return $ours && null !== $post && skyphusion_ai_embed_included( $post, $config )
+		&& '' !== skyphusion_ai_embed_text( $post, (array) $config['fields'] )
+		&& ( skyphusion_ai_embed_is_public( $post_id ) || 'allow' === skyphusion_ai_embed_private_rule() );
+}
+
+/**
+ * Sort the removals that still wait into those that were refused and the others.
+ *
+ * A row for a post that is stored again is not a removal.
+ *
+ * @param array<int, bool> $refused Post ids whose removal was refused in this command.
+ * @return array{refused: array<int, bool>, waiting: array<int, bool>}|null Null when the list cannot be read.
+ */
+function skyphusion_ai_embed_removals_left( $refused ) {
+	$pending = skyphusion_ai_embed_pending_removals();
+	if ( null === $pending ) {
+		return null;
+	}
+	$config  = skyphusion_ai_embed_config();
+	$account = skyphusion_ai_embed_account();
+	$ours    = skyphusion_ai_embed_index_ours( $config );
+	$left    = array(
+		'refused' => array(),
+		'waiting' => array(),
+	);
+	foreach ( $pending as $at => $row ) {
+		$post_id = $row['post_id'];
+		$here    = skyphusion_ai_embed_pending_is_here( $row, $account, (string) $config['index'] );
+		$post    = $here ? skyphusion_ai_embed_load( $post_id ) : null;
+		if ( ! skyphusion_ai_embed_row_is_store( $post, $post_id, $ours, $config ) ) {
+			$left[ isset( $refused[ $post_id ] ) ? 'refused' : 'waiting' ][ $post_id ] = true;
+		}
+		if ( 0 === ( $at + 1 ) % SKYPHUSION_AI_EMBED_RUN_FORGET ) {
+			skyphusion_ai_embed_forget_batch();
+		}
+	}
+	$left['waiting'] = array_diff_key( $left['waiting'], $left['refused'] );
+	return $left;
 }
 
 /**
@@ -2989,10 +3045,7 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 		$here = skyphusion_ai_embed_pending_is_here( $row, $account, (string) $config['index'] );
 		$post = $here ? skyphusion_ai_embed_load( $row['post_id'] ) : null;
 		$kind = $leads ? 0 : 1;
-		// With no index of ours nothing is stored, and the removal is sent.
-		if ( $ours && null !== $post && skyphusion_ai_embed_included( $post, $config )
-			&& '' !== skyphusion_ai_embed_text( $post, (array) $config['fields'] )
-			&& ( skyphusion_ai_embed_is_public( $row['post_id'] ) || 'allow' === skyphusion_ai_embed_private_rule() ) ) {
+		if ( skyphusion_ai_embed_row_is_store( $post, $row['post_id'], $ours, $config ) ) {
 			$kind = 2;
 		}
 		++$read;
@@ -3063,6 +3116,9 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 		// A post that is gone by now is removed. A hidden or empty one is removed below.
 		if ( null === $post ) {
 			$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials, '' === $row['account'] ? $row : null );
+			if ( 'blocked' === $removed['state'] ) {
+				$GLOBALS['skyphusion_ai_embed_refused'][ $row['post_id'] ] = true;
+			}
 			if ( ! empty( $removed['unreached'] ) ) {
 				return $kept;
 			}
@@ -5149,23 +5205,36 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		return skyphusion_ai_embed_reconcile( array() );
 	}
-	$sum  = array(
+	$sum     = array(
 		'state'   => 'reconciled',
 		'removed' => 0,
 		'failed'  => 0,
 		'waiting' => 0,
 	);
-	$walk = skyphusion_ai_embed_each_batch(
-		function ( $rows ) use ( &$sum ) {
+	$refused = array();
+	$walk    = skyphusion_ai_embed_each_batch(
+		function ( $rows ) use ( &$sum, &$refused ) {
 			$part            = skyphusion_ai_embed_reconcile( $rows );
 			$sum['removed'] += (int) $part['removed'];
-			$sum['failed']  += (int) $part['failed'];
 			$sum['waiting'] += (int) $part['waiting'];
+			$refused        += $part['refused'];
 		},
 		$batch
 	);
+	// Removals that were sent before the walk, and that still wait, are part of the report.
+	$sent  = isset( $GLOBALS['skyphusion_ai_embed_refused'] ) ? (array) $GLOBALS['skyphusion_ai_embed_refused'] : array();
+	$left  = skyphusion_ai_embed_removals_left( $refused + $sent );
+	$waits = null;
+	if ( null !== $left ) {
+		$refused += $left['refused'];
+		$waits    = count( array_diff_key( $left['waiting'], $refused ) );
+	}
+	$sum['failed']           = count( $refused );
+	$sum['removals_waiting'] = $waits;
 	if ( 0 < $sum['failed'] ) {
 		$sum['state'] = 'failed';
+	} elseif ( 0 !== $waits ) {
+		$sum['state'] = 'waiting';
 	}
 	$sum['batches'] = $walk['batches'];
 	return $sum;
@@ -5217,6 +5286,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 			'removed' => 0,
 			'failed'  => 0,
 			'waiting' => 0,
+			'refused' => array(),
 		);
 	}
 	$fields = array();
@@ -5225,6 +5295,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 	}
 	$removed     = 0;
 	$failed      = 0;
+	$refused     = array();
 	$credentials = skyphusion_ai_embed_credentials();
 	foreach ( $posts as $post ) {
 		if ( ! is_array( $post ) ) {
@@ -5241,6 +5312,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 			++$removed;
 		} elseif ( 'blocked' === $result['state'] ) {
 			++$failed;
+			$refused[ $post_id ] = true;
 		}
 	}
 	$tally = skyphusion_ai_embed_tally( $posts, skyphusion_ai_embed_config() );
@@ -5248,6 +5320,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		'state'   => 0 < $failed ? 'failed' : 'reconciled',
 		'removed' => $removed,
 		'failed'  => $failed,
+		'refused' => $refused,
 		'waiting' => $tally['waiting'],
 	);
 }
@@ -5803,6 +5876,7 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
 		skyphusion_ai_embed_cli_refuse();
 		return;
 	}
+	$GLOBALS['skyphusion_ai_embed_refused'] = array();
 	skyphusion_ai_embed_retry_removals();
 	$batch = skyphusion_ai_embed_cli_batch( $assoc_args );
 	if ( 'reconcile' === $command ) {
@@ -5810,6 +5884,7 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
 		WP_CLI::log( 'embed_state=' . $result['state'] );
 		WP_CLI::log( 'embed_removed=' . (string) $result['removed'] );
 		WP_CLI::log( 'embed_failed_in_reconcile=' . (string) $result['failed'] );
+		WP_CLI::log( 'embed_removals_waiting=' . (string) ( $result['removals_waiting'] ?? 'unread' ) );
 		WP_CLI::log( 'embed_waiting=' . (string) $result['waiting'] );
 		WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 		WP_CLI::log( 'embed_called=0' );

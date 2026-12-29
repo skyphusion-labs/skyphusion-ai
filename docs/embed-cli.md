@@ -59,8 +59,10 @@ A host that is not ASCII, on a server with no PHP intl extension, is not compare
 The Site Address is read through `WP_HOME` and the `option_home` filter. Where those follow the host of the request, a save or a run under another host stores posts again.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
-`embed_failed_in_reconcile=` gives the number of those posts.
-It does not count the waiting removal of a deleted post. `embed status` counts it in the `embed_unremoved_` lines.
+`embed_failed_in_reconcile=` gives the number of those posts, with the removals that the command sent before it read the posts.
+`embed_removals_waiting=` gives the number of other posts whose removal still waits, for example for its account or for a later run.
+When only such removals wait, reconcile prints `embed_state=waiting`. It prints `embed_state=reconciled` only when no removal was refused and none waits.
+When the list of waiting removals cannot be read, the line is `embed_removals_waiting=unread` and the state is not `reconciled`.
 `wp skyphusion-ai embed rebuild` stores the selection again.
 Those three commands and `embed retry` stop while embeddings are off, with `embed_state=off`.
 No command of this plugin turns embeddings on. The Run the embedding sync button on the settings screen does, and so does the [REST step](#run-a-step-with-no-wp-cli).
