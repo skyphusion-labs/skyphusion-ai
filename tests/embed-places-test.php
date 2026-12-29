@@ -2092,3 +2092,114 @@ pl_fresh();
 pl_store(761, 1);
 $GLOBALS['cfais_posts_by_id'][761] = array_merge($GLOBALS['cfais_posts_by_id'][761], array('post_title' => '', 'post_content' => '<!-- wp:paragraph --><p></p><!-- /wp:paragraph -->', 'post_excerpt' => ''));
 expect('N22 a post that is emptied to empty markup is removed', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][761])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
+
+// Issue 345. Reconcile also reads each post that has a record.
+/** Reconcile with these posts as the selection. Returns the lines of the command. */
+function pl_reconcile($selected = array(), $flags = array())
+{
+    $GLOBALS['skyphusion_ai_embed_posts'] = $selected;
+    $GLOBALS['cfais_cli_log'] = array();
+    $GLOBALS['skyphusion_ai_embed_proof'] = array();
+    $GLOBALS['pl_log'] = array();
+    skyphusion_ai_embed_cli(array('reconcile'), $flags);
+    return $GLOBALS['cfais_cli_log'];
+}
+/** The lines of these names. */
+function pl_lines($lines, $names)
+{
+    return array_values(preg_grep('/^embed_(' . $names . ')=/', $lines));
+}
+/** Five stored posts that the settings no longer select. 775 cannot be loaded. */
+function pl_left_out()
+{
+    pl_fresh();
+    foreach (array(771, 772, 773, 774, 775) as $id) {
+        pl_store($id, 1);
+    }
+    $GLOBALS['cfais_posts_by_id'][771]['post_type'] = 'page';
+    $GLOBALS['cfais_posts_by_id'][772]['post_status'] = 'trash';
+    $GLOBALS['cfais_posts_by_id'][773]['post_type'] = 'gone_type';
+    $GLOBALS['cfais_posts_by_id'][774]['post_type'] = 'attachment';
+    $GLOBALS['cfais_posts_by_id'][775] = null;
+}
+pl_left_out();
+$pl_seen = array();
+$pl_request = $GLOBALS['cfais_after_request'];
+$GLOBALS['cfais_after_request'] = static function ($url, $args) use ($pl_request, &$pl_seen) {
+    if ('/delete_by_ids' === substr($url, -14)) {
+        $pl_seen[] = in_array('embed_outside_selection=4', $GLOBALS['cfais_cli_log'], true);
+    }
+    return $pl_request($url, $args);
+};
+$pl_lines = pl_reconcile();
+$GLOBALS['cfais_after_request'] = $pl_request;
+expect('345 a type that is off, the trash, an unknown type and an image with images off are removed', array(pl_lines($pl_lines, 'removed|unread_posts|state'), pl_held('a:skyphusion-ai')), array(array('embed_state=unread', 'embed_removed=4', 'embed_unread_posts=1'), array('p775')));
+expect('345 S1 the number outside the selection is printed before the first delete', $pl_seen, array(true, true, true, true));
+pl_left_out();
+$pl_lines = pl_reconcile(array(), array('dry-run' => true));
+expect('345 S1 --dry-run only counts', array(pl_lines($pl_lines, 'outside_selection|state'), pl_sent('delete_by_ids'), count(pl_held('a:skyphusion-ai'))), array(array('embed_outside_selection=4', 'embed_state=counted'), array(), 5));
+expect('345 S2 no line for a list of types that is not empty', preg_grep('/list of post types is empty/', $pl_lines), array());
+update_option(skyphusion_ai_embed_option_name(), array_merge(get_option(skyphusion_ai_embed_option_name()), array('post_types' => array())), false);
+$pl_lines = pl_reconcile(array(), array('dry-run' => true));
+expect('345 S2 an empty list of post types is said', count(preg_grep('/list of post types is empty/', $pl_lines)), 1);
+// The records cannot be listed.
+pl_left_out();
+$GLOBALS['wpdb']->held_fails = true;
+$pl_lines = pl_reconcile();
+$GLOBALS['wpdb']->held_fails = false;
+expect('345 N16 a failed query for the records removes nothing', array(pl_lines($pl_lines, 'outside_selection|state|removed'), pl_sent('delete_by_ids')), array(array('embed_outside_selection=unread', 'embed_state=unread', 'embed_removed=0'), array()));
+// The settings cannot be read after the first batch.
+pl_fresh();
+foreach (range(781, 786) as $pl_id) {
+    pl_store($pl_id, 1);
+    $GLOBALS['cfais_posts_by_id'][$pl_id]['post_type'] = 'page';
+}
+$pl_saved_config = get_option(skyphusion_ai_embed_option_name());
+$pl_request = $GLOBALS['cfais_after_request'];
+$GLOBALS['cfais_after_request'] = static function ($url, $args) use ($pl_request) {
+    if ('/delete_by_ids' === substr($url, -14) && 1 === count(pl_sent('delete_by_ids'))) {
+        unset($GLOBALS['cfais_options'][skyphusion_ai_embed_option_name()]);
+    }
+    return $pl_request($url, $args);
+};
+$pl_lines = pl_reconcile(array(), array('batch' => 2));
+$GLOBALS['cfais_after_request'] = $pl_request;
+update_option(skyphusion_ai_embed_option_name(), $pl_saved_config, false);
+expect('345 N16 no later batch is judged when the settings give off', array(count(pl_sent('delete_by_ids')), pl_lines($pl_lines, 'state|removed')), array(2, array('embed_state=off', 'embed_removed=2')));
+// N17: a place of another site is kept.
+pl_fresh();
+pl_store(791, 1);
+pl_store(792, 1);
+$pl_meta = $GLOBALS['cfais_embed_meta'][791][skyphusion_ai_embed_places_key()];
+$pl_meta[0]['site'] = 'other.example';
+$GLOBALS['cfais_embed_meta'][791][skyphusion_ai_embed_places_key()] = array($pl_meta[0], array_merge($pl_meta[0], array('index' => 'old-index', 'site' => skyphusion_ai_embed_site_key())));
+$GLOBALS['cfais_embed_meta'][792][skyphusion_ai_embed_places_key()][0]['site'] = 'other.example';
+$GLOBALS['cfais_posts_by_id'][791]['post_type'] = 'page';
+$GLOBALS['cfais_posts_by_id'][792]['post_type'] = 'page';
+$pl_lines = pl_reconcile();
+expect('345 N17 one delete, for the place of this site only', array(count(pl_sent('delete_by_ids')), count(pl_sent('old-index delete_by_ids')), pl_held('a:skyphusion-ai'), pl_places(791), pl_places(792)), array(1, 1, array('p791', 'p792'), array('a:skyphusion-ai:1'), array('a:skyphusion-ai:1')));
+expect('345 N17 the kept places are counted by post', pl_lines($pl_lines, 'removed|kept_other_site|state'), array('embed_state=reconciled', 'embed_removed=1', 'embed_kept_other_site=2'));
+// N18: 50,000 records, and never more rows than one batch.
+pl_fresh();
+for ($pl_id = 1; $pl_id <= 50000; $pl_id++) {
+    $GLOBALS['cfais_embed_meta'][$pl_id] = array(skyphusion_ai_embed_part_key() => '1');
+}
+$GLOBALS['skyphusion_ai_embed_posts'] = array();
+$pl_most = 0;
+$pl_read = 0;
+$pl_walk = skyphusion_ai_embed_each_batch(
+    function ($rows) use (&$pl_most, &$pl_read) {
+        $pl_most = max($pl_most, count($rows));
+        $pl_read += count($rows);
+    },
+    0,
+    skyphusion_ai_embed_reconcile_source()
+);
+expect('345 N18 50,000 records are read and never more than one batch is held', array($pl_read, $pl_most), array(50000, (int) skyphusion_ai_embed_cursor()['batch']));
+$pl_callers = array();
+foreach (glob(dirname(__DIR__) . '/{*,includes/*}.php', GLOB_BRACE) as $pl_file) {
+    preg_match_all('/(?<!function )skyphusion_ai_embed_(?:reconcile_all|reconcile_source|outside_count)\(/', file_get_contents($pl_file), $pl_found);
+    $pl_callers[basename($pl_file)] = count($pl_found[0]);
+}
+expect('345 N18 only the command line code reads the wider list', array_filter($pl_callers), array('embed.php' => 4));
+pl_fresh();

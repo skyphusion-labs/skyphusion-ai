@@ -58,6 +58,13 @@ A record that version 0.9.4 or earlier saved holds no key, so an update alone st
 A host that is not ASCII, on a server with no PHP intl extension, is not compared.
 The Site Address is read through `WP_HOME` and the `option_home` filter. Where those follow the host of the request, a save or a run under another host stores posts again.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
+It reads the selected posts, and also each post that has a record of a store, of any type and status. So it also removes the entries of a post type that was turned off, and of a post in the trash.
+It first prints `embed_outside_selection=`, the number of posts with a record that the settings leave out, and then sends removals.
+`wp skyphusion-ai embed reconcile --dry-run` prints that number and `embed_state=counted`, and changes nothing. Run it first. A removal that was wrong costs neurons to store again.
+When the saved list of post types is empty, the command says so in one line.
+For a post that the settings leave out, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. Do not run reconcile on a copy of a site that uses the same account and index.
+`embed_unread_posts=` gives the number of posts with a record that could not be loaded. Nothing is removed for them, and the state is `unread`.
+When the records cannot be listed, nothing is removed and the state is `unread`. When embeddings cannot be read as on, the command stops with `embed_state=off`.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
 `embed_failed_in_reconcile=` gives the number of those posts, with the removals that the command sent before it read the posts.
 `embed_removals_waiting=` gives the number of other posts whose removal still waits, for example for its account or for a later run.

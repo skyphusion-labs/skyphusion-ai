@@ -2105,7 +2105,7 @@ function skyphusion_ai_embed_term_line( $post ) {
  * @param array<string, mixed>|null $row         One kept removal with no account, or null.
  * @return array<string, mixed> State removed, kept (nothing failed, but not all is removed), or blocked.
  */
-function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = null ) {
+function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = null, $keep_other_site = false ) {
 	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
 	$index   = (string) $config['index'];
 	$key     = skyphusion_ai_embed_place_key( $account, $index );
@@ -2138,7 +2138,13 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 	$kept      = false;
 	$deleted   = false;
 	$sent_to   = array();
+	$others    = 0;
 	foreach ( $places as $at => $place ) {
+		// Another site, such as the original of a copy, stored these entries (issue 345).
+		if ( $keep_other_site && skyphusion_ai_embed_other_site_key( $place ) ) {
+			++$others;
+			continue;
+		}
 		if ( '' === $place['account'] ) {
 			if ( '' === $account ) {
 				skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name );
@@ -2241,9 +2247,11 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 		return array(
 			'state'     => 'blocked',
 			'unreached' => $unreached,
+			'others'    => $others,
 		);
 	}
-	skyphusion_ai_embed_places_save( $post_id, array(), $before );
+	// Only places of another site are left.
+	skyphusion_ai_embed_places_save( $post_id, array_values( $places ), $before );
 	// A place that another request saved in the meantime keeps its record. Its store can
 	// arrive after the delete, so one more delete of that place waits.
 	$stored = skyphusion_ai_embed_places_stored( $post_id );
@@ -2257,7 +2265,14 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 		skyphusion_ai_embed_part_set( $post_id, 0 );
 		skyphusion_ai_embed_fail_set( $post_id, false );
 	}
-	return array( 'state' => $kept ? 'kept' : 'removed' );
+	$state = $kept ? 'kept' : 'removed';
+	if ( 0 < $others && ! $kept && ! $deleted ) {
+		$state = 'other_site';
+	}
+	return array(
+		'state'  => $state,
+		'others' => $others,
+	);
 }
 
 /**
@@ -5196,7 +5211,102 @@ function skyphusion_ai_embed_estimate_all( $config, $batch = 0 ) {
 }
 
 /**
- * Reconcile the whole selection, one batch at a time.
+ * Ids of the posts that have a record of a store, of any type and status.
+ *
+ * @return array<int, int>|null Null when the query failed.
+ */
+function skyphusion_ai_embed_held_ids() {
+	global $wpdb;
+	if ( ! isset( $wpdb->postmeta ) || ! method_exists( $wpdb, 'get_col' ) ) {
+		return array();
+	}
+	$found = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s, %s) ORDER BY post_id", skyphusion_ai_embed_places_key(), skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key(), skyphusion_ai_embed_fail_key() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	if ( ! is_array( $found ) || ! empty( $wpdb->last_error ) ) {
+		return null;
+	}
+	return array_map( 'intval', $found );
+}
+
+/**
+ * Rows of these posts. A post outside the selection is loaded by its id.
+ *
+ * @param array<int, int> $ids Post ids.
+ * @return array<int, array<string, mixed>> A post that cannot be loaded has a row with its id only.
+ */
+function skyphusion_ai_embed_load_held( $ids ) {
+	$rows = skyphusion_ai_embed_load_page( $ids );
+	foreach ( $ids as $id ) {
+		if ( ! isset( $rows[ $id ] ) ) {
+			$post        = skyphusion_ai_embed_load( $id );
+			$rows[ $id ] = null === $post ? array( 'ID' => $id ) : $post;
+		}
+	}
+	return $rows;
+}
+
+/**
+ * The posts that reconcile reads: the selection, and each post with a record.
+ *
+ * @return array{ids: callable, load: callable}|null Null when the list cannot be read.
+ */
+function skyphusion_ai_embed_reconcile_source() {
+	$held = skyphusion_ai_embed_held_ids();
+	if ( null === $held ) {
+		return null;
+	}
+	return array(
+		'ids'  => static function () use ( $held ) {
+			$ids = array_values( array_unique( array_filter( array_merge( skyphusion_ai_embed_ids(), $held ) ) ) );
+			sort( $ids );
+			return $ids;
+		},
+		'load' => 'skyphusion_ai_embed_load_held',
+	);
+}
+
+/**
+ * True when a row has what is needed to say whether the post belongs.
+ *
+ * @param mixed $post Row of a post.
+ * @return bool
+ */
+function skyphusion_ai_embed_read_in_full( $post ) {
+	return is_array( $post ) && ! empty( $post['post_status'] ) && ! empty( $post['post_type'] );
+}
+
+/**
+ * Count the posts with a record that the settings leave out. Nothing is changed.
+ *
+ * @param int $batch Batch size, or zero for the saved size.
+ * @return int|null Null when the posts cannot be listed, or the settings give off.
+ */
+function skyphusion_ai_embed_outside_count( $batch = 0 ) {
+	$source = skyphusion_ai_embed_reconcile_source();
+	if ( null === $source ) {
+		return null;
+	}
+	$outside = 0;
+	$walk    = skyphusion_ai_embed_each_batch(
+		function ( $rows ) use ( &$outside ) {
+			$config = skyphusion_ai_embed_config();
+			if ( ! skyphusion_ai_embed_on( $config ) ) {
+				return false;
+			}
+			foreach ( $rows as $post ) {
+				if ( skyphusion_ai_embed_read_in_full( $post ) && ! skyphusion_ai_embed_included( $post, $config ) && skyphusion_ai_embed_may_be_held( (int) $post['ID'] ) ) {
+					++$outside;
+				}
+			}
+			return true;
+		},
+		$batch,
+		$source
+	);
+	return $walk['stopped'] ? null : $outside;
+}
+
+/**
+ * Reconcile the selection and each post with a record, one batch at a time.
  *
  * @param int $batch Batch size, or zero for the saved size.
  * @return array<string, mixed>
@@ -5211,15 +5321,31 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 		'failed'  => 0,
 		'waiting' => 0,
 	);
-	$refused = array();
-	$walk    = skyphusion_ai_embed_each_batch(
+	$refused           = array();
+	$sum['other_site'] = 0;
+	$sum['unread']     = 0;
+	$source            = skyphusion_ai_embed_reconcile_source();
+	// With no list of the records, a post cannot be judged, so nothing is removed.
+	if ( null === $source ) {
+		$sum['state'] = 'unread';
+		return $sum;
+	}
+	$walk = skyphusion_ai_embed_each_batch(
 		function ( $rows ) use ( &$sum, &$refused ) {
-			$part            = skyphusion_ai_embed_reconcile( $rows );
-			$sum['removed'] += (int) $part['removed'];
-			$sum['waiting'] += (int) $part['waiting'];
-			$refused        += $part['refused'];
+			$part = skyphusion_ai_embed_reconcile( $rows );
+			// The settings can no longer be read as on. No later batch is judged.
+			if ( 'off' === $part['state'] ) {
+				return false;
+			}
+			$sum['removed']    += (int) $part['removed'];
+			$sum['waiting']    += (int) $part['waiting'];
+			$sum['other_site'] += (int) $part['other_site'];
+			$sum['unread']     += (int) $part['unread'];
+			$refused           += $part['refused'];
+			return true;
 		},
-		$batch
+		$batch,
+		$source
 	);
 	// Removals that were sent before the walk, and that still wait, are part of the report.
 	$sent  = isset( $GLOBALS['skyphusion_ai_embed_refused'] ) ? (array) $GLOBALS['skyphusion_ai_embed_refused'] : array();
@@ -5233,6 +5359,10 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	$sum['removals_waiting'] = $waits;
 	if ( 0 < $sum['failed'] ) {
 		$sum['state'] = 'failed';
+	} elseif ( $walk['stopped'] ) {
+		$sum['state'] = 'off';
+	} elseif ( 0 < $sum['unread'] ) {
+		$sum['state'] = 'unread';
 	} elseif ( 0 !== $waits ) {
 		$sum['state'] = 'waiting';
 	}
@@ -5286,7 +5416,9 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 			'removed' => 0,
 			'failed'  => 0,
 			'waiting' => 0,
-			'refused' => array(),
+			'refused'    => array(),
+			'other_site' => 0,
+			'unread'     => 0,
 		);
 	}
 	$fields = array();
@@ -5296,18 +5428,30 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 	$removed     = 0;
 	$failed      = 0;
 	$refused     = array();
+	$other_site  = 0;
+	$unread      = 0;
 	$credentials = skyphusion_ai_embed_credentials();
 	foreach ( $posts as $post ) {
 		if ( ! is_array( $post ) ) {
 			continue;
 		}
 		$post_id = isset( $post['ID'] ) ? (int) $post['ID'] : 0;
-		$text    = skyphusion_ai_embed_text( $post, $fields );
-		$keep    = skyphusion_ai_embed_included( $post, $config ) && '' !== $text;
+		// A post is judged only after a full read.
+		if ( ! skyphusion_ai_embed_read_in_full( $post ) ) {
+			if ( skyphusion_ai_embed_may_be_held( $post_id ) ) {
+				++$unread;
+			}
+			continue;
+		}
+		$included = skyphusion_ai_embed_included( $post, $config );
+		$keep     = $included && '' !== skyphusion_ai_embed_text( $post, $fields );
 		if ( $keep || ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
 			continue;
 		}
-		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials );
+		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials, null, ! $included );
+		if ( ! empty( $result['others'] ) ) {
+			++$other_site;
+		}
 		if ( 'removed' === $result['state'] ) {
 			++$removed;
 		} elseif ( 'blocked' === $result['state'] ) {
@@ -5320,7 +5464,9 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		'state'   => 0 < $failed ? 'failed' : 'reconciled',
 		'removed' => $removed,
 		'failed'  => $failed,
-		'refused' => $refused,
+		'refused'    => $refused,
+		'other_site' => $other_site,
+		'unread'     => $unread,
 		'waiting' => $tally['waiting'],
 	);
 }
@@ -5876,20 +6022,12 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
 		skyphusion_ai_embed_cli_refuse();
 		return;
 	}
-	$GLOBALS['skyphusion_ai_embed_refused'] = array();
-	skyphusion_ai_embed_retry_removals();
-	$batch = skyphusion_ai_embed_cli_batch( $assoc_args );
 	if ( 'reconcile' === $command ) {
-		$result = skyphusion_ai_embed_reconcile_all( $batch );
-		WP_CLI::log( 'embed_state=' . $result['state'] );
-		WP_CLI::log( 'embed_removed=' . (string) $result['removed'] );
-		WP_CLI::log( 'embed_failed_in_reconcile=' . (string) $result['failed'] );
-		WP_CLI::log( 'embed_removals_waiting=' . (string) ( $result['removals_waiting'] ?? 'unread' ) );
-		WP_CLI::log( 'embed_waiting=' . (string) $result['waiting'] );
-		WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
-		WP_CLI::log( 'embed_called=0' );
+		skyphusion_ai_embed_cli_reconcile( $assoc_args );
 		return;
 	}
+	skyphusion_ai_embed_retry_removals();
+	$batch = skyphusion_ai_embed_cli_batch( $assoc_args );
 	if ( 'rebuild' === $command ) {
 		// The start holds the lock while it clears the hashes, and answers false when a step is running.
 		if ( ! skyphusion_ai_embed_rebuild_start( $batch ) ) {
@@ -5898,6 +6036,40 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
 		}
 	}
 	skyphusion_ai_embed_cli_steps( $batch );
+}
+
+/**
+ * Reconcile, or with --dry-run only count the posts that the settings leave out.
+ *
+ * The count is printed before the first removal of the walk.
+ *
+ * @param array<string, string> $assoc_args Flags.
+ * @return void
+ */
+function skyphusion_ai_embed_cli_reconcile( $assoc_args ) {
+	$batch   = skyphusion_ai_embed_cli_batch( $assoc_args );
+	$outside = skyphusion_ai_embed_outside_count( $batch );
+	if ( array() === skyphusion_ai_embed_config()['post_types'] ) {
+		WP_CLI::log( __( 'The saved list of post types is empty, so posts of each type are outside the selection.', 'skyphusion-ai' ) );
+	}
+	WP_CLI::log( 'embed_outside_selection=' . (string) ( $outside ?? 'unread' ) );
+	if ( isset( $assoc_args['dry-run'] ) ) {
+		WP_CLI::log( 'embed_state=' . ( null === $outside ? 'unread' : 'counted' ) );
+		WP_CLI::log( 'embed_called=0' );
+		return;
+	}
+	$GLOBALS['skyphusion_ai_embed_refused'] = array();
+	skyphusion_ai_embed_retry_removals();
+	$result = skyphusion_ai_embed_reconcile_all( $batch );
+	WP_CLI::log( 'embed_state=' . $result['state'] );
+	WP_CLI::log( 'embed_removed=' . (string) $result['removed'] );
+	WP_CLI::log( 'embed_failed_in_reconcile=' . (string) $result['failed'] );
+	WP_CLI::log( 'embed_removals_waiting=' . (string) ( $result['removals_waiting'] ?? 'unread' ) );
+	WP_CLI::log( 'embed_kept_other_site=' . (string) ( $result['other_site'] ?? 0 ) );
+	WP_CLI::log( 'embed_unread_posts=' . (string) ( $result['unread'] ?? 0 ) );
+	WP_CLI::log( 'embed_waiting=' . (string) $result['waiting'] );
+	WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
+	WP_CLI::log( 'embed_called=0' );
 }
 
 /**
