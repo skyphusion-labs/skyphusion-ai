@@ -225,6 +225,17 @@ Do not build `WP_HOME` from the Host header of the request.
 The Worker accepts the chat only from pages with the same scheme as your Site Address.
 If the Site Address starts with http, the chat works only on http pages.
 The deploy says this when it succeeds.
+The plugin reads the saved Site Address, which is the value that the deploy sends to the Worker.
+If that address does not use https, the settings screen and the deploy also show a warning.
+WP-CLI shows the same warning. The plugin warns only. It does not stop the deploy, so a local test site can go on.
+The hourly task sends the Worker secret to your site. On http, the secret is not encrypted on the way.
+A person who reads it can call the two task routes of your site, `backfill-next` and `backfill-save`.
+That person can read the next task.
+That person can save a short description or image alternative text on any post where that field is empty.
+That person can also call the page lookup of your Worker, which has no rate limit.
+A deploy that succeeds makes a new secret.
+Set the Site Address to the final https address of your site.
+A redirect changes the POST request of the hourly task.
 
 If the Site Address changes from http to https, the site stops using the Worker until you deploy again.
 A notice tells you to deploy.

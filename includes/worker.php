@@ -416,6 +416,19 @@ function skyphusion_ai_worker_site_url() {
 }
 
 /**
+ * The warning for a site address that does not use https. It reads the value
+ * that a deploy puts in the SITE_URL binding, not the current request.
+ *
+ * @return string Empty for an https address, and for no address.
+ */
+function skyphusion_ai_worker_http_warning() {
+	if ( 0 !== strpos( skyphusion_ai_worker_site_url(), 'http:' ) ) {
+		return '';
+	}
+	return __( 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect changes the request of the hourly task.', 'skyphusion-ai' );
+}
+
+/**
  * The saved Site Address, scheme included.
  *
  * It does not use home_url(), which other plugins change for each request.
@@ -938,7 +951,7 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 	skyphusion_ai_worker_clear_pending();
 	return array(
 		'url'  => skyphusion_ai_worker_url(),
-		'note' => $plain ? __( 'The chat works only on http pages, because the Site Address starts with http.', 'skyphusion-ai' ) : '',
+		'note' => $plain ? __( 'The chat works only on http pages, because the Site Address starts with http.', 'skyphusion-ai' ) . ' ' . skyphusion_ai_worker_http_warning() : '',
 	);
 }
 
@@ -1977,6 +1990,10 @@ function skyphusion_ai_worker_render() {
 	echo '<h2>' . esc_html__( 'Assistant Worker', 'skyphusion-ai' ) . '</h2>';
 	skyphusion_ai_worker_render_notice();
 	echo '<p>' . esc_html__( 'Deploy the assistant onto your Cloudflare account. A blank address keeps the PHP call. The page does not show the token.', 'skyphusion-ai' ) . '</p>';
+	$http = skyphusion_ai_worker_http_warning();
+	if ( '' !== $http ) {
+		echo '<div class="notice notice-warning inline"><p>' . esc_html( $http ) . '</p></div>';
+	}
 	$pending = skyphusion_ai_worker_pending();
 	// A record with no address is from a deploy that did not finish.
 	$unconfirmed = 0 < $pending || ( '' === $url && array() !== skyphusion_ai_worker_saved() );

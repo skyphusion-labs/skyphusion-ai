@@ -1234,7 +1234,9 @@ foreach (array('no binding' => $worker_unknown['no binding'], 'two bindings' => 
 // Issue #326. This host with another scheme is not this site.
 $worker_stopped('this host with the ftp scheme', $worker_run(array_merge(array($worker_binding('ftp://shop.example')), $worker_upload)), 'skyphusion_ai_worker_unknown_site');
 // A redeploy does not move a live https Worker to http.
-$worker_http_note = 'The chat works only on http pages, because the Site Address starts with http.';
+// Issue #322, threat model N27. The warning is fixed text.
+$worker_http_warning = 'The Site Address does not use https. The hourly task sends the Worker secret to your site with no encryption. Set the Site Address to the final https address of your site, because a redirect changes the request of the hourly task.';
+$worker_http_note = 'The chat works only on http pages, because the Site Address starts with http. ' . $worker_http_warning;
 $worker_https_live = $worker_binding('https://shop.example');
 $worker_http_live = $worker_binding('http://shop.example');
 $worker_could = $GLOBALS['cfais_can'] ?? array();
@@ -1276,6 +1278,17 @@ $GLOBALS['cfais_bodies'] = $worker_http_bodies;
 $GLOBALS['cfais_cli_success'] = '';
 skyphusion_ai_worker_cli_deploy();
 expect('the terminal text adds the sentence', $GLOBALS['cfais_cli_success'], 'https://skyphusion-ai.example-sub.workers.dev ' . $worker_http_note);
+// The settings screen reads the value that goes into SITE_URL, not the request.
+$worker_screen = static function () {
+    ob_start();
+    skyphusion_ai_worker_render();
+    return (string) ob_get_clean();
+};
+delete_transient(skyphusion_ai_worker_notice_key());
+foreach (array('http://shop.example', 'https://shop.example') as $worker_request) {
+    $GLOBALS['cfais_home'] = $worker_request;
+    expect('a saved http address warns on the screen, request ' . $worker_request, substr_count($worker_screen(), '<div class="notice notice-warning inline"><p>' . esc_html($worker_http_warning) . '</p></div>'), 1);
+}
 // The saved https address moves a live http Worker up, on any request.
 $GLOBALS['cfais_options']['home'] = 'https://shop.example';
 $GLOBALS['cfais_home'] = 'http://shop.example';
@@ -1286,6 +1299,11 @@ expect('http to https deploys with no sentence', $worker_result['note'] ?? null,
 $GLOBALS['cfais_bodies'] = $worker_up_bodies;
 skyphusion_ai_worker_handle_deploy();
 expect('a saved https address adds no sentence', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker is deployed.');
+delete_transient(skyphusion_ai_worker_notice_key());
+foreach (array('http://shop.example', 'https://shop.example') as $worker_request) {
+    $GLOBALS['cfais_home'] = $worker_request;
+    expect('a saved https address has no warning on the screen, request ' . $worker_request, strpos($worker_screen(), 'does not use https'), false);
+}
 $GLOBALS['cfais_options']['home'] = 'https://shop.example';
 unset($GLOBALS['cfais_home']);
 $GLOBALS['cfais_can'] = $worker_could;
