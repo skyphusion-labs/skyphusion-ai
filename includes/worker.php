@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Raise this when the Worker script or its bindings change. A live Worker with
  * an older number is behind.
  */
-const SKYPHUSION_AI_WORKER_REVISION = 2;
+const SKYPHUSION_AI_WORKER_REVISION = 3;
 
 /**
  * Rate limit bindings. The two namespace ids must differ. The period is 10 or
@@ -636,9 +636,10 @@ function skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site
  * @param string $body         Request body.
  * @param string $content_type Content type.
  * @param int    $timeout      Seconds to wait.
+ * @param int    $error_number Set to the Cloudflare error code on a failed reply.
  * @return array<string, mixed>|WP_Error
  */
-function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, $timeout = 30 ) {
+function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, $timeout = 30, &$error_number = 0 ) {
 	if ( '' === $url || '' === $token || ! function_exists( 'wp_remote_request' ) ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'Add the Cloudflare account before deploying the Worker.', 'skyphusion-ai' ) );
 	}
@@ -666,6 +667,9 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, 
 			$message = (string) $decoded['errors'][0]['message'];
 		}
 		$message = str_replace( $token, '', $message );
+		// The Cloudflare code, or the HTTP status when the reply has none. A
+		// caller that shows fixed text can name it.
+		$error_number = isset( $decoded['errors'][0]['code'] ) ? (int) $decoded['errors'][0]['code'] : $status;
 		// A server error, or a success reply that cannot be read, does not say
 		// whether the change was made.
 		$unread = 200 <= $status && $status < 300 && ! is_array( $decoded );
@@ -996,11 +1000,43 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $live['address'] ) );
 	}
 	$script  = skyphusion_ai_worker_script_url( $credentials['account_id'] );
-	$deleted = skyphusion_ai_worker_api( 'DELETE', $script, $token, '', 'application/json', $timeout );
+	$number  = 0;
+	$deleted = skyphusion_ai_worker_api( 'DELETE', $script, $token, '', 'application/json', $timeout, $number );
+	if ( is_wp_error( $deleted ) && 'skyphusion_ai_worker_lost' === $deleted->get_error_code() ) {
+		return skyphusion_ai_worker_remove_lost( $credentials['account_id'], $token, $timeout );
+	}
 	if ( is_wp_error( $deleted ) && 'skyphusion_ai_worker_missing' !== $deleted->get_error_code() ) {
-		return skyphusion_ai_worker_refusal( $deleted->get_error_message(), $deleted->get_error_code() );
+		/* translators: %d: a Cloudflare error code or an HTTP status. */
+		return skyphusion_ai_worker_refusal( sprintf( __( 'Cloudflare refused the delete, with error code %d.', 'skyphusion-ai' ), $number ) );
 	}
 	return skyphusion_ai_worker_removed();
+}
+
+/**
+ * The reply to a delete was lost, so read the Worker again.
+ *
+ * Only a missing script counts as removed. A failed read and a script that does
+ * not name its site say nothing about the delete.
+ *
+ * @param string $account Account id.
+ * @param string $token   API token.
+ * @param int    $timeout Seconds to wait for the Cloudflare call.
+ * @return true|WP_Error
+ */
+function skyphusion_ai_worker_remove_lost( $account, $token, $timeout ) {
+	$live  = skyphusion_ai_worker_live( $account, $token, $timeout );
+	$state = is_wp_error( $live ) ? 'unknown' : $live['state'];
+	if ( 'missing' === $state ) {
+		return skyphusion_ai_worker_removed();
+	}
+	if ( 'same' === $state ) {
+		return skyphusion_ai_worker_refusal( __( 'The reply from Cloudflare to the delete was lost. The Worker is still live. Select Remove the Worker again.', 'skyphusion-ai' ) );
+	}
+	if ( 'other' === $state ) {
+		/* translators: %s: the address of the other site. */
+		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $live['address'] ) );
+	}
+	return skyphusion_ai_worker_refusal( __( 'The reply from Cloudflare to the delete was lost, and the Worker could not be checked. The Worker may be deleted. Select Remove the Worker again.', 'skyphusion-ai' ), 'skyphusion_ai_worker_unconfirmed' );
 }
 
 /**
@@ -2091,7 +2127,13 @@ function skyphusion_ai_worker_handle_remove() {
 		check_admin_referer( 'skyphusion_ai_worker_remove' );
 	}
 	$result = skyphusion_ai_worker_remove();
-	if ( is_wp_error( $result ) ) {
+	if ( is_wp_error( $result ) && 'skyphusion_ai_worker_unconfirmed' === $result->get_error_code() ) {
+		// The Worker may be deleted, so the notice must not say that it was not.
+		$notice = array(
+			'ok'      => false,
+			'message' => $result->get_error_message(),
+		);
+	} elseif ( is_wp_error( $result ) ) {
 		$notice = array(
 			'ok'      => false,
 			/* translators: %s: the reason the removal failed. */

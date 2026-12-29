@@ -17,6 +17,13 @@ It reads the Vectorize index on your account.
 It does not call your site between those two steps.
 
 The assistant streams the answer from those pages.
+When no page of this site matches the question, the Worker answers "No page on this site matches that question."
+It does not call the text model for that answer.
+The embedding call and the rate limit still apply.
+When the Worker cannot search, for example when the index does not exist, it answers with status 503.
+The chat shows "The assistant cannot search this site now. Try again later."
+Member search then reports that it is not available. It does not report an empty list.
+The Worker sends both messages in English.
 A product answer shows the image, the SKU, the stock status, and the managed count.
 The answer links to the product.
 It does not add the product to the cart.
@@ -246,6 +253,9 @@ A plugin update, a reset or a changed setting does not change a live Worker.
 The old script and its values stay live until you deploy again or remove it.
 The site sends visitors and member search only to a Worker that this version, or a later one, deployed for the present Site Address.
 The settings screen says when the live Worker is behind.
+A Worker that version 0.9.2, 0.9.3 or 0.9.4 deployed stays in use after an update.
+The settings screen says that it is behind.
+It does not give the answers for a missing page or a missing index until you deploy again.
 
 To remove the Worker, select Remove the Worker on the settings screen.
 You can also run `wp skyphusion-ai worker remove`.
@@ -262,6 +272,12 @@ With no saved address there is nothing to compare, so check your other accounts 
 The plugin reads the site address saved in the Worker first.
 It does not delete a Worker that serves another site.
 It does not delete a Worker that does not name one site.
+If the reply to the delete is lost, the plugin reads the Worker again.
+If the Worker is gone, the removal is done.
+If the Worker is still there, the message says so.
+If the plugin cannot check, the message says that the Worker may be deleted. The saved record stays.
+Then select Remove the Worker again.
+If Cloudflare refuses the delete, the message gives the error code only.
 The saved address is cleared only when Cloudflare confirms the removal, or says that there is no such Worker.
 The button works with no saved address, because an older version could reset the address and leave the Worker live.
 
