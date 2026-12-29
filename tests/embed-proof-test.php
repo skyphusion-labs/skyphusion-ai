@@ -1090,6 +1090,19 @@ expect('381 with no answer for the order the run stops at the limit and saves it
 $pf_read = pf_short_run();
 expect('381 and the next run goes on from that place', $pf_read, range(3201, 3400));
 
+// Issue 380: the saved place is the last row read, also when a removal before it was not sent.
+pf_rows(array_fill(0, 600, false));
+for ($pf_id = 3001; $pf_id <= 3030; $pf_id++) {
+    $GLOBALS['cfais_posts_by_id'][$pf_id] = embed_post($pf_id, '', '');
+    $GLOBALS['pl_refused_ids'][] = 'p' . $pf_id;
+}
+$pf_at = array_column(skyphusion_ai_embed_pending_removals(), 'id', 'post_id');
+pf_short_run();
+$pf_unsent = array_values(array_diff(range(3001, 3030), pf_tried()));
+expect('380 the run finds removals that it does not send', array(array() !== $pf_unsent, (int) get_option(skyphusion_ai_embed_removal_from_name(), 0)), array(true, (int) $pf_at[3200]));
+$pf_read = pf_short_run();
+expect('380 and the next run goes on after the last row that was read', $pf_read, range(3201, 3400));
+
 // Also when a store gets no reply, which ends the run.
 pf_waiting(3);
 $GLOBALS['pl_index']['a:old-index']['p98'] = array('id' => 'p98');

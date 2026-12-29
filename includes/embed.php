@@ -3016,6 +3016,9 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 		}
 	}
 	// Saved before the other requests, so a run that ends early does not hold the next one here.
+	// The place is the last row that the run read, not the last one that it sends
+	// (issue 380). A removal that was found and not sent waits for the next turn
+	// of the list, so each row is read in a known number of runs.
 	skyphusion_ai_embed_removal_from( $from );
 	foreach ( $found as $kind => $rows ) {
 		sort( $rows );
