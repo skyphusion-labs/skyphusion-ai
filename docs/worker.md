@@ -72,8 +72,18 @@ Cache follows the cache choice at deploy time.
 A cache value of 1 sets 3600 seconds.
 A cache value of 0 skips the cache.
 A missing choice adds no cache field.
-Text calls store the request body only when Log prompts is on.
-Embedding calls do not store the request body.
+With a saved gateway id, each call also sends a log choice, `collectLog`.
+For a text call, it is true only when Log prompts is on.
+For an embedding call, it is false.
+The choice replaces the log setting of the gateway for that call.
+With true, AI Gateway stores a log of the call. A log can hold the prompt and the response.
+With false, AI Gateway stores no log entry for the call, and so no request or response body.
+Cloudflare names one exception. A request paid through Unified Billing is always logged.
+That log holds metadata and billing details, and no request or response body.
+A Workers AI call is paid that way when the gateway uses Unified billing for Workers AI.
+With no saved gateway id, the Worker sends no log choice.
+This follows the [Cloudflare logging documentation](https://developers.cloudflare.com/ai-gateway/observability/logging/).
+It was not checked against a live gateway.
 A later gateway or model change does not update a live Worker.
 The settings screen says when that Worker is behind.
 Deploy the Worker again to send the new values.
