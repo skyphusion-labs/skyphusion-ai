@@ -2103,7 +2103,9 @@ function skyphusion_ai_embed_term_line( $post ) {
  * @param array<string, mixed>      $config      Saved choices.
  * @param array<string, string>     $credentials Account id and token.
  * @param array<string, mixed>|null $row         One kept removal with no account, or null.
- * @return array<string, mixed> State removed, kept (nothing failed, but not all is removed), or blocked.
+ * @param bool                      $keep_other_site True to leave a place that holds another site key.
+ * @return array<string, mixed> State removed, kept (nothing failed, but not all is removed), other_site
+ *                              (only places of another site are left), or blocked.
  */
 function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = null, $keep_other_site = false ) {
 	$account = skyphusion_ai_provider_account_id( $credentials['account_id'] );
@@ -5315,7 +5317,7 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		return skyphusion_ai_embed_reconcile( array() );
 	}
-	$sum     = array(
+	$sum               = array(
 		'state'   => 'reconciled',
 		'removed' => 0,
 		'failed'  => 0,
@@ -5412,10 +5414,10 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 	$config = skyphusion_ai_embed_config();
 	if ( ! skyphusion_ai_embed_on( $config ) ) {
 		return array(
-			'state'   => 'off',
-			'removed' => 0,
-			'failed'  => 0,
-			'waiting' => 0,
+			'state'      => 'off',
+			'removed'    => 0,
+			'failed'     => 0,
+			'waiting'    => 0,
 			'refused'    => array(),
 			'other_site' => 0,
 			'unread'     => 0,
@@ -5461,13 +5463,13 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 	}
 	$tally = skyphusion_ai_embed_tally( $posts, skyphusion_ai_embed_config() );
 	return array(
-		'state'   => 0 < $failed ? 'failed' : 'reconciled',
-		'removed' => $removed,
-		'failed'  => $failed,
+		'state'      => 0 < $failed ? 'failed' : 'reconciled',
+		'removed'    => $removed,
+		'failed'     => $failed,
 		'refused'    => $refused,
 		'other_site' => $other_site,
 		'unread'     => $unread,
-		'waiting' => $tally['waiting'],
+		'waiting'    => $tally['waiting'],
 	);
 }
 
