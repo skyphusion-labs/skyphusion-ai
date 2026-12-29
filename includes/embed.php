@@ -3335,7 +3335,9 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	// Until the extra passages are deleted, this place may hold the higher count.
 	// With another index of this name by now, the place has no hash and the text is stored again.
 	$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
-	skyphusion_ai_embed_place_accepted( $post_id, $account, $current, max( $old, $new_count ), $held );
+	// Every passage of the post holds the same site key.
+	$site = isset( $metadata['site'] ) ? (string) $metadata['site'] : '';
+	skyphusion_ai_embed_place_accepted( $post_id, $account, $current, max( $old, $new_count ), $held, false, false, $site );
 	if ( $new_count < $old ) {
 		$drop = array();
 		$part = $new_count;
@@ -3359,7 +3361,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 			return skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, $old, false );
 		}
 		$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
-		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $new_count, $held );
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $new_count, $held, false, false, $site );
 		// Old text of a public post is not hidden, so a deploy need not wait for it.
 		if ( ! skyphusion_ai_embed_is_public( $post_id ) ) {
 			skyphusion_ai_embed_removal_stamp();
@@ -5567,7 +5569,11 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		// A target that may hold more passages is stored again, which trims it. It is also
 		// stored again when another request stored a new text during the copy.
 		$there = skyphusion_ai_embed_place_count( $post_id, $account, $target );
-		skyphusion_ai_embed_place_accepted( $post_id, $account, $target, max( $count, $there ), $there > $count || $hashes[ $post_id ] !== $hash ? '' : $hash );
+		// The copy holds the site key that the entries of the current index hold.
+		$places = skyphusion_ai_embed_places( $post_id );
+		$from   = skyphusion_ai_embed_place_at( $places, $account, $current );
+		$site   = 0 <= $from && isset( $places[ $from ]['site'] ) ? $places[ $from ]['site'] : '';
+		skyphusion_ai_embed_place_accepted( $post_id, $account, $target, max( $count, $there ), $there > $count || $hashes[ $post_id ] !== $hash ? '' : $hash, false, false, $site );
 	}
 	return array(
 		'state'     => 'copied',

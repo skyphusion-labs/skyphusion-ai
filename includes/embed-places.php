@@ -141,6 +141,9 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 		if ( '' === $checked['hash'] && ! empty( $place['emptied'] ) ) {
 			$checked['emptied'] = true;
 		}
+		if ( isset( $place['site'] ) && is_string( $place['site'] ) && '' !== $place['site'] ) {
+			$checked['site'] = $place['site'];
+		}
 		$places[] = $checked;
 	}
 	foreach ( $bad as $count ) {
@@ -309,10 +312,11 @@ function skyphusion_ai_embed_unknown_at( $places ) {
  * @param int    $count   Passage count now held there.
  * @param string $hash    Hash of the text stored there.
  * @param bool   $always  True to save the place also when it was recorded the same way before.
- * @param bool   $old     True when nothing was written there, so a place on record keeps its time.
+ * @param bool        $old  True when nothing was written there, so a place on record keeps its time.
+ * @param string|null $site Site key that the stored entries hold, an empty string for none, or null to keep the key on record.
  * @return bool False when the record is not saved.
  */
-function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash, $always = false, $old = false ) {
+function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash, $always = false, $old = false, $site = null ) {
 	$account = skyphusion_ai_provider_account_id( $account );
 	$index   = skyphusion_ai_embed_index_name( $index );
 	if ( '' === $account || '' === $index ) {
@@ -329,6 +333,12 @@ function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count,
 		'absent'  => array(),
 		'at'      => $old && 0 <= $at ? $places[ $at ]['at'] : skyphusion_ai_embed_now(),
 	);
+	if ( null === $site ) {
+		$site = 0 <= $at && isset( $places[ $at ]['site'] ) ? $places[ $at ]['site'] : '';
+	}
+	if ( '' !== $site ) {
+		$place['site'] = $site;
+	}
 	if ( 0 > $at ) {
 		$places[] = $place;
 	} else {
@@ -642,13 +652,32 @@ function skyphusion_ai_embed_stored_here( $post_id, $hash ) {
 	$places = skyphusion_ai_embed_places( $post_id );
 	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
 	if ( 0 <= $at ) {
-		return $places[ $at ]['hash'] === $hash ? 'known' : '';
+		return $places[ $at ]['hash'] === $hash && ! skyphusion_ai_embed_other_site_key( $places[ $at ] ) ? 'known' : '';
 	}
 	$at = skyphusion_ai_embed_unknown_at( $places );
 	if ( 0 > $at || in_array( skyphusion_ai_embed_place_key( $account, $index ), $places[ $at ]['absent'], true ) ) {
 		return '';
 	}
 	return $places[ $at ]['hash'] === $hash ? 'unknown' : '';
+}
+
+/**
+ * True when the entries of a place hold another key than this site has now.
+ * Search would pass over them, so their text is stored again.
+ *
+ * The key comes from saved data only. A record with no key, such as one of
+ * version 0.9.4 or earlier, counts as the same, so an update stores nothing.
+ *
+ * @param array<string, mixed> $place One place.
+ * @return bool
+ */
+function skyphusion_ai_embed_other_site_key( $place ) {
+	if ( ! isset( $place['site'] ) ) {
+		return false;
+	}
+	// The store writes no key that is not ASCII, so none is compared.
+	$key = skyphusion_ai_embed_site_key();
+	return '' !== $key && ! skyphusion_ai_embed_key_is_unicode( $key ) && $place['site'] !== $key;
 }
 
 /**

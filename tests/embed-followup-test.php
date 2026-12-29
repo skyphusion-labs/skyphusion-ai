@@ -443,6 +443,68 @@ expect('N3 a planned check of an index of another site changes no place and star
 unset($GLOBALS['skyphusion_ai_embed_posts']);
 update_option('skyphusion_ai_db_version', $fu_version);
 
+// Issue 344: an entry that holds another site key is stored again.
+$fu_home = get_option('home', '');
+function fu_save($id)
+{
+    $GLOBALS['pl_log'] = array();
+    $state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][$id])['state'];
+    return array($state, count(pl_sent('upsert')));
+}
+function fu_entry_key($id, $index = 'a:skyphusion-ai')
+{
+    return $GLOBALS['pl_index'][$index]['p' . $id]['metadata']['site'] ?? '';
+}
+pl_fresh();
+update_option('home', 'https://main.example');
+pl_store(1301, 1);
+update_option('home', 'https://other-address.example');
+expect('344 a changed Site Address stores the post again', array(fu_save(1301), fu_entry_key(1301)), array(array('embedded', 1), 'other-address.example'));
+update_option('home', 'https://main.example');
+expect('344 and again after it changes back', array(fu_save(1301), fu_entry_key(1301)), array(array('embedded', 1), 'main.example'));
+expect('344 then the post is unchanged', fu_save(1301), array('unchanged', 0));
+
+$fu_server = $_SERVER;
+$_SERVER['HTTP_HOST'] = $_SERVER['HTTP_X_FORWARDED_HOST'] = 'visitor.example';
+expect('N10 a changed Host header stores nothing and makes no call', array(fu_save(1301), $GLOBALS['pl_log']), array(array('unchanged', 0), array()));
+$_SERVER = $fu_server;
+
+$fu_places = skyphusion_ai_embed_places(1301);
+unset($fu_places[0]['site']);
+update_post_meta(1301, skyphusion_ai_embed_places_key(), $fu_places);
+update_option('home', 'https://other-address.example');
+expect('344 a record with no key, as 0.9.4 saved it, stores nothing again', array(fu_save(1301), $GLOBALS['pl_log']), array(array('unchanged', 0), array()));
+
+// N11: two copies of one site on one index, each with its own records.
+pl_fresh();
+update_option('home', 'https://main.example');
+pl_write(1302, 1);
+$fu_records = array('https://main.example' => array(), 'https://copy.example' => array());
+$fu_clean = $GLOBALS['cfais_embed_meta'];
+$fu_stores = 0;
+for ($fu_i = 0; $fu_i < 10; $fu_i++) {
+    $fu_site = array_keys($fu_records)[$fu_i % 2];
+    update_option('home', $fu_site);
+    $GLOBALS['cfais_embed_meta'] = 2 > $fu_i ? $fu_clean : $fu_records[$fu_site];
+    $fu_stores += fu_save(1302)[1];
+    $fu_records[$fu_site] = $GLOBALS['cfais_embed_meta'];
+}
+expect('N11 two sites that save one post in turn 10 times make 2 stores', $fu_stores, 2);
+
+pl_fresh();
+update_option('home', 'https://main.example');
+pl_store(1303, 1);
+$GLOBALS['skyphusion_ai_embed_posts'] = array_values($GLOBALS['cfais_posts_by_id']);
+$GLOBALS['cfais_cli_log'] = array();
+skyphusion_ai_embed_cli(array('move'), array('index' => 'other-index'));
+expect('344 the move copied the post', in_array('embed_moved=1', $GLOBALS['cfais_cli_log'], true), true);
+unset($GLOBALS['skyphusion_ai_embed_posts']);
+pf_config(array('index' => 'other-index'));
+expect('344 a move takes the site key to the new place', array(fu_save(1303), fu_entry_key(1303, 'a:other-index')), array(array('unchanged', 0), 'main.example'));
+update_option('home', 'https://other-address.example');
+expect('344 and a change of address after a move stores it again', fu_save(1303), array('embedded', 1));
+update_option('home', $fu_home);
+
 $GLOBALS['pl_fail'] = array();
 pl_fresh();
 $GLOBALS['wpdb'] = $fu_wpdb;

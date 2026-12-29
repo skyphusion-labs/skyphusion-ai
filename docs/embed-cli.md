@@ -50,6 +50,10 @@ It does not call the model.
 A post is split into passages of about 500 characters with a short overlap before Vectorize stores it.
 
 `wp skyphusion-ai embed run` stores the posts that changed.
+Each stored entry holds the key of the Site Address, and the plugin saves that key with its record of the post.
+After a change of the Site Address, a save of a post, or a run, stores it again also when its text is the same. The daily embeddings limit counts it.
+A record that version 0.9.4 or earlier saved holds no key, so an update alone stores nothing again. Such a version could leave a post out of search after the Site Address changed and changed back. To correct that, run `wp skyphusion-ai embed rebuild`.
+A host that is not ASCII, on a server with no PHP intl extension, is not compared.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
 `embed_failed_in_reconcile=` gives the number of those posts.
