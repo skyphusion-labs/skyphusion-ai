@@ -9,6 +9,7 @@ The commands do not send the text to Skyphusion.
 Add `--store` to also print the index's own vector count.
 That count is `vectorCount` from the index info call.
 The info call is documented at https://developers.cloudflare.com/api/resources/vectorize/.
+`embed_vectors=unread` means that the plugin could not read the count.
 
 Status also prints where the stored entries are.
 `embed_place_unknown=` counts the posts whose record from 0.9.1 or earlier has no known place.

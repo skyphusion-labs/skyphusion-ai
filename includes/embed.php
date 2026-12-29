@@ -5532,7 +5532,7 @@ function skyphusion_ai_embed_cli_status( $assoc_args ) {
 	}
 	$count = skyphusion_ai_embed_store_count( $config );
 	if ( null === $count ) {
-		WP_CLI::log( 'embed_vectors=0' );
+		WP_CLI::log( 'embed_vectors=unread' );
 		return;
 	}
 	WP_CLI::log( 'embed_vectors=' . (string) $count );
