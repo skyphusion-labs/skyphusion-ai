@@ -14,6 +14,14 @@ if ( ! isset( $found['skyphusion-ai'] ) ) {
 }
 
 $queue = array( 'skyphusion-ai' => $found['skyphusion-ai'] );
+// WP-CLI holds a command with no registered parent, such as each worker command,
+// until the end of its load. It is not in the tree yet.
+foreach ( WP_CLI::get_deferred_additions() as $later => $addition ) {
+	if ( 0 === strpos( $later, 'skyphusion-ai ' ) ) {
+		$words           = explode( ' ', $later );
+		$queue[ $later ] = WP_CLI\Dispatcher\CommandFactory::create( end( $words ), $addition['callable'], $found['skyphusion-ai'] );
+	}
+}
 $count = 0;
 $bad   = array();
 while ( array() !== $queue ) {
@@ -41,8 +49,8 @@ foreach ( $bad as $line ) {
 if ( array() !== $bad ) {
 	WP_CLI::error( 'A command has a synopsis that WP-CLI cannot read.' );
 }
-// The three worker commands, related, and the methods of the main class.
-if ( $count < 9 ) {
+// Three worker commands, related, and six methods of the main class.
+if ( $count < 10 ) {
 	WP_CLI::error( 'Only ' . $count . ' commands were found, so this check did not see all of them.' );
 }
 WP_CLI::log( 'commands checked: ' . $count );
