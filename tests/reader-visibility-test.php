@@ -400,7 +400,7 @@ $GLOBALS['step_cron'] = array();
 vis_set_pending(array(108 => 1));
 $vis_fail();
 skyphusion_ai_embed_on_step_event();
-expect('a try that fails queues the next one', isset($GLOBALS['step_cron']['skyphusion_ai_embed_step_event']), true);
+expect('a try that fails queues the next one', isset($GLOBALS['step_cron']['skyphusion_ai_embed_removal_event']), true);
 vis_set_pending(array());
 
 // With no credentials the removal is kept too.
@@ -579,7 +579,7 @@ vis_set_pending(array(110 => 1));
 $vis_db->last_error = 'gone';
 $GLOBALS['step_cron'] = array();
 skyphusion_ai_embed_on_step_event();
-expect('an unread list queues the next try', isset($GLOBALS['step_cron']['skyphusion_ai_embed_step_event']), true);
+expect('an unread list queues the next try', isset($GLOBALS['step_cron']['skyphusion_ai_embed_removal_event']), true);
 $vis_db->last_error = '';
 vis_set_pending(array());
 

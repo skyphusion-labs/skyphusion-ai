@@ -155,6 +155,10 @@ if (!function_exists('update_option')) {
         if (!isset($GLOBALS['cfais_options']) || !is_array($GLOBALS['cfais_options'])) {
             $GLOBALS['cfais_options'] = array();
         }
+        // A test names one option to stand in for a request that ends at its write.
+        if (isset($GLOBALS['cfais_option_write_dies']) && $GLOBALS['cfais_option_write_dies'] === $name) {
+            throw new RuntimeException('killed');
+        }
         // A test names one option to stand in for a failed write.
         if (isset($GLOBALS['cfais_option_write_fails']) && $GLOBALS['cfais_option_write_fails'] === $name) {
             return false;

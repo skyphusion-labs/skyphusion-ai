@@ -21,6 +21,19 @@ if (!function_exists('wp_schedule_single_event')) {
         return true;
     }
 }
+if (!function_exists('wp_clear_scheduled_hook')) {
+    function wp_clear_scheduled_hook($hook)
+    {
+        // A test can put the work of another request just before the clear.
+        if (isset($GLOBALS['step_before_clear'])) {
+            $other = $GLOBALS['step_before_clear'];
+            unset($GLOBALS['step_before_clear']);
+            $other();
+        }
+        unset($GLOBALS['step_cron'][$hook]);
+        return 1;
+    }
+}
 if (!function_exists('register_rest_route')) {
     function register_rest_route($namespace, $route, $args)
     {

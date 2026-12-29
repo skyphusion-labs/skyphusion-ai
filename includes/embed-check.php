@@ -60,7 +60,7 @@ function skyphusion_ai_embed_check() {
 		'index'   => (string) skyphusion_ai_embed_config()['index'],
 	);
 	$same   = '' !== $check['account'] && isset( $stored['account'], $stored['index'] ) && $check['account'] === $stored['account'] && $check['index'] === $stored['index'];
-	foreach ( array( 'due', 'after', 'missing', 'short', 'young', 'extra' ) as $key ) {
+	foreach ( array( 'due', 'after', 'missing', 'short', 'young', 'extra', 'starting' ) as $key ) {
 		$check[ $key ] = $same && isset( $stored[ $key ] ) ? max( 0, (int) $stored[ $key ] ) : 0;
 	}
 	$check['rounds'] = array();
@@ -110,15 +110,81 @@ function skyphusion_ai_embed_check_end() {
  */
 function skyphusion_ai_embed_check_plan( $change = array() ) {
 	$first = array(
-		'due'     => time() + SKYPHUSION_AI_EMBED_CHECK_AGE,
-		'after'   => 0,
-		'missing' => 0,
-		'young'   => 0,
-		'extra'   => 0,
+		'due'      => time() + SKYPHUSION_AI_EMBED_CHECK_AGE,
+		'after'    => 0,
+		'missing'  => 0,
+		'young'    => 0,
+		'extra'    => 0,
+		'starting' => 0,
 	);
 	skyphusion_ai_embed_check_save( skyphusion_ai_embed_check(), array_merge( $first, $change ) );
 	skyphusion_ai_embed_check_ensure();
 }
+
+/**
+ * Option that says that an update left one check to plan.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_update_check_name() {
+	return 'skyphusion_ai_embed_update_check';
+}
+
+/**
+ * Note, in the upgrade routine, that one check of the index in use is due.
+ *
+ * Version 0.9.3 saved the creation time of its index, so no check follows that
+ * alone. Version 0.9.4 planned none for such an index, and a site that is on it
+ * cannot say whether it came from 0.9.3, so an update from 0.9.4 notes one too.
+ * No account can be read yet, so init plans the check.
+ *
+ * @param string $seen Version before the update, or an empty string.
+ * @return void
+ */
+function skyphusion_ai_embed_update_check_due( $seen ) {
+	if ( '' !== $seen && version_compare( $seen, '0.9.4', '>' ) ) {
+		return;
+	}
+	// Once for each version, also when the version stamp cannot be written.
+	$noted = (string) get_option( skyphusion_ai_embed_update_check_name(), '' );
+	if ( SKYPHUSION_AI_VERSION !== explode( ' ', $noted )[0] ) {
+		update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION, true );
+	}
+}
+
+/**
+ * Plan the check that an update noted. It asks Cloudflare nothing.
+ *
+ * None is planned with no index, with embeddings off or through the bridge. A
+ * check that is planned, or that gave a number of posts, stays as it is.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_take_update_check() {
+	if ( ! defined( 'SKYPHUSION_AI_VERSION' ) ) {
+		return;
+	}
+	// The version, and after a try with nothing to read, the time of the next try.
+	$noted = explode( ' after ', (string) get_option( skyphusion_ai_embed_update_check_name(), '' ) );
+	if ( SKYPHUSION_AI_VERSION !== $noted[0] || ( isset( $noted[1] ) && time() < (int) $noted[1] ) ) {
+		return;
+	}
+	$config = skyphusion_ai_embed_config();
+	if ( ! empty( $config['created'] ) && skyphusion_ai_embed_on( $config ) && ! skyphusion_ai_cf_bridge_on() ) {
+		// The check is kept for one account. With none to read, a request 5 minutes on tries again.
+		if ( '' === skyphusion_ai_embed_account() || ! skyphusion_ai_embed_check_can() ) {
+			update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION . ' after ' . ( time() + 300 ), true );
+			return;
+		}
+		$check = skyphusion_ai_embed_check();
+		if ( 0 === $check['due'] && 0 === $check['short'] ) {
+			skyphusion_ai_embed_check_plan();
+		}
+	}
+	update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION . ' done', true );
+}
+
+add_action( 'init', 'skyphusion_ai_embed_take_update_check', 21 );
 
 /**
  * A pass has ended, so a check that is planned or that found posts starts from here.
@@ -217,6 +283,11 @@ function skyphusion_ai_embed_check_part( $token ) {
 		skyphusion_ai_embed_check_save( $check, $later );
 		return 'wait';
 	}
+	// A round is on record and the request ended before its run was saved. This
+	// comes before the count compare, which no longer sees the posts to store.
+	if ( 0 < $check['starting'] ) {
+		return skyphusion_ai_embed_check_start( $check, $later );
+	}
 	if ( 0 === $check['after'] ) {
 		$recorded = skyphusion_ai_embed_check_recorded( $check );
 		if ( null === $recorded ) {
@@ -270,12 +341,26 @@ function skyphusion_ai_embed_check_part( $token ) {
 		skyphusion_ai_embed_check_save( $check, $stop );
 		return 'short';
 	}
-	// The round is saved before the pass, so a request that ends here does not start one more.
+	// The round and a mark are saved before the pass, so a request that ends here
+	// does not count one more, and the next event starts the counted pass.
 	++$round['count'];
 	$check['rounds'][ $name ] = $round;
-	skyphusion_ai_embed_check_save( $check, $later );
+	$check['starting']        = 1;
+	return skyphusion_ai_embed_check_start( $check, $later );
+}
+
+/**
+ * Start the pass of a round that is on record, then clear its mark.
+ *
+ * @param array<string, mixed> $check Check, with the mark set.
+ * @param array<string, int>   $later When the check is due again.
+ * @return string again.
+ */
+function skyphusion_ai_embed_check_start( $check, $later ) {
+	$check = skyphusion_ai_embed_check_save( $check, $later );
 	skyphusion_ai_embed_schedule( 'step' );
 	skyphusion_ai_embed_cursor_start();
+	skyphusion_ai_embed_check_save( $check, array( 'starting' => 0 ) );
 	return 'again';
 }
 
@@ -343,7 +428,9 @@ function skyphusion_ai_embed_check_witness( $check, $token, $count ) {
  * Read the entries of the posts after the saved position.
  *
  * A write that is less than ten minutes old is not judged, and the check notes
- * that it left one out when the position is past that post. The position is
+ * that it left one out when the position is past that post. A saved time that is
+ * more than five minutes in the future comes from a clock that was set back, and
+ * is judged as an old one. The position is
  * saved after each read. A post that needs more reads than one event has is
  * read to its end, so each event moves the position.
  *
@@ -360,6 +447,7 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 	}
 	$start = $check['after'];
 	$until = skyphusion_ai_embed_now( SKYPHUSION_AI_EMBED_CHECK_AGE );
+	$ahead = skyphusion_ai_embed_now( -SKYPHUSION_AI_EMBED_CLOCK_AHEAD );
 	$reads = 0;
 	while ( true ) {
 		$posts = skyphusion_ai_embed_hashed_ids( $check['after'] );
@@ -378,7 +466,7 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 			if ( null === $place ) {
 				continue;
 			}
-			if ( $place['at'] >= $until ) {
+			if ( $place['at'] >= $until && $place['at'] <= $ahead ) {
 				$fresh = 0 === $fresh ? $post_id : $fresh;
 				continue;
 			}

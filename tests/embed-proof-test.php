@@ -1370,7 +1370,7 @@ pl_fresh();
 pl_flag_only(965, 1);
 $GLOBALS['pl_index'] = array();
 expect('with no entry the removal waits for another index', array(pl_hide(965), pl_sent('delete_by_ids'), $pf_waits()), array('kept', array(), array(array('', 1))));
-expect('it does not stop a deploy and sends no more requests', array(skyphusion_ai_embed_pending_refusal(), skyphusion_ai_embed_retry_removals(), pl_sent('get_by_ids')), array('', null, array('POST a:skyphusion-ai get_by_ids')));
+expect('it does not stop a deploy and sends no more requests', array(skyphusion_ai_embed_pending_refusal(), skyphusion_ai_embed_retry_removals(), pl_sent('get_by_ids')), array('', 0, array('POST a:skyphusion-ai get_by_ids')));
 pl_index_name('old-index');
 $GLOBALS['pl_index']['a:old-index']['p965'] = array('id' => 'p965');
 pf_next();

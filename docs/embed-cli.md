@@ -22,9 +22,16 @@ The ID is `invalid` when the stored value is not an account id.
 Save that account again to remove them.
 The daily task, a run, a rebuild, a retry and a reconcile try the waiting removals first.
 One such try does at most 20 removals and stores. In a list of more than 200, posts that are not published or have a password come first.
+The try sends the removals of those posts before it reads the rest of the list.
 When there are many of those, one of the 20 is for the other removals, and one is for a store. The next try goes on in the list.
+A try looks for its work for about 10 seconds. When one third of the PHP time limit is shorter, it uses that time, but not less than 2 seconds. It reads at least 200 rows.
+After two times that time, the try sends no new removal or store, but it sends at least one of each kind that it found.
+When the server ends a try early, the next try still goes on in the list. A store that the ended try did not do is done when the list comes round to it again.
+One try runs at a time. A try holds its lock for 240 seconds at most, so a try that the server ends does not hold back the next one.
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
 A hidden or deleted post is removed, or waits, also when no index is set up.
+For some seconds after an index is made, Cloudflare can refuse a delete. The plugin does not wait then. The removal waits for a later try, and the settings screen counts it until then.
+A store that has fewer passages than before also deletes the extra passages. When that delete is refused, the post counts as failed, and a later try stores it again.
 `embed_unremoved_unknown=` counts those with no known place.
 `embed_unremoved_not_in_index=` counts the ones that a read did not find in the index in use now.
 `embed_unremoved=unread` means that the list could not be read.
@@ -44,6 +51,11 @@ It does not call the model.
 A post is split into passages of about 500 characters with a short overlap before Vectorize stores it.
 
 `wp skyphusion-ai embed run` stores the posts that changed.
+Each stored entry holds the key of the Site Address, and the plugin saves that key with its record of the post.
+After a change of the Site Address, a save of a post, or a run, stores it again also when its text is the same. The daily embeddings limit counts it.
+A record that version 0.9.4 or earlier saved holds no key, so an update alone stores nothing again. Such a version could leave a post out of search after the Site Address changed and changed back. To correct that, run `wp skyphusion-ai embed rebuild`.
+A host that is not ASCII, on a server with no PHP intl extension, is not compared.
+The Site Address is read through `WP_HOME` and the `option_home` filter. Where those follow the host of the request, a save or a run under another host stores posts again.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
 `embed_failed_in_reconcile=` gives the number of those posts.
@@ -90,11 +102,12 @@ Cloudflare can accept an entry and not keep it when an index is made again under
 So the plugin checks an index that it made, or that it accepted for the first time.
 Such an index has a creation time that the plugin did not save before. Only then does the plugin plan a check. It starts 10 minutes after the end of the run that made or accepted the index.
 Other runs plan no check, with two exceptions. A run that ends while a check is planned moves that check to 10 minutes after its own end. A run that ends after a check that gave a number of missing posts plans a new check.
+An update from version 0.9.4 or earlier plans one check of the index in use too. The plugin plans it on the first request after the update. When it cannot read the account or the token then, it tries again after 5 minutes. It plans none when embeddings are off then, or through the Workers for Platforms bridge. A check that gave a number of missing posts stays as it is.
 WP-Cron runs the check, so with no WP-Cron there is no check:
 
 - It compares the number of entries in the index with the records of this site.
 - When there are fewer, it asks for the entries by id. One WP-Cron event makes 25 reads, or more for one long post. The next event goes on after about a minute.
-- A write that is less than 10 minutes old is not judged. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one for this index, unless one of the two exceptions above plans another. That check does not read a write that is less than 10 minutes old when it runs.
+- A write that is less than 10 minutes old is not judged. A saved time that is more than 5 minutes in the future counts as old, because only a clock that was set back gives such a time. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one for this index, unless one of the two exceptions above plans another. That check does not read a write that is less than 10 minutes old when it runs.
 - A read with no clear answer changes nothing, and the check tries again after 10 minutes.
 - When entries are not there, it starts one more run, which stores only those posts. The daily embeddings limit counts them.
 - It starts at most 2 such runs in 24 hours for one account and index name. After that it gives the number of posts and stops.
@@ -108,8 +121,15 @@ The check compares numbers first. Entries that the plugin has no record of can m
 A move does not check the other index, and it compares no creation time after a copy. That index is checked after you save its name and run.
 
 `wp skyphusion-ai embed retry` stores posts whose last store did not finish.
+It prints three lines:
+
+- `embed_state=` is `retried`, `limit` or `off`.
+- `embed_retried=` is the number of posts that this command stored. It includes the posts that the try of the waiting removals stored.
+- `embed_batches=` is the number of batches in which the command read the posts. The try of the waiting removals is not in this number.
+
 The daily embeddings limit stops a retry on that post, as it stops a run step.
 The retry then prints `embed_state=limit`, and the post stays failed for the next retry.
+A retry does not wait for a new index, as a run does. When Cloudflare refuses the store, the post stays failed until the next run or retry. The check after a new index does not send it. See [A new index can refuse a write](#a-new-index-can-refuse-a-write).
 
 Status, estimate, retry, reconcile, move, and `related refresh` read the posts in batches too.
 They use the same post ids and the same batch size as a run, 25 by default.
@@ -141,6 +161,7 @@ Do not start a move in the first minute after a run or a save. Cloudflare can ta
 Run the same command again to copy the rest. If you use the other index first, the next run there stores these posts.
 `embed_reason=read_failed` means that Cloudflare did not answer a read. That batch writes nothing.
 `embed_reason=write_failed` means that Cloudflare did not accept a write. Run the command again after either one.
+A move does not wait for a new index, as a run does. Right after the move makes the other index, Cloudflare can refuse the write for some seconds. Run the command again after a minute. See [A new index can refuse a write](#a-new-index-can-refuse-a-write).
 Create uses the preset of the saved model. A model with no preset stops the move before it writes.
 If the other index is there already, it must belong to this site. The move checks this for each batch.
 The upsert format is documented at https://developers.cloudflare.com/api/resources/vectorize/subresources/indexes/methods/upsert/.
