@@ -356,7 +356,92 @@ function fu_ahead($seconds)
 }
 expect('S3 an entry saved 10 seconds ahead is still new and is not judged', fu_ahead(10), array(0, true));
 expect('S3 an entry saved one day ahead is judged', fu_ahead(86400), array(1, false));
+
+// Issue 387: one check after an update from a version that planned none.
+function fu_update($from = '0.9.3')
+{
+    update_option('skyphusion_ai_db_version', $from);
+    skyphusion_ai_upgrade();
+}
+function fu_updated_index()
+{
+    ck_ready(array(1, 1));
+    delete_option(skyphusion_ai_embed_check_name());
+    delete_option(skyphusion_ai_embed_update_check_name());
+    $GLOBALS['step_cron'] = array();
+    $GLOBALS['pl_log'] = array();
+}
+function fu_planned()
+{
+    $due = skyphusion_ai_embed_check()['due'];
+    return array(0 < $due, isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()]));
+}
+$fu_version = get_option('skyphusion_ai_db_version', '');
+
+fu_updated_index();
+$fu_neurons = get_option('skyphusion_ai_neurons');
+fu_update();
+expect('N1 the upgrade step only notes: no call, no neurons and no check yet', array($GLOBALS['pl_log'], get_option('skyphusion_ai_neurons') === $fu_neurons, fu_planned()), array(array(), true, array(false, false)));
+skyphusion_ai_embed_take_update_check();
+$fu_due = skyphusion_ai_embed_check()['due'];
+expect('387 an update from 0.9.3 plans one check, with no call to Cloudflare', array(fu_planned(), $GLOBALS['pl_log']), array(array(true, true), array()));
+skyphusion_ai_upgrade();
+skyphusion_ai_embed_take_update_check();
+expect('387 the next request plans nothing', skyphusion_ai_embed_check()['due'], $fu_due);
+skyphusion_ai_embed_check_end();
+fu_update();
+skyphusion_ai_embed_take_update_check();
+expect('387 one plan for each version, also after the check ended', skyphusion_ai_embed_check()['due'], 0);
+
+fu_updated_index();
+pf_config(array('enabled' => 0));
+fu_update();
+skyphusion_ai_embed_take_update_check();
+pf_config(array('enabled' => 1));
+skyphusion_ai_embed_take_update_check();
+expect('387 with embeddings off an update plans no check', fu_planned(), array(false, false));
+
+fu_updated_index();
+fu_update();
+$fu_key = getenv('CLOUDFLARE_API_KEY');
+putenv('CLOUDFLARE_API_KEY');
+skyphusion_ai_embed_take_update_check();
+$fu_before = fu_planned();
+putenv('CLOUDFLARE_API_KEY=' . $fu_key);
+skyphusion_ai_embed_take_update_check();
+expect('387 with no key to read, the next request plans the check', array($fu_before[0], fu_planned()[0]), array(false, true));
+
+// N2: the stamp cannot be written, so every request runs the upgrade again.
+fu_updated_index();
+ck_rounds(1);
+$fu_seen = array();
+for ($fu_i = 0; $fu_i < 50; $fu_i++) {
+    update_option('skyphusion_ai_db_version', '0.9.3');
+    $GLOBALS['cfais_option_write_fails'] = 'skyphusion_ai_db_version';
+    skyphusion_ai_upgrade();
+    skyphusion_ai_embed_take_update_check();
+    unset($GLOBALS['cfais_option_write_fails']);
+    $fu_seen[] = skyphusion_ai_embed_check()['due'] . ':' . implode(',', array_column(skyphusion_ai_embed_check()['rounds'], 'count'));
+}
+expect('N2 50 upgrades with a stamp that fails keep the due time and the rounds', array(count(array_unique($fu_seen)), '0:1' === $fu_seen[0]), array(1, false));
+
+expect('387 an update from 0.9.4 notes a check and one from a later version does not', array_map(static function ($from) {
+    delete_option(skyphusion_ai_embed_update_check_name());
+    skyphusion_ai_embed_update_check_due($from);
+    return '' !== get_option(skyphusion_ai_embed_update_check_name(), '');
+}, array('', '0.9.0', '0.9.4', '0.9.5', '1.0.0')), array(true, true, true, false, false));
+
+// N3: the planned check keeps every gate. Here the index is now of another site.
+fu_updated_index();
+fu_update();
+skyphusion_ai_embed_take_update_check();
+ck_lose(array('p1202'));
+$GLOBALS['pl_made']['a:skyphusion-ai']['description'] = 'skyphusion-ai install ffffffffffffffffffffffffffffffff';
+ck_due();
+ck_event();
+expect('N3 a planned check of an index of another site changes no place and starts no run', array(pf_hashed(), (int) skyphusion_ai_embed_cursor()['active'], skyphusion_ai_embed_check()['due']), array(array(1201, 1202), 0, 0));
 unset($GLOBALS['skyphusion_ai_embed_posts']);
+update_option('skyphusion_ai_db_version', $fu_version);
 
 $GLOBALS['pl_fail'] = array();
 pl_fresh();

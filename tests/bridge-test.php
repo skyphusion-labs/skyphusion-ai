@@ -594,6 +594,16 @@ bridge_expect('other index: REST was used', bridge_http(), 1);
 bridge_expect('other index: the worker was not used', bridge_calls(), 0);
 bridge_expect('other index: the REST url is the other index', strpos($GLOBALS['bridge_http'][0]['url'], '/other-index/query') !== false, true);
 
+// Issue 387: an update plans no check of the index through the bridge.
+if (!defined('SKYPHUSION_AI_VERSION')) {
+    define('SKYPHUSION_AI_VERSION', '0.9.4');
+}
+$GLOBALS['bridge_options']['skyphusion_ai_vectorize'] = array('index' => 'skyphusion-ai', 'model' => '@cf/baai/bge-large-en-v1.5', 'created' => 1, 'enabled' => 1);
+$GLOBALS['bridge_options']['skyphusion_ai_embed_update_check'] = SKYPHUSION_AI_VERSION;
+unset($GLOBALS['bridge_options']['skyphusion_ai_embed_check']);
+skyphusion_ai_embed_take_update_check();
+bridge_expect('387 through the bridge an update plans no check', array(isset($GLOBALS['bridge_options']['skyphusion_ai_embed_check']), $GLOBALS['bridge_options']['skyphusion_ai_embed_update_check']), array(false, SKYPHUSION_AI_VERSION . ' done'));
+
 if ($bridge_failures > 0) {
     fwrite(STDERR, "{$bridge_failures} failed\n");
     exit(1);

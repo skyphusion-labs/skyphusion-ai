@@ -72,6 +72,11 @@ function skyphusion_ai_upgrade() {
 		skyphusion_ai_embed_note_due();
 	}
 
+	// An earlier version can hold an index that no check has read.
+	if ( function_exists( 'skyphusion_ai_embed_update_check_due' ) ) {
+		skyphusion_ai_embed_update_check_due( $seen );
+	}
+
 	// A background update has no admin request, so the daily check is scheduled here.
 	if ( function_exists( 'skyphusion_ai_embed_hidden_ensure' ) ) {
 		skyphusion_ai_embed_hidden_ensure();

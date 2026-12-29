@@ -96,6 +96,7 @@ Cloudflare can accept an entry and not keep it when an index is made again under
 So the plugin checks an index that it made, or that it accepted for the first time.
 Such an index has a creation time that the plugin did not save before. Only then does the plugin plan a check. It starts 10 minutes after the end of the run that made or accepted the index.
 Other runs plan no check, with two exceptions. A run that ends while a check is planned moves that check to 10 minutes after its own end. A run that ends after a check that gave a number of missing posts plans a new check.
+An update from version 0.9.4 or earlier plans one check of the index in use too. The plugin plans it on the first request after the update on which it can read the account. It plans none when embeddings are off then, or through the Workers for Platforms bridge. A check that gave a number of missing posts stays as it is.
 WP-Cron runs the check, so with no WP-Cron there is no check:
 
 - It compares the number of entries in the index with the records of this site.

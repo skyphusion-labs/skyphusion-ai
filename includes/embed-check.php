@@ -122,6 +122,65 @@ function skyphusion_ai_embed_check_plan( $change = array() ) {
 }
 
 /**
+ * Option that says that an update left one check to plan.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_update_check_name() {
+	return 'skyphusion_ai_embed_update_check';
+}
+
+/**
+ * Note, in the upgrade routine, that one check of the index in use is due.
+ *
+ * Version 0.9.3 saved the creation time of its index, so no check follows that
+ * alone. Version 0.9.4 planned none for such an index, and a site that is on it
+ * cannot say whether it came from 0.9.3, so an update from 0.9.4 notes one too.
+ * No account can be read yet, so init plans the check.
+ *
+ * @param string $seen Version before the update, or an empty string.
+ * @return void
+ */
+function skyphusion_ai_embed_update_check_due( $seen ) {
+	if ( '' !== $seen && version_compare( $seen, '0.9.4', '>' ) ) {
+		return;
+	}
+	// Once for each version, also when the version stamp cannot be written.
+	$noted = (string) get_option( skyphusion_ai_embed_update_check_name(), '' );
+	if ( SKYPHUSION_AI_VERSION !== $noted && SKYPHUSION_AI_VERSION . ' done' !== $noted ) {
+		update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION, true );
+	}
+}
+
+/**
+ * Plan the check that an update noted. It asks Cloudflare nothing.
+ *
+ * None is planned with no index, with embeddings off or through the bridge. A
+ * check that is planned, or that gave a number of posts, stays as it is.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_take_update_check() {
+	if ( ! defined( 'SKYPHUSION_AI_VERSION' ) || SKYPHUSION_AI_VERSION !== (string) get_option( skyphusion_ai_embed_update_check_name(), '' ) ) {
+		return;
+	}
+	$config = skyphusion_ai_embed_config();
+	if ( ! empty( $config['created'] ) && skyphusion_ai_embed_on( $config ) && ! skyphusion_ai_cf_bridge_on() ) {
+		// The check is kept for one account. With none to read, the next request tries again.
+		if ( '' === skyphusion_ai_embed_account() || ! skyphusion_ai_embed_check_can() ) {
+			return;
+		}
+		$check = skyphusion_ai_embed_check();
+		if ( 0 === $check['due'] && 0 === $check['short'] ) {
+			skyphusion_ai_embed_check_plan();
+		}
+	}
+	update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION . ' done', true );
+}
+
+add_action( 'init', 'skyphusion_ai_embed_take_update_check', 21 );
+
+/**
  * A pass has ended, so a check that is planned or that found posts starts from here.
  *
  * @return void
