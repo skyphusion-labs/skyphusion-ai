@@ -47,7 +47,7 @@ A post is split into passages of about 500 characters with a short overlap befor
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
 `embed_failed_in_reconcile=` gives the number of those posts.
-It does not count the waiting removal of a deleted post. `embed status` counts those.
+It does not count the waiting removal of a deleted post. `embed status` counts it in the `embed_unremoved_` lines.
 `wp skyphusion-ai embed rebuild` stores the selection again.
 Those three commands and `embed retry` stop while embeddings are off, with `embed_state=off`.
 No command of this plugin turns embeddings on. The Run the embedding sync button on the settings screen does, and so does the [REST step](#run-a-step-with-no-wp-cli).
