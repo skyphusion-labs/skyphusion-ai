@@ -147,7 +147,7 @@ function skyphusion_ai_embed_update_check_due( $seen ) {
 	}
 	// Once for each version, also when the version stamp cannot be written.
 	$noted = (string) get_option( skyphusion_ai_embed_update_check_name(), '' );
-	if ( explode( ' ', $noted )[0] !== SKYPHUSION_AI_VERSION ) {
+	if ( SKYPHUSION_AI_VERSION !== explode( ' ', $noted )[0] ) {
 		update_option( skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION, true );
 	}
 }
