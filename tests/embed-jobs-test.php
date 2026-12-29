@@ -107,6 +107,11 @@ $GLOBALS['jobs_flushes'] = 0;
 skyphusion_ai_embed_each_batch(function ($rows) {
 });
 expect('a cache that cannot clear its runtime part is left alone', $GLOBALS['jobs_flushes'], 0);
+// Issue 372: with no flush_runtime nothing is flushed, and the docs state the limit.
+$jobs_reflect = new ReflectionFunction('skyphusion_ai_embed_forget_batch');
+$jobs_source = implode('', array_slice(file($jobs_reflect->getFileName()), $jobs_reflect->getStartLine() - 1, $jobs_reflect->getEndLine() - $jobs_reflect->getStartLine() + 1));
+expect('372 a whole cache is never flushed between batches', preg_match('/wp_cache_(flush|flush_group)\s*\(/', $jobs_source), 0);
+expect('372 the docs state the limit of a cache with no flush_runtime', strpos(file_get_contents(dirname(__DIR__) . '/docs/embed-cli.md'), 'that does not support `flush_runtime`, the posts of earlier batches can stay in memory') !== false, true);
 update_option('skyphusion_ai_embed_cursor', array(), false);
 
 // NEGATIVE CONTROL: the old one-request shape hands one call every post.

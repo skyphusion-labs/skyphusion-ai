@@ -145,6 +145,8 @@ Status, estimate, retry, reconcile, move, and `related refresh` read the posts i
 They use the same post ids and the same batch size as a run, 25 by default.
 Add `--batch=N` to set the size, from 1 to 200.
 No command loads every post at once.
+After each batch the plugin empties the object cache of the request only, with `wp_cache_flush_runtime()`. It never empties a persistent object cache.
+A limit: with a persistent object cache that does not support `flush_runtime`, the posts of earlier batches can stay in memory, so memory grows with the number of posts. A very large site can then reach its PHP memory limit. Raise the memory limit for that command.
 Each prints `embed_batches=` (or `related_batches=`), the number of batches it read.
 These commands do not change the saved position of a run that is in progress.
 Move creates the other index once, then reads and writes one batch at a time.
