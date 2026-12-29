@@ -274,6 +274,17 @@ The site then keeps the state from before that try.
 After each other failed reply, or no reply, the warning stays.
 The warning changes nothing else. A deploy and a removal still read the live Worker.
 
+## A removed page can stay in answers
+
+Cloudflare Vectorize accepts a delete and applies it later.
+So a page can stay in answers for some minutes after it is a draft, private or deleted.
+The assistant Worker can still name its title in that time.
+In one run of a live test on 2026-12-29, on one test account, this took more than 5 minutes.
+No upper limit is known. One run does not give a usual time.
+The Worker does not check the page with your site.
+If a page must not stay in its answers, remove the Worker. That stops its answers at once.
+The assistant on your site then answers, and it checks each post before it shows it.
+
 ## Upgrade and removal
 
 A plugin update, a reset or a changed setting does not change a live Worker.
