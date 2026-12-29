@@ -1955,3 +1955,34 @@ $GLOBALS['pl_log'] = array();
 $pl_created = false;
 $pl_moved = skyphusion_ai_embed_move_batch('other-index', array($GLOBALS['cfais_posts_by_id'][704]), $pl_created);
 expect('W2 a move with no create writes nothing', array($pl_moved['state'], $GLOBALS['pl_log'], pl_places(704)), array('blocked', array(), array('a:skyphusion-ai:1')));
+
+// Issue #335 (N21): a damaged record cannot make the plugin build a very large list of ids.
+pl_fresh();
+$pl_huge = 2000000000;
+$pl_key = skyphusion_ai_embed_places_key();
+$pl_row = array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'count' => $pl_huge, 'hash' => 'x');
+$GLOBALS['cfais_embed_meta'][750][$pl_key] = array($pl_row);
+expect('N21 a damaged place count is capped', skyphusion_ai_embed_places_stored(750)[0]['count'], 10000);
+$GLOBALS['cfais_embed_meta'][751][$pl_key] = array(array_merge($pl_row, array('account' => 'bad', 'count' => $pl_huge)));
+expect('N21 and the count of a place that does not parse', skyphusion_ai_embed_places_stored(751)[0]['count'], 10000);
+skyphusion_ai_embed_part_set(752, $pl_huge);
+expect('N21 a damaged part count is capped', skyphusion_ai_embed_part_count(752), 10000);
+$pl_name = skyphusion_ai_embed_pending_name(753, str_repeat('a', 32), 'skyphusion-ai');
+update_option($pl_name, array('count' => $pl_huge, 'account' => str_repeat('a', 32), 'index' => 'skyphusion-ai'), false);
+expect(
+    'N21 a damaged count of a waiting removal is capped',
+    array(skyphusion_ai_embed_pending_count(753, str_repeat('a', 32), 'skyphusion-ai'), skyphusion_ai_embed_pending_removals()[0]['count']),
+    array(10000, 10000)
+);
+expect('N21 one delete never names more than the cap', count(skyphusion_ai_embed_passage_ids(754, $pl_huge)), 10000);
+// The cap is the most passages that a store can make, so a removal leaves none.
+$pl_most = count(skyphusion_ai_embed_passages(str_repeat('word ', 1500000)));
+expect('N21 the longest text makes as many passages as the cap', $pl_most, SKYPHUSION_AI_EMBED_MAX_PASSAGES);
+pl_fresh();
+skyphusion_ai_embed_part_set(755, $pl_most);
+foreach (skyphusion_ai_embed_passage_ids(755, $pl_most) as $pl_passage) {
+    $GLOBALS['pl_index']['a:skyphusion-ai'][$pl_passage] = array('id' => $pl_passage);
+}
+pl_write(755, 1);
+$pl_removed = skyphusion_ai_embed_delete_passages(755, $pl_most, str_repeat('a', 32), 'skyphusion-ai', 'token');
+expect('N21 a post with the most passages is removed in full', array($pl_removed, pl_held('a:skyphusion-ai')), array('removed', array()));

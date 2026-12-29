@@ -126,13 +126,13 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 		if ( '' === $account ) {
 			$index = '';
 		} elseif ( skyphusion_ai_provider_account_id( $account ) !== $account || skyphusion_ai_embed_index_name( $index ) !== $index ) {
-			$bad[] = max( 1, (int) $place['count'] );
+			$bad[] = max( 1, skyphusion_ai_embed_capped_count( $place['count'] ) );
 			continue;
 		}
 		$checked = array(
 			'account' => $account,
 			'index'   => $index,
-			'count'   => max( 1, (int) $place['count'] ),
+			'count'   => max( 1, skyphusion_ai_embed_capped_count( $place['count'] ) ),
 			'hash'    => (string) $place['hash'],
 			'absent'  => isset( $place['absent'] ) && is_array( $place['absent'] ) ? array_values( $place['absent'] ) : array(),
 			'at'      => skyphusion_ai_embed_at( $place ),
@@ -727,14 +727,14 @@ function skyphusion_ai_embed_with_unknown( $places, $row ) {
 		$places[] = array(
 			'account' => '',
 			'index'   => '',
-			'count'   => max( 1, (int) $row['count'] ),
+			'count'   => max( 1, skyphusion_ai_embed_capped_count( $row['count'] ) ),
 			'hash'    => '',
 			'absent'  => array_values( $absent ),
 			'at'      => '',
 		);
 		return $places;
 	}
-	$places[ $at ]['count']  = max( (int) $places[ $at ]['count'], (int) $row['count'] );
+	$places[ $at ]['count']  = max( (int) $places[ $at ]['count'], skyphusion_ai_embed_capped_count( $row['count'] ) );
 	$places[ $at ]['absent'] = array_values( array_unique( array_merge( $places[ $at ]['absent'], $absent ) ) );
 	return $places;
 }

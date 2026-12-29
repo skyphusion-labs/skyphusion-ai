@@ -465,7 +465,7 @@ function skyphusion_ai_embed_passages( $text ) {
 	$passages = array();
 	$start    = 0;
 	$guard    = 0;
-	while ( $length > $start && 10000 > $guard ) {
+	while ( $length > $start && SKYPHUSION_AI_EMBED_MAX_PASSAGES > $guard ) {
 		++$guard;
 		$remaining = $length - $start;
 		if ( $remaining <= $size ) {
@@ -493,6 +493,19 @@ function skyphusion_ai_embed_passages( $text ) {
 	return $passages;
 }
 
+/** The most passages of one post. No stored passage count is read as more (issue 335). */
+const SKYPHUSION_AI_EMBED_MAX_PASSAGES = 10000;
+
+/**
+ * A passage count from stored data. A damaged record cannot ask for more ids.
+ *
+ * @param mixed $count Stored count.
+ * @return int
+ */
+function skyphusion_ai_embed_capped_count( $count ) {
+	return min( SKYPHUSION_AI_EMBED_MAX_PASSAGES, (int) $count );
+}
+
 /**
  * Stable id for one passage. The first passage keeps the post id.
  *
@@ -517,7 +530,7 @@ function skyphusion_ai_embed_passage_id( $post_id, $index ) {
  * @return array<int, string>
  */
 function skyphusion_ai_embed_passage_ids( $post_id, $count ) {
-	$count = (int) $count;
+	$count = skyphusion_ai_embed_capped_count( $count );
 	if ( 1 > $count ) {
 		$count = 1;
 	}
@@ -570,7 +583,7 @@ function skyphusion_ai_embed_part_count( $post_id ) {
 	if ( ! is_numeric( $value ) ) {
 		return 0;
 	}
-	$count = (int) $value;
+	$count = skyphusion_ai_embed_capped_count( $value );
 	if ( 0 > $count ) {
 		return 0;
 	}
@@ -2369,7 +2382,13 @@ function skyphusion_ai_embed_pending_read( $name ) {
 		wp_cache_delete( 'notoptions', 'options' );
 	}
 	$row = get_option( $name, array() );
-	return is_array( $row ) ? $row : array();
+	if ( ! is_array( $row ) ) {
+		return array();
+	}
+	if ( isset( $row['count'] ) ) {
+		$row['count'] = skyphusion_ai_embed_capped_count( $row['count'] );
+	}
+	return $row;
 }
 
 /**
@@ -2421,7 +2440,7 @@ function skyphusion_ai_embed_pending_removals() {
 			'id'      => (int) $option->option_id,
 			'name'    => $name,
 			'post_id' => $post_id,
-			'count'   => max( 1, (int) $row['count'] ),
+			'count'   => max( 1, skyphusion_ai_embed_capped_count( $row['count'] ) ),
 			'account' => (string) $row['account'],
 			'index'   => (string) $row['index'],
 			'absent'  => isset( $row['absent'] ) && is_array( $row['absent'] ) ? $row['absent'] : array(),
@@ -2616,7 +2635,7 @@ function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, 
 	}
 	$old = skyphusion_ai_embed_pending_read( $name );
 	$row = array(
-		'count'   => max( 1, (int) $count, isset( $old['count'] ) ? (int) $old['count'] : 0 ),
+		'count'   => max( 1, skyphusion_ai_embed_capped_count( $count ), isset( $old['count'] ) ? (int) $old['count'] : 0 ),
 		'account' => $account,
 		'index'   => $index,
 		'at'      => skyphusion_ai_embed_now(),
