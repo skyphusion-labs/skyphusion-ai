@@ -2828,6 +2828,8 @@ function skyphusion_ai_embed_removal_from( $from ) {
  * tried longest ago first. An image goes with its parent. The rest is in the
  * order of the list, from the place where the last run ended, and then from the
  * start of the list. A short list is read as a whole, so all of it is first.
+ * When the query for the posts gives no answer, all of a long list is the rest,
+ * so the time limit and the saved place still apply.
  *
  * @param array<int, array<string, mixed>> $rows Rows, tried longest ago first.
  * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>}
@@ -2845,9 +2847,10 @@ function skyphusion_ai_embed_removals_split( $rows ) {
 			. " WHERE p.ID IN ({$marks}) AND p.post_password = '' AND ( p.post_status = 'publish'"
 			. " OR ( p.post_status = 'inherit' AND ( above.ID IS NULL OR ( above.post_password = '' AND above.post_status = 'publish' ) ) ) )";
 		$found = $wpdb->get_col( $wpdb->prepare( $sql, $ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		// With no answer, the rows stay in the order of their last try.
+		// With no answer, no row goes first. All of them go from the saved place.
 		if ( ! is_array( $found ) || ! empty( $wpdb->last_error ) ) {
-			return array( $rows, array() );
+			$public = array_fill_keys( array_map( 'intval', array_column( $rows, 'post_id' ) ), true );
+			break;
 		}
 		$public += array_fill_keys( array_map( 'intval', $found ), true );
 	}

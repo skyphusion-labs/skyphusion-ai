@@ -1081,15 +1081,14 @@ for ($pf_id = 3001; $pf_id <= 3030; $pf_id++) {
 }
 pf_short_run();
 expect('one removal of the rest is in each run', array(count(pl_sent('delete_by_ids')), in_array(3040, array_column(skyphusion_ai_embed_pending_removals(), 'post_id'), true)), array(19, false));
-// With no answer to the query for the order, the rows go by their last try.
-pf_rows(array_merge(array_fill(0, 300, false), array(true)));
-for ($pf_id = 3001; $pf_id <= 3300; $pf_id++) {
-    skyphusion_ai_embed_pending_tried(skyphusion_ai_embed_pending_name($pf_id, $pl_a, 'skyphusion-ai'), 3301 - $pf_id);
-}
-skyphusion_ai_embed_pending_tried(skyphusion_ai_embed_pending_name(3301, $pl_a, 'skyphusion-ai'), 500);
+// Issue 381: with no answer to the query for the order, a long list is still read in parts.
+pf_rows(array_fill(0, 600, false));
+$pf_at = array_column(skyphusion_ai_embed_pending_removals(), 'id', 'post_id');
 $GLOBALS['wpdb']->order_fails = true;
 $pf_read = pf_short_run();
-expect('with no answer for the order, the row that was tried longest ago is first', array($pf_read, count(pl_sent('delete_by_ids')), get_option('skyphusion_ai_embed_removal_from', 'none')), array(range(3300, 3001) + array(300 => 3301), 1, 'none'));
+expect('381 with no answer for the order the run stops at the limit and saves its place', array($pf_read, (int) get_option(skyphusion_ai_embed_removal_from_name(), 0)), array(range(3001, 3200), (int) $pf_at[3200]));
+$pf_read = pf_short_run();
+expect('381 and the next run goes on from that place', $pf_read, range(3201, 3400));
 
 // Also when a store gets no reply, which ends the run.
 pf_waiting(3);
