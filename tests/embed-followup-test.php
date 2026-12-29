@@ -271,7 +271,31 @@ expect('383 a refused delete of extra passages fails the post, does not wait and
 $GLOBALS['pl_fail'] = array();
 pl_cli('retry');
 expect('383 a later try deletes the extra passages', array(pl_held('a:skyphusion-ai'), skyphusion_ai_embed_failed(943), skyphusion_ai_embed_pending_removals()), array(array('p943'), false, array()));
-unset($GLOBALS['skyphusion_ai_embed_pause'], $GLOBALS['skyphusion_ai_embed_posts']);
+unset($GLOBALS['skyphusion_ai_embed_pause']);
+
+// Issue 367: the count of a retry includes what the try of the waiting removals stored.
+pl_fresh();
+pl_store(951, 3);
+pl_store(952, 1);
+// 951 waits for a delete of its extra passages, so its row is stored again by the first call.
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+skyphusion_ai_embed_sync_post(pl_write(951, 1, 'b'));
+// 952 is only failed, so the second call stores it.
+$GLOBALS['pl_fail'] = array('upsert' => 'refused');
+skyphusion_ai_embed_sync_post(pl_write(952, 1, 'b'));
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][951], $GLOBALS['cfais_posts_by_id'][952]);
+$GLOBALS['pl_log'] = array();
+$fu_log = pl_cli('retry');
+expect('367 embed_retried counts the stores of both calls', array(count(pl_sent('upsert')), in_array('embed_retried=2', $fu_log, true), skyphusion_ai_embed_failed(951), skyphusion_ai_embed_failed(952)), array(2, true, false, false));
+pl_fresh();
+pl_store(953, 3);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+skyphusion_ai_embed_sync_post(pl_write(953, 1, 'b'));
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][953]);
+expect('367 a post that only the first call stored is counted', in_array('embed_retried=1', pl_cli('retry'), true), true);
+unset($GLOBALS['skyphusion_ai_embed_posts']);
 
 $GLOBALS['pl_fail'] = array();
 pl_fresh();

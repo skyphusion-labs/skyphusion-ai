@@ -114,6 +114,12 @@ The check compares numbers first. Entries that the plugin has no record of can m
 A move does not check the other index, and it compares no creation time after a copy. That index is checked after you save its name and run.
 
 `wp skyphusion-ai embed retry` stores posts whose last store did not finish.
+It prints three lines:
+
+- `embed_state=` is `retried`, `limit` or `off`.
+- `embed_retried=` is the number of posts that this command stored. It includes the posts that the try of the waiting removals stored.
+- `embed_batches=` is the number of batches in which the command read the posts. The try of the waiting removals is not in this number.
+
 The daily embeddings limit stops a retry on that post, as it stops a run step.
 The retry then prints `embed_state=limit`, and the post stays failed for the next retry.
 A retry does not wait for a new index, as a run does. When Cloudflare refuses the store, the post stays failed until the next run or retry. The check after a new index does not send it.

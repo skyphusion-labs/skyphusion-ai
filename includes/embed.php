@@ -2849,20 +2849,20 @@ function skyphusion_ai_embed_removals_split( $rows ) {
  * so no removal waits for one. A request with no reply ends the run. A refused
  * entry does not stop the entries after it.
  *
- * @param int $seconds Seconds in which the run looks for its work.
- * @return void
+ * @param int|null $seconds Seconds in which the run looks for its work.
+ * @return int Posts that the run stored.
  */
 function skyphusion_ai_embed_retry_removals( $seconds = null ) {
 	// One removal run at a time, so two events do not send one removal twice.
 	$lock = skyphusion_ai_embed_removal_lock_name();
 	$held = skyphusion_ai_embed_lock_take( $lock );
 	if ( '' === $held ) {
-		return;
+		return 0;
 	}
 	// The time limit of PHP ends a request without the finally block.
 	register_shutdown_function( 'skyphusion_ai_embed_lock_release', $held, $lock );
 	try {
-		skyphusion_ai_embed_removal_run( $seconds );
+		return skyphusion_ai_embed_removal_run( $seconds );
 	} finally {
 		skyphusion_ai_embed_lock_release( $held, $lock );
 	}
@@ -2871,8 +2871,8 @@ function skyphusion_ai_embed_retry_removals( $seconds = null ) {
 /**
  * One removal run. Call skyphusion_ai_embed_retry_removals(), which holds the lock.
  *
- * @param int $seconds Seconds in which the run looks for its work.
- * @return void
+ * @param int|null $seconds Seconds in which the run looks for its work.
+ * @return int Posts that the run stored.
  */
 function skyphusion_ai_embed_removal_run( $seconds ) {
 	$began   = skyphusion_ai_embed_clock();
@@ -2880,13 +2880,13 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 	$seconds = null === $seconds ? skyphusion_ai_embed_run_seconds() : $seconds;
 	$pending = skyphusion_ai_embed_pending_removals();
 	if ( empty( $pending ) ) {
-		return;
+		return 0;
 	}
 	$config      = skyphusion_ai_embed_config();
 	$credentials = skyphusion_ai_embed_credentials();
 	$account     = skyphusion_ai_embed_account();
 	if ( '' === $account || '' === $credentials['token'] ) {
-		return;
+		return 0;
 	}
 	$ours  = skyphusion_ai_embed_index_ours( $config );
 	$queue = array();
@@ -2931,7 +2931,7 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 				}
 				++$sent;
 				if ( ! skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credentials, $last ) ) {
-					return;
+					return 0;
 				}
 			}
 		}
@@ -2958,7 +2958,7 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 			++$sent;
 			skyphusion_ai_embed_removal_from( $from );
 			if ( ! skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credentials, $last ) ) {
-				return;
+				return 0;
 			}
 		} else {
 			$found[ $kind ][] = array( $row['tried'], $read, $row, $here );
@@ -2999,10 +2999,11 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 		}
 		++$sent;
 		if ( ! skyphusion_ai_embed_removal_send( $row, $at < count( $drops ), $ours, $config, $credentials, $last ) ) {
-			return;
+			return 0;
 		}
 	}
 	$stored_one = false;
+	$kept       = 0;
 	foreach ( $stores as list( , , $row ) ) {
 		if ( $stored_one && $send <= skyphusion_ai_embed_clock() - $began ) {
 			break;
@@ -3016,7 +3017,7 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 		if ( null === $post ) {
 			$removed = skyphusion_ai_embed_remove( $row['post_id'], $config, $credentials, '' === $row['account'] ? $row : null );
 			if ( ! empty( $removed['unreached'] ) ) {
-				return;
+				return $kept;
 			}
 			continue;
 		}
@@ -3024,8 +3025,11 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 			skyphusion_ai_embed_adopt_unknown( $row['post_id'], $row['name'] );
 		}
 		$stored = skyphusion_ai_embed_sync_post( $post );
+		if ( 'embedded' === $stored['state'] ) {
+			++$kept;
+		}
 		if ( ! empty( $stored['unreached'] ) ) {
-			return;
+			return $kept;
 		}
 		if ( 'blocked' !== $stored['state'] && 'limit' !== $stored['state'] ) {
 			continue;
@@ -3034,6 +3038,7 @@ function skyphusion_ai_embed_removal_run( $seconds ) {
 			skyphusion_ai_embed_removal_forget( $row['name'] );
 		}
 	}
+	return $kept;
 }
 
 /**
@@ -5833,10 +5838,11 @@ function skyphusion_ai_embed_cli_retry( $assoc_args = array() ) {
 		skyphusion_ai_embed_cli_refuse();
 		return;
 	}
-	skyphusion_ai_embed_retry_removals();
+	// The try of the waiting removals can store posts too.
+	$waited = skyphusion_ai_embed_retry_removals();
 	$result = skyphusion_ai_embed_retry_all( skyphusion_ai_embed_cli_batch( $assoc_args ) );
 	WP_CLI::log( 'embed_state=' . $result['state'] );
-	WP_CLI::log( 'embed_retried=' . (string) $result['retried'] );
+	WP_CLI::log( 'embed_retried=' . (string) ( $waited + $result['retried'] ) );
 	WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 }
 
