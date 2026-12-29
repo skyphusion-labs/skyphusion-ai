@@ -327,7 +327,7 @@ function skyphusion_ai_embed_step_locked() {
  */
 function skyphusion_ai_embed_lock_take( $name = '' ) {
 	$name = '' === $name ? skyphusion_ai_embed_lock_name() : $name;
-	$db = skyphusion_ai_embed_lock_db();
+	$db   = skyphusion_ai_embed_lock_db();
 	if ( null === $db ) {
 		// No database object means a harness, never a live site. There is nothing to lock on.
 		return 'unlocked';

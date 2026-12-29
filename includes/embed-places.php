@@ -306,14 +306,14 @@ function skyphusion_ai_embed_unknown_at( $places ) {
  * one that may hold the entry, and again after Cloudflare accepts the write.
  * Each time is a new write time, because the reply can come late.
  *
- * @param int    $post_id Post id.
- * @param string $account Account id of the request URL.
- * @param string $index   Index name of the request URL.
- * @param int    $count   Passage count now held there.
- * @param string $hash    Hash of the text stored there.
- * @param bool   $always  True to save the place also when it was recorded the same way before.
- * @param bool        $old  True when nothing was written there, so a place on record keeps its time.
- * @param string|null $site Site key that the stored entries hold, an empty string for none, or null to keep the key on record.
+ * @param int         $post_id Post id.
+ * @param string      $account Account id of the request URL.
+ * @param string      $index   Index name of the request URL.
+ * @param int         $count   Passage count now held there.
+ * @param string      $hash    Hash of the text stored there.
+ * @param bool        $always  True to save the place also when it was recorded the same way before.
+ * @param bool        $old     True when nothing was written there, so a place on record keeps its time.
+ * @param string|null $site    Site key that the stored entries hold, an empty string for none, or null to keep the key on record.
  * @return bool False when the record is not saved.
  */
 function skyphusion_ai_embed_place_accepted( $post_id, $account, $index, $count, $hash, $always = false, $old = false, $site = null ) {
