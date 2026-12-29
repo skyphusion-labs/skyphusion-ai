@@ -1245,7 +1245,7 @@ $GLOBALS['step_cron'] = array();
 // A check of the index queues its own event.
 delete_option('skyphusion_ai_embed_check');
 skyphusion_ai_embed_on_step_event();
-expect('the waiting removal ends after one more delete and no step is queued', array(skyphusion_ai_embed_pending_removals(), isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()])), array(array(), false));
+expect('the waiting removal ends after one more delete and no event is queued', array(skyphusion_ai_embed_pending_removals(), isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()]), isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array(array(), false, false));
 
 // The writers and the readers on one path: a stored entry holds the site key,
 // its place is recorded before the reply, and a copy keeps the key it had.
@@ -1330,10 +1330,10 @@ skyphusion_ai_embed_hidden_event();
 expect('the daily check sends a waiting removal', array(pl_held('a:skyphusion-ai'), pl_render()), array(array(), ''));
 pl_waiting();
 skyphusion_ai_embed_removal_ensure();
-expect('a waiting removal queues the step event', isset($GLOBALS['step_cron']['skyphusion_ai_embed_step_event']), true);
+expect('a waiting removal queues the removal event', isset($GLOBALS['step_cron']['skyphusion_ai_embed_removal_event']), true);
 pl_waiting();
 skyphusion_ai_embed_on_index_saved(array('index' => 'other-name'), array('index' => 'skyphusion-ai'));
-expect('a saved index name queues a waiting removal', isset($GLOBALS['step_cron']['skyphusion_ai_embed_step_event']), true);
+expect('a saved index name queues a waiting removal', isset($GLOBALS['step_cron']['skyphusion_ai_embed_removal_event']), true);
 foreach (array('run', 'rebuild', 'reconcile', 'retry') as $pl_command) {
     pl_waiting();
     pl_cli($pl_command);
@@ -1479,7 +1479,7 @@ skyphusion_ai_embed_pending_write(706, $pl_a, 'old-index', 1);
 pl_no_index_record();
 $GLOBALS['step_cron'] = array();
 skyphusion_ai_embed_removal_ensure();
-expect('S2 with no index a row of another index queues the step event', isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()]), true);
+expect('S2 with no index a row of another index queues the removal event', isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()]), true);
 
 pl_fresh();
 skyphusion_ai_worker_save(array('url' => 'https://skyphusion-ai.example.workers.dev', 'secret' => 'fixture', 'revision' => SKYPHUSION_AI_WORKER_REVISION, 'site_key' => skyphusion_ai_embed_site_key(), 'site_url' => skyphusion_ai_worker_site_url(), 'account_id' => $pl_a, 'model' => skyphusion_ai_worker_model(), 'gateway_id' => skyphusion_ai_worker_gateway_env()['id']));
@@ -1596,7 +1596,7 @@ expect('X1 a record with no place is not looked for in an index that is not ours
 expect('X1 that row is not due', skyphusion_ai_embed_removals_due(), array());
 $GLOBALS['step_cron'] = array();
 skyphusion_ai_embed_on_step_event();
-expect('X1 and the step event does not send it or queue again', array(pl_sent('get_by_ids'), isset($GLOBALS['step_cron'][skyphusion_ai_embed_step_hook()])), array(array(), false));
+expect('X1 and the step event does not send it or queue again', array(pl_sent('get_by_ids'), isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array(array(), false));
 pl_fresh();
 pl_write(721, 1);
 skyphusion_ai_embed_fail_set(721, true);

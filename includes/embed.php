@@ -2499,12 +2499,12 @@ function skyphusion_ai_embed_removals_due() {
 }
 
 /**
- * Queue the step event when a removal can be sent and no event is queued.
+ * Queue the removal event when a removal can be sent and no event is queued.
  *
  * @return void
  */
 function skyphusion_ai_embed_removal_ensure() {
-	if ( ! function_exists( 'wp_next_scheduled' ) || wp_next_scheduled( skyphusion_ai_embed_step_hook() ) ) {
+	if ( ! function_exists( 'wp_next_scheduled' ) || wp_next_scheduled( skyphusion_ai_embed_removal_hook() ) ) {
 		return;
 	}
 	// "None can be sent" is kept for 5 minutes, for this account, token and
@@ -2767,6 +2767,28 @@ function skyphusion_ai_embed_removals_split( $rows ) {
  * @return void
  */
 function skyphusion_ai_embed_retry_removals( $seconds = SKYPHUSION_AI_EMBED_RUN_SECONDS ) {
+	// One removal run at a time, so two events do not send one removal twice.
+	$lock = skyphusion_ai_embed_removal_lock_name();
+	$held = skyphusion_ai_embed_lock_take( $lock );
+	if ( '' === $held ) {
+		return;
+	}
+	// The time limit of PHP ends a request without the finally block.
+	register_shutdown_function( 'skyphusion_ai_embed_lock_release', $held, $lock );
+	try {
+		skyphusion_ai_embed_removal_run( $seconds );
+	} finally {
+		skyphusion_ai_embed_lock_release( $held, $lock );
+	}
+}
+
+/**
+ * One removal run. Call skyphusion_ai_embed_retry_removals(), which holds the lock.
+ *
+ * @param int $seconds Seconds in which the run looks for its work.
+ * @return void
+ */
+function skyphusion_ai_embed_removal_run( $seconds ) {
 	$began   = microtime( true );
 	$pending = skyphusion_ai_embed_pending_removals();
 	if ( empty( $pending ) ) {

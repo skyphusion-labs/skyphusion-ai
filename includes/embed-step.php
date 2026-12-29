@@ -42,6 +42,25 @@ function skyphusion_ai_embed_step_hook() {
 }
 
 /**
+ * Cron hook for the next try of waiting removals. It has its own timer, so a
+ * waiting removal does not delay the next step of a run.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_removal_hook() {
+	return 'skyphusion_ai_embed_removal_event';
+}
+
+/**
+ * Option that holds the lock of a removal run.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_removal_lock_name() {
+	return 'skyphusion_ai_embed_removal_lock';
+}
+
+/**
  * Posts in one step when nothing else is saved.
  *
  * @return int
@@ -258,15 +277,16 @@ function skyphusion_ai_embed_lock_db() {
  *
  * The value is a random token, a colon, and the expiry time.
  *
+ * @param string $name Lock option, or empty for the step lock.
  * @return string
  */
-function skyphusion_ai_embed_lock_row() {
+function skyphusion_ai_embed_lock_row( $name = '' ) {
 	$db = skyphusion_ai_embed_lock_db();
 	if ( null === $db ) {
 		return '';
 	}
 	// A direct read on purpose: the lock must not come from the object cache.
-	$value = $db->get_var( $db->prepare( "SELECT option_value FROM {$db->options} WHERE option_name = %s", skyphusion_ai_embed_lock_name() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$value = $db->get_var( $db->prepare( "SELECT option_value FROM {$db->options} WHERE option_name = %s", '' === $name ? skyphusion_ai_embed_lock_name() : $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	return is_string( $value ) ? $value : '';
 }
 
@@ -302,23 +322,25 @@ function skyphusion_ai_embed_step_locked() {
  * with a delete that names the exact value read, so a caller that lost the race
  * cannot remove the winner's fresh lock.
  *
+ * @param string $name Lock option, or empty for the step lock.
  * @return string The value this caller holds, or an empty string when it is busy.
  */
-function skyphusion_ai_embed_lock_take() {
+function skyphusion_ai_embed_lock_take( $name = '' ) {
+	$name = '' === $name ? skyphusion_ai_embed_lock_name() : $name;
 	$db = skyphusion_ai_embed_lock_db();
 	if ( null === $db ) {
 		// No database object means a harness, never a live site. There is nothing to lock on.
 		return 'unlocked';
 	}
 	$value = bin2hex( random_bytes( 8 ) ) . ':' . (string) ( time() + skyphusion_ai_embed_lock_ttl() );
-	if ( 1 === skyphusion_ai_embed_lock_insert( $db, $value ) ) {
+	if ( 1 === skyphusion_ai_embed_lock_insert( $db, $value, $name ) ) {
 		return $value;
 	}
-	$row = skyphusion_ai_embed_lock_row();
+	$row = skyphusion_ai_embed_lock_row( $name );
 	if ( '' === $row || skyphusion_ai_embed_lock_expiry( $row ) > time() ) {
 		return '';
 	}
-	if ( 1 === skyphusion_ai_embed_lock_delete( $db, $row ) && 1 === skyphusion_ai_embed_lock_insert( $db, $value ) ) {
+	if ( 1 === skyphusion_ai_embed_lock_delete( $db, $row, $name ) && 1 === skyphusion_ai_embed_lock_insert( $db, $value, $name ) ) {
 		return $value;
 	}
 	return '';
@@ -329,10 +351,11 @@ function skyphusion_ai_embed_lock_take() {
  *
  * @param object $db    Database object.
  * @param string $value Lock value.
+ * @param string $name  Lock option.
  * @return int Rows added, 1 or 0.
  */
-function skyphusion_ai_embed_lock_insert( $db, $value ) {
-	return (int) $db->query( $db->prepare( "INSERT IGNORE INTO {$db->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", skyphusion_ai_embed_lock_name(), $value ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+function skyphusion_ai_embed_lock_insert( $db, $value, $name ) {
+	return (int) $db->query( $db->prepare( "INSERT IGNORE INTO {$db->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 }
 
 /**
@@ -340,10 +363,11 @@ function skyphusion_ai_embed_lock_insert( $db, $value ) {
  *
  * @param object $db    Database object.
  * @param string $value Lock value the caller holds or read.
+ * @param string $name  Lock option.
  * @return int Rows deleted, 1 or 0.
  */
-function skyphusion_ai_embed_lock_delete( $db, $value ) {
-	return (int) $db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s AND option_value = %s", skyphusion_ai_embed_lock_name(), $value ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+function skyphusion_ai_embed_lock_delete( $db, $value, $name ) {
+	return (int) $db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s AND option_value = %s", $name, $value ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 }
 
 /**
@@ -352,14 +376,15 @@ function skyphusion_ai_embed_lock_delete( $db, $value ) {
  * A step that ran past the expiry finds another step's lock here and leaves it.
  *
  * @param string $held Value returned by skyphusion_ai_embed_lock_take().
+ * @param string $name Lock option, or empty for the step lock.
  * @return void
  */
-function skyphusion_ai_embed_lock_release( $held = '' ) {
+function skyphusion_ai_embed_lock_release( $held = '', $name = '' ) {
 	$db = skyphusion_ai_embed_lock_db();
 	if ( null === $db || '' === $held || 'unlocked' === $held ) {
 		return;
 	}
-	skyphusion_ai_embed_lock_delete( $db, $held );
+	skyphusion_ai_embed_lock_delete( $db, $held, '' === $name ? skyphusion_ai_embed_lock_name() : $name );
 }
 
 /**
@@ -669,30 +694,32 @@ function skyphusion_ai_embed_schedule( $state ) {
 		'removal' => 300,
 	);
 	$wait  = isset( $waits[ $state ] ) ? $waits[ $state ] : 60;
-	skyphusion_ai_embed_schedule_at( time() + $wait );
+	skyphusion_ai_embed_schedule_at( time() + $wait, 'removal' === $state ? skyphusion_ai_embed_removal_hook() : '' );
 }
 
 /**
- * Queue the step event for this time. An event that comes earlier stays.
+ * Queue an event for this time. An event of the same hook that comes earlier stays.
  *
- * There is one step event. A later one is replaced, so a check that is planned
- * does not delay a pass.
+ * There is one step event and one removal event. A later one is replaced, so a
+ * check that is planned does not delay a pass.
  *
- * @param int $when Time.
+ * @param int    $when Time.
+ * @param string $hook Hook, or empty for the step hook.
  * @return void
  */
-function skyphusion_ai_embed_schedule_at( $when ) {
+function skyphusion_ai_embed_schedule_at( $when, $hook = '' ) {
+	$hook = '' === $hook ? skyphusion_ai_embed_step_hook() : $hook;
 	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
 		return;
 	}
-	$next = wp_next_scheduled( skyphusion_ai_embed_step_hook() );
+	$next = wp_next_scheduled( $hook );
 	if ( $next && $next <= $when ) {
 		return;
 	}
 	if ( $next && function_exists( 'wp_clear_scheduled_hook' ) ) {
-		wp_clear_scheduled_hook( skyphusion_ai_embed_step_hook() );
+		wp_clear_scheduled_hook( $hook );
 	}
-	wp_schedule_single_event( $when, skyphusion_ai_embed_step_hook() );
+	wp_schedule_single_event( $when, $hook );
 }
 
 /**
@@ -717,6 +744,17 @@ function skyphusion_ai_embed_on_step_event() {
 	}
 	$result = skyphusion_ai_embed_step();
 	skyphusion_ai_embed_schedule( $result['state'] );
+}
+
+/**
+ * Cron callback for waiting removals. WordPress takes the event out before this
+ * runs, so it is queued again while a removal can be sent.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_on_removal_event() {
+	skyphusion_ai_embed_retry_removals();
+	skyphusion_ai_embed_removal_ensure();
 }
 
 /**
@@ -778,6 +816,7 @@ function skyphusion_ai_embed_rest_step( $request ) {
 
 add_action( 'rest_api_init', 'skyphusion_ai_embed_register_rest' );
 add_action( skyphusion_ai_embed_step_hook(), 'skyphusion_ai_embed_on_step_event' );
+	add_action( skyphusion_ai_embed_removal_hook(), 'skyphusion_ai_embed_on_removal_event' );
 
 /**
  * Transient that carries the busy notice to the next screen load of one admin.

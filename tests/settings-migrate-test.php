@@ -382,6 +382,6 @@ $mig_events = array();
 mig_reset(array(skyphusion_ai_embed_pending_name(5, str_repeat('a', 32), 'skyphusion-ai') => array('count' => 1, 'account' => str_repeat('a', 32), 'index' => 'skyphusion-ai')));
 putenv('CLOUDFLARE_ACCOUNT_ID=' . str_repeat('a', 32));
 skyphusion_ai_activate();
-mig_expect('events: activation queues waiting removals', isset($mig_events[skyphusion_ai_embed_step_hook()]), true);
+mig_expect('events: activation queues waiting removals', isset($mig_events[skyphusion_ai_embed_removal_hook()]), true);
 
 exit($mig_failures > 0 ? 1 : 0);
