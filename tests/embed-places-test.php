@@ -1058,14 +1058,43 @@ pl_answers(pl_worker_reply('https://other.example', array('new-index')));
 $pl_created = true;
 $pl_moved = skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][100]), $pl_created);
 expect('a move to the index that another Worker reads leaves the private post out', array($pl_moved['skipped'], pl_held('a:new-index')), array(1, array()));
+// Issue #355 (N19): when only the target may not hold the post, only the target is emptied.
 pl_fresh();
 pl_private_on();
 pl_store(101, 1);
+$pl_hash = skyphusion_ai_embed_places_stored(101)[0]['hash'];
 pl_answers(pl_worker_reply('https://other.example', array('new-index')));
 pl_hidden_during(101);
+$GLOBALS['pl_log'] = array();
 $pl_created = true;
 skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][101]), $pl_created);
 expect('a post made private during that move leaves the target', pl_held('a:new-index'), array());
+expect('N19 and it stays in the current index', array(pl_held('a:skyphusion-ai'), pl_sent('delete_by_ids'), pl_places(101)), array(array('p101'), array('POST a:new-index delete_by_ids'), array('a:skyphusion-ai:1')));
+expect('N19 the record of the current place does not change', array(skyphusion_ai_embed_places_stored(101)[0]['hash'], skyphusion_ai_embed_hash_get(101)), array($pl_hash, $pl_hash));
+// A delete of the target that does not pass waits, and the current index keeps the post.
+pl_fresh();
+pl_private_on();
+pl_store(102, 1);
+pl_answers(pl_worker_reply('https://other.example', array('new-index')));
+pl_hidden_during(102);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][102]), $pl_created);
+$GLOBALS['pl_fail'] = array();
+$pl_rows = skyphusion_ai_embed_pending_removals();
+expect('N19 a refused delete of the target waits for the target only', array(count($pl_rows), $pl_rows[0]['index'] ?? '', pl_places(102)), array(1, 'new-index', array('a:new-index:1', 'a:skyphusion-ai:1')));
+skyphusion_ai_embed_retry_removals();
+expect('N19 and the retry empties the target', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), pl_places(102), skyphusion_ai_embed_pending_removals()), array(array(), array('p102'), array('a:skyphusion-ai:1'), array()));
+// With a current index that the plugin cannot check, the post leaves each place.
+pl_fresh();
+pl_private_on();
+pl_store(103, 1);
+pl_answers($pl_no_permission, 403);
+pl_hidden_during(103);
+$GLOBALS['pl_log'] = array();
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][103]), $pl_created);
+expect('N19 a current index that cannot be checked is emptied too', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), count(pl_sent('delete_by_ids'))), array(array(), array(), 2));
 // A refused private post does not stop the run for the public post after it.
 pl_fresh();
 pl_private_on();

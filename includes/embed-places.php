@@ -581,6 +581,36 @@ function skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $index
 }
 
 /**
+ * Remove the copy that a move wrote for a post that may be stored in the current
+ * index and not in the target. The record of the current place does not change.
+ *
+ * The target keeps its place and a waiting removal when the delete did not pass,
+ * or when the store had no reply and can still arrive.
+ *
+ * @param int                  $post_id     Post id.
+ * @param array<string, mixed> $credentials Account id and token.
+ * @param string               $account     Account of the store.
+ * @param string               $index       Target index.
+ * @param int                  $count       Highest passage count the target may hold.
+ * @param bool                 $unreached   True when the store had no reply.
+ * @return void
+ */
+function skyphusion_ai_embed_take_back_target( $post_id, $credentials, $account, $index, $count, $unreached ) {
+	$places = skyphusion_ai_embed_places( $post_id );
+	$result = skyphusion_ai_embed_delete_passages( $post_id, $count, $account, $index, $credentials['token'] );
+	$gone   = 'removed' === $result || 'missing' === $result;
+	if ( $gone ) {
+		skyphusion_ai_embed_removal_stamp();
+	}
+	if ( ! $gone || $unreached ) {
+		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count );
+		return;
+	}
+	skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, $account, $index ) );
+	skyphusion_ai_embed_place_drop( $post_id, $account, $index, $places );
+}
+
+/**
  * Passages that the text of a post makes now, or zero.
  *
  * @param int $post_id Post id.

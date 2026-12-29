@@ -5582,8 +5582,15 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	// A post can be hidden or deleted while the copy is on the way.
 	foreach ( array_keys( $copied ) as $post_id ) {
 		if ( ! skyphusion_ai_embed_still_stored( $post_id, 0, $target ) ) {
-			$held = skyphusion_ai_embed_place_count( $post_id, $account, $target );
-			skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $target, $held, is_wp_error( $write ) && skyphusion_ai_embed_unreached( $write ) );
+			$held      = skyphusion_ai_embed_place_count( $post_id, $account, $target );
+			$unreached = is_wp_error( $write ) && skyphusion_ai_embed_unreached( $write );
+			// The reason can apply to the target only, such as a Worker that reads it (issue 355).
+			// A second fresh read for the current index must say that the post can stay there.
+			if ( skyphusion_ai_embed_still_stored( $post_id, 0, $current ) ) {
+				skyphusion_ai_embed_take_back_target( $post_id, $credentials, $account, $target, $held, $unreached );
+			} else {
+				skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $target, $held, $unreached );
+			}
 			unset( $copied[ $post_id ] );
 		}
 	}
