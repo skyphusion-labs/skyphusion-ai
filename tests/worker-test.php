@@ -278,6 +278,24 @@ expect('the edge input has the question limit', strpos($worker_edge, 'maxlength=
 expect('the worker cites a product sku', strpos($worker_script, 'SKU ') !== false, true);
 expect('the worker cites a managed count', strpos($worker_script, ' available.') !== false, true);
 expect('the edge page prints no script tag', stripos($worker_edge, '<script') === false, true);
+// Issue #328, threat model N26. Without the script, a submit sends nothing. A
+// control with no name is in no request, and the method keeps the address.
+expect('the edge form does not use GET', 1 === preg_match('/<form[^>]*\smethod="post"/', $worker_edge), true);
+expect('the edge form has no field that a submit sends', preg_match('/\sname=/', $worker_edge), 0);
+expect('the edge form names no action', preg_match('/\saction=/', $worker_edge), 0);
+// A POST to the PHP handler with no good nonce starts no call.
+$GLOBALS['cfais_bad_nonce'] = true;
+$GLOBALS['cfais_calls'] = 0;
+$_POST = array('skyphusion_ai_assistant_question' => 'linen');
+$worker_refused_post = '';
+try {
+    skyphusion_ai_assistant_handle();
+} catch (RuntimeException $error) {
+    $worker_refused_post = $error->getMessage();
+}
+unset($GLOBALS['cfais_bad_nonce']);
+$_POST = array();
+expect('a form post with no nonce starts no call', array($worker_refused_post, $GLOBALS['cfais_calls']), array('bad_nonce', 0));
 expect('the edge page enqueues the edge script', isset($GLOBALS['cfais_enqueued_scripts']['skyphusion-ai-assistant-edge']), true);
 expect('the edge page draws a product cite', strpos((string) file_get_contents(dirname(__DIR__) . '/assets/js/assistant-edge.js'), 'parsed.citations') !== false, true);
 

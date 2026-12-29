@@ -41,7 +41,7 @@ function skyphusion_ai_privacy_text() {
 	$text = array(
 		esc_html__( 'This site has an assistant that answers questions. It runs on a Cloudflare Worker in the Cloudflare account of the site owner.', 'skyphusion-ai' ),
 		esc_html__( 'When you ask a question, the assistant script sends it from your browser directly to the Worker, with up to 20 earlier questions and answers from the page. Cloudflare receives your IP address and the usual data that a browser sends, such as the browser type and the address of this site.', 'skyphusion-ai' ),
-		esc_html__( 'If that script does not run, your browser sends the question to this website as part of the page address. Server logs can keep it.', 'skyphusion-ai' ),
+		esc_html__( 'If that script does not run, your question does not leave your browser.', 'skyphusion-ai' ),
 		esc_html__( 'The Worker uses your question to find matching pages. It sends the question, the page titles and earlier questions and answers to an AI model through Cloudflare. For a long chat, it can also ask the model for a short summary of the earlier turns.', 'skyphusion-ai' ),
 		sprintf(
 			/* translators: %d: number of seconds that the rate limit counter covers. */

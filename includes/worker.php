@@ -2212,10 +2212,13 @@ function skyphusion_ai_worker_edge_html( $url, $model ) {
 	if ( 10 < $keep ) {
 		$keep = 10;
 	}
-	$html  = '<form class="skyphusion-ai-assistant-edge" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '" data-site="' . esc_attr( skyphusion_ai_embed_site_key() ) . '">';
+	// The browser script sends the question to the Worker. Without the script
+	// the form must send nothing: the input has no name, and the method keeps
+	// the page address as it is.
+	$html  = '<form class="skyphusion-ai-assistant-edge" method="post" data-worker="' . esc_url( $url ) . '" data-keep="' . esc_attr( (string) $keep ) . '" data-site="' . esc_attr( skyphusion_ai_embed_site_key() ) . '">';
 	$html .= '<div class="skyphusion-ai-assistant-transcript"></div>';
 	$html .= '<p><label>' . esc_html__( 'Ask this site', 'skyphusion-ai' ) . ' ';
-	$html .= '<input type="text" name="skyphusion_ai_assistant_question" value="" maxlength="500" /></label></p>';
+	$html .= '<input type="text" value="" maxlength="500" /></label></p>';
 	$html .= '<button type="submit">' . esc_html__( 'Ask', 'skyphusion-ai' ) . '</button>';
 	$html .= '<pre class="skyphusion-ai-assistant-stream"></pre>';
 	$html .= '</form>';
