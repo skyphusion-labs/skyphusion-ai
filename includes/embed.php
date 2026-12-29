@@ -4967,13 +4967,13 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		return skyphusion_ai_embed_reconcile( array() );
 	}
-	$sum            = array(
+	$sum  = array(
 		'state'   => 'reconciled',
 		'removed' => 0,
 		'failed'  => 0,
 		'waiting' => 0,
 	);
-	$walk           = skyphusion_ai_embed_each_batch(
+	$walk = skyphusion_ai_embed_each_batch(
 		function ( $rows ) use ( &$sum ) {
 			$part            = skyphusion_ai_embed_reconcile( $rows );
 			$sum['removed'] += (int) $part['removed'];
