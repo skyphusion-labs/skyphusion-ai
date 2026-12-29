@@ -308,8 +308,8 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 * A removal that waits does not slow a run now. Removals have their own WP-Cron event.
 * A retry of a long list of waiting removals sends the first removals before it reads the rest of the list.
 * If a check finds missing posts and the request ends early, the next event starts the run that the check counted.
-* The check does not skip an entry that has a saved time in the future.
-* When the address of the site changes, a post is stored again at its next save or in the next run, so search can find it. This works for posts stored with 0.9.5 or later. For older ones, run `wp skyphusion-ai embed rebuild`, which spends neurons.
+* The check does not skip an entry that has a saved time more than 5 minutes in the future.
+* When the address of the site changes, a post is stored again at its next save or in the next run, so search can find it. This works for posts stored with 0.9.5 or later. For older ones, run `wp skyphusion-ai embed rebuild`, which spends neurons. Where `WP_HOME` follows the host of the request, a save or a run under another host stores posts again, and the daily limit counts it.
 * `wp skyphusion-ai embed retry` counts each post that it stored.
 * `wp skyphusion-ai embed status --store`, `embed reconcile`, and `related show` say when a read or a removal did not work. Site Health and the status show no count for an index that is not confirmed. A script that reads this output can see new values. They are in docs/embed-cli.md.
 * The Delete index button gives one message for a box that is not selected and another when Cloudflare did not confirm the delete.
