@@ -377,7 +377,27 @@ function skyphusion_ai_embed_text( $post, $fields ) {
 			$parts[] = $part;
 		}
 	}
-	return implode( "\n", $parts );
+	// When no field shows anything, the post has no text. Text that is sent stays as it was.
+	foreach ( $parts as $part ) {
+		if ( ! skyphusion_ai_embed_shows_nothing( $part ) ) {
+			return implode( "\n", $parts );
+		}
+	}
+	return '';
+}
+
+/**
+ * True when a field holds only HTML comments, tags that show nothing and white
+ * space (issue 356). Other tags, a shortcode, a character outside a tag and a
+ * less-than sign that opens no tag count as text. So does a field that the
+ * expression cannot read.
+ *
+ * @param string $part One field.
+ * @return bool
+ */
+function skyphusion_ai_embed_shows_nothing( $part ) {
+	$rest = preg_replace( '/<!--.*?-->|<\/?(?:p|div|span|br|hr|ul|ol|li|a|b|i|u|em|strong|h[1-6]|blockquote|figure|section|article|header|footer|main|aside|nav|table|thead|tbody|tfoot|tr|th|td)(?=[\s\/>])[^<>]*>|\s+/is', '', $part );
+	return '' === $rest;
 }
 
 /**

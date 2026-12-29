@@ -2008,3 +2008,58 @@ foreach (array('refused', 'lost') as $pl_how) {
         expect('N20 ' . $pl_case . ': the next save stores the text again', skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][760])['state'], 'embedded');
     }
 }
+
+// Issue #356 (N22): empty markup is no text, and nothing else is taken for empty.
+$pl_text = static function ($content, $title = '') {
+    return skyphusion_ai_embed_text(array('post_title' => $title, 'post_content' => $content, 'post_excerpt' => ''), array('title', 'content', 'excerpt'));
+};
+foreach (array(
+    '<!-- wp:paragraph --><p></p><!-- /wp:paragraph -->',
+    "<!-- a note\nover two lines -->",
+    "<div class=\"a\"> <span></span><br /><br/>\n<a href=\"/x\"></a></div>",
+    '<H2></H2><ul><li></li></ul>',
+) as $pl_at => $pl_content) {
+    expect('N22 empty markup has no text ' . $pl_at, $pl_text($pl_content), '');
+}
+foreach (array(
+    '<img src="a.jpg" alt="A cat">',
+    '[gallery]',
+    'a < b',
+    '<3',
+    '<p>.</p>',
+    '<iframe src="/x"></iframe>',
+    '<video src="a.mp4"></video>',
+    '<embed src="a.swf">',
+    '<pre></pre><picture></picture>',
+    '<!-- not closed',
+    '<p title="a > b"></p>',
+) as $pl_at => $pl_content) {
+    expect('N22 this is text ' . $pl_at, $pl_text($pl_content), $pl_content);
+}
+$pl_limits = array(ini_get('pcre.jit'), ini_get('pcre.backtrack_limit'));
+ini_set('pcre.jit', '0');
+ini_set('pcre.backtrack_limit', '1000');
+$pl_long = '<!--' . str_repeat('a', 2000000) . '-->';
+expect('N22 a field that the expression cannot read is text', array(strlen($pl_text($pl_long)), preg_last_error() !== PREG_NO_ERROR), array(strlen($pl_long), true));
+ini_set('pcre.jit', $pl_limits[0]);
+ini_set('pcre.backtrack_limit', $pl_limits[1]);
+expect('N22 a title is enough, and the text sent stays as before', $pl_text('<p></p>', 'Title'), "Title\n<p></p>");
+// The text of a post with text is the trimmed fields, as version 0.9.5 made it.
+$pl_changed = array();
+for ($pl_i = 0; $pl_i < 20; $pl_i++) {
+    $pl_fields = array(
+        'post_title' => $pl_i % 3 ? "  Post {$pl_i} " : '',
+        'post_content' => "<!-- wp:paragraph -->\n<p>Body {$pl_i} &amp; more</p>\n<!-- /wp:paragraph -->" . str_repeat(' <p></p>', $pl_i % 4),
+        'post_excerpt' => $pl_i % 2 ? '<p></p>' : '',
+    );
+    $pl_old = implode("\n", array_filter(array_map('trim', array_values($pl_fields)), 'strlen'));
+    if (hash('sha256', skyphusion_ai_embed_text($pl_fields, array('title', 'content', 'excerpt'))) !== hash('sha256', $pl_old)) {
+        $pl_changed[] = $pl_i;
+    }
+}
+expect('N22 the hashes of 20 posts with text do not change', $pl_changed, array());
+// A stored post that now shows nothing is removed.
+pl_fresh();
+pl_store(761, 1);
+$GLOBALS['cfais_posts_by_id'][761] = array_merge($GLOBALS['cfais_posts_by_id'][761], array('post_title' => '', 'post_content' => '<!-- wp:paragraph --><p></p><!-- /wp:paragraph -->', 'post_excerpt' => ''));
+expect('N22 a post that is emptied to empty markup is removed', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][761])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
