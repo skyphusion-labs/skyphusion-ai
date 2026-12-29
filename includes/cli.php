@@ -120,8 +120,8 @@ class Skyphusion_AI_CLI {
 	 *
 	 * [--color=<hex>]
 	 * : Deprecated alias for --accent-color. WP-CLI reserves --color as a global
-	 * : flag and consumes it, so the value is recovered from the raw arguments.
-	 * : Kept working because it shipped. Prefer --accent-color.
+	 * flag and consumes it, so the value is recovered from the raw arguments.
+	 * Kept working because it shipped. Prefer --accent-color.
 	 *
 	 * [--theme=<auto|light|dark>]
 	 * : auto, light, or dark.
