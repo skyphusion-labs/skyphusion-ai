@@ -343,6 +343,19 @@ ck_ready(array(1, 1));
 fu_killed_event();
 skyphusion_ai_embed_check_plan();
 expect('N14 a new plan clears the mark', skyphusion_ai_embed_check()['starting'], 0);
+
+// Issue 382: S3. A clock that was set back leaves saved times in the future.
+function fu_ahead($seconds)
+{
+    ck_ready(array(1, 1));
+    ck_lose(array('p1202'));
+    // ck_ready aged every write by 700 seconds.
+    pl_aged(-700 - $seconds);
+    ck_event();
+    return array((int) skyphusion_ai_embed_cursor()['active'], in_array(1202, pf_hashed(), true));
+}
+expect('S3 an entry saved 10 seconds ahead is still new and is not judged', fu_ahead(10), array(0, true));
+expect('S3 an entry saved one day ahead is judged', fu_ahead(86400), array(1, false));
 unset($GLOBALS['skyphusion_ai_embed_posts']);
 
 $GLOBALS['pl_fail'] = array();

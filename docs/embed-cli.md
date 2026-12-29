@@ -100,7 +100,7 @@ WP-Cron runs the check, so with no WP-Cron there is no check:
 
 - It compares the number of entries in the index with the records of this site.
 - When there are fewer, it asks for the entries by id. One WP-Cron event makes 25 reads, or more for one long post. The next event goes on after about a minute.
-- A write that is less than 10 minutes old is not judged. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one for this index, unless one of the two exceptions above plans another. That check does not read a write that is less than 10 minutes old when it runs.
+- A write that is less than 10 minutes old is not judged. A saved time that is more than 5 minutes in the future counts as old, because only a clock that was set back gives such a time. When a check left one out and every other entry is there, one more check follows after 10 minutes. It is the last one for this index, unless one of the two exceptions above plans another. That check does not read a write that is less than 10 minutes old when it runs.
 - A read with no clear answer changes nothing, and the check tries again after 10 minutes.
 - When entries are not there, it starts one more run, which stores only those posts. The daily embeddings limit counts them.
 - It starts at most 2 such runs in 24 hours for one account and index name. After that it gives the number of posts and stops.

@@ -363,7 +363,9 @@ function skyphusion_ai_embed_check_witness( $check, $token, $count ) {
  * Read the entries of the posts after the saved position.
  *
  * A write that is less than ten minutes old is not judged, and the check notes
- * that it left one out when the position is past that post. The position is
+ * that it left one out when the position is past that post. A saved time that is
+ * more than five minutes in the future comes from a clock that was set back, and
+ * is judged as an old one. The position is
  * saved after each read. A post that needs more reads than one event has is
  * read to its end, so each event moves the position.
  *
@@ -380,6 +382,7 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 	}
 	$start = $check['after'];
 	$until = skyphusion_ai_embed_now( SKYPHUSION_AI_EMBED_CHECK_AGE );
+	$ahead = skyphusion_ai_embed_now( -SKYPHUSION_AI_EMBED_CLOCK_AHEAD );
 	$reads = 0;
 	while ( true ) {
 		$posts = skyphusion_ai_embed_hashed_ids( $check['after'] );
@@ -398,7 +401,7 @@ function skyphusion_ai_embed_check_walk( &$check, $token, $count, $again ) {
 			if ( null === $place ) {
 				continue;
 			}
-			if ( $place['at'] >= $until ) {
+			if ( $place['at'] >= $until && $place['at'] <= $ahead ) {
 				$fresh = 0 === $fresh ? $post_id : $fresh;
 				continue;
 			}
