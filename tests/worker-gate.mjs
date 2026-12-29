@@ -384,8 +384,9 @@ check('a model reply that is not a stream ends with the error event', noStream.t
 // An error inside a stream that does not throw, and a stream with no text.
 const ERRORED = 'data: {"error":"answer"}';
 const piece = 'data: {"response":"One."}';
-async function answerOf(lines) {
-	const stream = new Response(lines.map((line) => line + '\n\n').join('')).body;
+async function answerOf(lines, end = '\n\n') {
+	// end follows the last line.
+	const stream = new Response(lines.join('\n\n') + (lines.length ? end : '')).body;
 	const result = await send(ask, {}, {}, { answerStream: stream });
 	// The first event is the citations.
 	return { text: result.text, events: result.text.split('\n\n').filter((line) => line !== '').slice(1) };
@@ -403,6 +404,12 @@ for (const last of ['{"usage":{"total_tokens":3}}', '{"response":""}', '{"respon
 	const normal = await answerOf([piece, 'data: ' + last, 'data: [DONE]']);
 	check('a normal answer has no error event, last line ' + last, normal.events, ['data: {"text":"One."}']);
 }
+
+// The last line of a stream can end with no newline.
+const second = 'data: {"response":"Two."}';
+check('one piece with no newline is sent with no error event', (await answerOf([piece], '')).events, ['data: {"text":"One."}']);
+check('a last piece with no newline is sent', (await answerOf([piece, second], '')).events, ['data: {"text":"One."}', 'data: {"text":"Two."}']);
+check('a last error line with no newline ends with the one error event', (await answerOf([piece, 'data: {"error":"ZZMARK"}'], '')).events, ['data: {"text":"One."}', ERRORED]);
 
 // A visitor who leaves cancels the model stream.
 let pulls = 0;

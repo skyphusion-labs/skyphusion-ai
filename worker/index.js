@@ -675,10 +675,12 @@ function skyphusionAiEvents(aiStream, pages) {
 				let buffer = '';
 				while (!cancelled && !failed) {
 					const chunk = await reader.read();
-					if (chunk.done) {
+					// A cancel also ends the read. Nothing more is sent then.
+					if (cancelled) {
 						break;
 					}
-					buffer += decoder.decode(chunk.value, { stream: true });
+					// At the end, what is left in the buffer is the last line.
+					buffer += chunk.done ? decoder.decode() + '\n' : decoder.decode(chunk.value, { stream: true });
 					let split = buffer.indexOf('\n');
 					while (split !== -1 && !failed) {
 						const line = buffer.slice(0, split).trim();
@@ -711,6 +713,9 @@ function skyphusionAiEvents(aiStream, pages) {
 							failed = true;
 							reader.cancel().catch(function () {});
 						}
+					}
+					if (chunk.done) {
+						break;
 					}
 				}
 			} catch (error) {
