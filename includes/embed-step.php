@@ -861,6 +861,60 @@ function skyphusion_ai_embed_busy_flag() {
 }
 
 /**
+ * Why the index name is refused now.
+ *
+ * @return string name_taken, name_busy or empty.
+ */
+function skyphusion_ai_embed_name_refused() {
+	$cursor = skyphusion_ai_embed_cursor();
+	return 'blocked' === $cursor['state'] ? $cursor['reason'] : '';
+}
+
+/**
+ * Transient that carries the refused name notice to the next screen load of one admin.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_refused_key() {
+	$user = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+	return 'skyphusion_ai_embed_refused_' . (string) $user;
+}
+
+/**
+ * Remember that a button of this admin started a run that the index name stopped.
+ *
+ * @param array<string, mixed> $result Result of the step.
+ * @return void
+ */
+function skyphusion_ai_embed_refused_flag( $result ) {
+	if ( 'blocked' === ( $result['state'] ?? '' ) && '' !== skyphusion_ai_embed_name_refused() && function_exists( 'set_transient' ) ) {
+		set_transient( skyphusion_ai_embed_refused_key(), 1, 120 );
+	}
+}
+
+/**
+ * Say at the top of the screen that the run was refused, with a link to the field.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_print_refused_notice() {
+	if ( ! skyphusion_ai_embed_admin_allowed() || ! function_exists( 'get_transient' ) || ! get_transient( skyphusion_ai_embed_refused_key() ) ) {
+		return;
+	}
+	if ( function_exists( 'delete_transient' ) ) {
+		delete_transient( skyphusion_ai_embed_refused_key() );
+	}
+	$reason = skyphusion_ai_embed_name_refused();
+	if ( '' === $reason ) {
+		return;
+	}
+	$field = admin_url( 'options-general.php?page=cloudflare-ai-search#skyphusion-ai-embed-index' );
+	echo '<div class="notice notice-warning"><p>' . esc_html__( 'The run was refused.', 'skyphusion-ai' ) . ' ' . esc_html( skyphusion_ai_embed_name_text( $reason ) ) . ' ';
+	echo '<a href="' . esc_url( $field ) . '">' . esc_html__( 'Go to Index name', 'skyphusion-ai' ) . '</a></p></div>';
+}
+add_action( 'admin_notices', 'skyphusion_ai_embed_print_refused_notice' );
+
+/**
  * Say how far the current pass is.
  *
  * @return void

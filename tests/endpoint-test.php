@@ -164,6 +164,7 @@ require __DIR__ . '/embed-places-test.php';
 require __DIR__ . '/embed-proof-test.php';
 require __DIR__ . '/embed-move-test.php';
 require __DIR__ . '/embed-new-index-test.php';
+require __DIR__ . '/embed-refused-name-test.php';
 require __DIR__ . '/embed-check-test.php';
 require __DIR__ . '/status-report-test.php';
 require __DIR__ . '/embed-followup-test.php';
