@@ -60,6 +60,9 @@ function fakeEnv(overrides = {}, options = {}) {
 					return { data: [[1, 2]] };
 				}
 				if (input.stream) {
+					if (options.answerStream) {
+						return options.answerStream;
+					}
 					if (options.answerThrows) {
 						throw new Error('ZZMARK model is gone');
 					}
@@ -113,7 +116,7 @@ function request(body, options = {}) {
 async function send(body, options = {}, env = {}, fake = {}) {
 	const made = fakeEnv(env, fake);
 	const response = await worker.fetch(request(body, options), made.env);
-	const text = await response.text().catch(() => 'THE REPLY STREAM FAILED');
+	const text = await response.text().catch((error) => 'THE REPLY STREAM FAILED: ' + error.message);
 	const ai = made.log.filter((row) => row.kind === 'ai');
 	return {
 		status: response.status,
@@ -377,5 +380,52 @@ check('a cut stream keeps its pieces and ends with one error event', [cut.status
 check('a cut stream has no error text', cut.text.indexOf('ZZMARK'), -1);
 const noStream = await send(ask, {}, { AI: { run: async (model, input) => (input.text ? { data: [[1, 2]] } : {}) } });
 check('a model reply that is not a stream ends with the error event', noStream.text.endsWith('data: {"error":"answer"}\n\n'), true);
+
+// An error inside a stream that does not throw, and a stream with no text.
+const ERRORED = 'data: {"error":"answer"}';
+const piece = 'data: {"response":"One."}';
+async function answerOf(lines) {
+	const stream = new Response(lines.map((line) => line + '\n\n').join('')).body;
+	const result = await send(ask, {}, {}, { answerStream: stream });
+	// The first event is the citations.
+	return { text: result.text, events: result.text.split('\n\n').filter((line) => line !== '').slice(1) };
+}
+const errorOnly = await answerOf(['data: {"error":"ZZMARK capacity"}', 'data: [DONE]']);
+check('an error object in the stream ends with the error event', errorOnly.events, [ERRORED]);
+check('an error object in the stream gives no error text', errorOnly.text.indexOf('ZZMARK'), -1);
+for (const field of ['"error":{"message":"ZZMARK"}', '"errors":[{"message":"ZZMARK"}]']) {
+	const late = await answerOf([piece, 'data: {' + field + '}', 'data: {"response":"Later."}', 'data: {' + field + '}']);
+	check('an error object after some text ends the answer once, ' + field.split(':')[0], late.events, ['data: {"text":"One."}', ERRORED]);
+}
+check('a stream with only the end mark ends with the error event', (await answerOf(['data: [DONE]'])).events, [ERRORED]);
+check('a stream with no line ends with the error event', (await answerOf([])).events, [ERRORED]);
+for (const last of ['{"usage":{"total_tokens":3}}', '{"response":""}', '{"response":"","error":null,"errors":[]}']) {
+	const normal = await answerOf([piece, 'data: ' + last, 'data: [DONE]']);
+	check('a normal answer has no error event, last line ' + last, normal.events, ['data: {"text":"One."}']);
+}
+
+// A visitor who leaves cancels the model stream.
+let pulls = 0;
+let cancelled = false;
+const slow = new ReadableStream({
+	pull(controller) {
+		pulls++;
+		if (pulls === 1) {
+			controller.enqueue(new TextEncoder().encode(piece + '\n\n'));
+			return undefined;
+		}
+		return new Promise(() => {});
+	},
+	cancel() {
+		cancelled = true;
+	},
+}, { highWaterMark: 0 });
+const left = await worker.fetch(request(ask), fakeEnv({}, { answerStream: slow }).env);
+const visitor = left.body.getReader();
+await visitor.read();
+await visitor.read();
+await visitor.cancel();
+await new Promise((resolve) => setTimeout(resolve, 10));
+check('a cancel by the visitor cancels the model stream and reads no more', [cancelled, pulls], [true, 2]);
 
 process.exit(failures > 0 ? 1 : 0);

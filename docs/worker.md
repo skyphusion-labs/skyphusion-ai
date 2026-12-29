@@ -29,6 +29,7 @@ The Worker does not make the call again. The request still counts for the rate l
 When the answer stops after it started, the chat shows the part that came.
 It then shows "The assistant did not finish the answer. Try again later."
 The browser does not send that part as an earlier turn.
+The same applies when the model sends an error inside the answer, or sends no text.
 The chat shows these messages in English.
 A product answer shows the image, the SKU, the stock status, and the managed count.
 The answer links to the product.

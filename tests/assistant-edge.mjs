@@ -78,6 +78,9 @@ const env = {
 				return { data: [[1, 2]] };
 			}
 			if (data.stream) {
+				if (breaks === 'empty') {
+					return new Response('data: [DONE]\n\n').body;
+				}
 				if (breaks === 'model') {
 					return cutStream('data: {"response":"Half an"}\n\n');
 				}
@@ -174,5 +177,12 @@ for (const kind of ['model', 'line']) {
 	const kept = sent[sent.length - 1].turns.map((turn) => turn.question);
 	check('a cut answer is not sent as an earlier turn, cut at the ' + kind, kept.indexOf('cut at the ' + kind), -1);
 }
+
+breaks = 'empty';
+await ask('an empty answer');
+check('an empty answer is shown with a fixed text', transcript.children.slice(-1)[0].textContent, CUT);
+breaks = '';
+await ask('after the empty answer');
+check('an empty answer is not sent as an earlier turn', sent[sent.length - 1].turns.map((turn) => turn.question).indexOf('an empty answer'), -1);
 
 process.exit(failures > 0 ? 1 : 0);

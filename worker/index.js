@@ -654,6 +654,9 @@ function skyphusionAiCors(env) {
 function skyphusionAiEvents(aiStream, pages) {
 	const encoder = new TextEncoder();
 	const decoder = new TextDecoder();
+	let reader = null;
+	// Set when the visitor leaves. Nothing is sent or closed after that.
+	let cancelled = false;
 	return new ReadableStream({
 		async start(controller) {
 			const citations = Array.isArray(pages) ? pages.filter(function (page) {
@@ -662,19 +665,22 @@ function skyphusionAiEvents(aiStream, pages) {
 			if (citations.length) {
 				controller.enqueue(encoder.encode('data: ' + JSON.stringify({ citations: citations }) + '\n\n'));
 			}
-			// A read can fail after the reply started. One event with a fixed code
+			// An answer can fail after the reply started: a read fails, a line
+			// holds an error, or no text comes at all. One event with a fixed code
 			// ends the answer. The error text does not leave the Worker.
+			let failed = false;
+			let pieces = 0;
 			try {
-				const reader = aiStream.getReader();
+				reader = aiStream.getReader();
 				let buffer = '';
-				while (true) {
+				while (!cancelled && !failed) {
 					const chunk = await reader.read();
 					if (chunk.done) {
 						break;
 					}
 					buffer += decoder.decode(chunk.value, { stream: true });
 					let split = buffer.indexOf('\n');
-					while (split !== -1) {
+					while (split !== -1 && !failed) {
 						const line = buffer.slice(0, split).trim();
 						buffer = buffer.slice(split + 1);
 						split = buffer.indexOf('\n');
@@ -686,6 +692,7 @@ function skyphusionAiEvents(aiStream, pages) {
 							continue;
 						}
 						let text = '';
+						let errored = false;
 						try {
 							const parsed = JSON.parse(data);
 							if (typeof parsed.response === 'string') {
@@ -693,18 +700,40 @@ function skyphusionAiEvents(aiStream, pages) {
 							} else if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta && typeof parsed.choices[0].delta.content === 'string') {
 								text = parsed.choices[0].delta.content;
 							}
+							errored = skyphusionAiHasError(parsed);
 						} catch (error) {
 							text = '';
 						}
 						if (text) {
+							pieces++;
 							controller.enqueue(encoder.encode('data: ' + JSON.stringify({ text: text }) + '\n\n'));
+						} else if (errored) {
+							failed = true;
+							reader.cancel().catch(function () {});
 						}
 					}
 				}
 			} catch (error) {
+				failed = true;
+			}
+			if (cancelled) {
+				return;
+			}
+			if (failed || pieces === 0) {
 				controller.enqueue(encoder.encode('data: ' + JSON.stringify({ error: 'answer' }) + '\n\n'));
 			}
 			controller.close();
 		},
+		cancel(reason) {
+			cancelled = true;
+			return reader ? reader.cancel(reason).catch(function () {}) : undefined;
+		},
+	});
+}
+
+// An empty list or a null field is not an error.
+function skyphusionAiHasError(row) {
+	return [row.error, row.errors].some(function (value) {
+		return Array.isArray(value) ? value.length > 0 : Boolean(value);
 	});
 }
