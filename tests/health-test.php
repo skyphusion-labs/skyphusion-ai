@@ -209,6 +209,7 @@ expect('a bad test list still gains the connection', isset($health_repaired['dir
 $GLOBALS['cfais_options']['skyphusion_ai_vectorize'] = array(
     'created' => 1,
     'index' => 'shop',
+    'account' => $health_account,
     'model' => '@cf/baai/bge-large-en-v1.5',
 );
 $health_on = skyphusion_ai_health_tests(array());
@@ -219,6 +220,7 @@ $GLOBALS['skyphusion_ai_health_connector_blocked'] = true;
 $GLOBALS['cfais_options']['skyphusion_ai_vectorize'] = array(
     'created' => 1,
     'index' => 'shop',
+    'account' => $health_account,
     'model' => '@cf/baai/bge-large-en-v1.5',
 );
 $health_calls_before = health_calls();
@@ -232,6 +234,7 @@ health_reset();
 $GLOBALS['cfais_options']['skyphusion_ai_vectorize'] = array(
     'created' => 1,
     'index' => 'shop',
+    'account' => $health_account,
     'model' => '@cf/baai/bge-small-en-v1.5',
 );
 $health_calls_before = health_calls();
@@ -243,6 +246,7 @@ health_reset();
 $GLOBALS['cfais_options']['skyphusion_ai_vectorize'] = array(
     'created' => 1,
     'index' => 'shop',
+    'account' => $health_account,
     'model' => '@cf/baai/bge-large-en-v1.5',
     'limit' => 3000,
     'neurons' => 0,

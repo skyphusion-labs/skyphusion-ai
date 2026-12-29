@@ -425,10 +425,11 @@ expect('the form has a box that must be selected, and the button', array(
     preg_match('/<input type="checkbox" name="skyphusion_ai_embed_delete_confirm" value="1" required \/>/', $ck_part),
     preg_match('/<button type="submit">Delete index<\/button>/', $ck_part),
 ), array(1, 1));
-$ck_not = 'The index was not deleted. Select the box and press Delete index again. If this message comes back, check the Cloudflare account ID and the API token.';
+$ck_box = 'The index was not deleted. Select the box and press Delete index again.';
+$ck_not = 'The index was not deleted. Cloudflare did not confirm the request. Check the Cloudflare account ID and the API token, then press Delete index again.';
 $ck_gone = 'The index is deleted. To store the posts again, save an index name that was never used, then press Run the embedding sync.';
 foreach (array(
-    'the box is not selected' => array(false, null, 0, 'warning', $ck_not, 1),
+    'the box is not selected' => array(false, null, 0, 'warning', $ck_box, 1),
     'the read of the index is refused' => array(true, array('index' => 'refused'), 0, 'warning', $ck_not, 1),
     'the delete is refused' => array(true, array('' => 'refused'), 1, 'warning', $ck_not, 1),
     'the index is not of this site' => array(true, 'foreign', 0, 'warning', skyphusion_ai_embed_not_ours_text(), 1),

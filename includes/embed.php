@@ -4830,13 +4830,16 @@ function skyphusion_ai_embed_handle_delete() {
 		return;
 	}
 	check_admin_referer( 'skyphusion_ai_embed_delete' );
-	$result = skyphusion_ai_embed_delete_index( isset( $_POST['skyphusion_ai_embed_delete_confirm'] ) );
+	$confirmed = isset( $_POST['skyphusion_ai_embed_delete_confirm'] );
+	$result    = skyphusion_ai_embed_delete_index( $confirmed );
 	if ( 'not_ours' === ( $result['reason'] ?? '' ) ) {
 		skyphusion_ai_embed_notice( skyphusion_ai_embed_not_ours_text() );
 	} elseif ( 'deleted' === $result['state'] ) {
 		skyphusion_ai_embed_notice( __( 'The index is deleted. To store the posts again, save an index name that was never used, then press Run the embedding sync.', 'skyphusion-ai' ), true );
+	} elseif ( ! $confirmed ) {
+		skyphusion_ai_embed_notice( __( 'The index was not deleted. Select the box and press Delete index again.', 'skyphusion-ai' ) );
 	} else {
-		skyphusion_ai_embed_notice( __( 'The index was not deleted. Select the box and press Delete index again. If this message comes back, check the Cloudflare account ID and the API token.', 'skyphusion-ai' ) );
+		skyphusion_ai_embed_notice( __( 'The index was not deleted. Cloudflare did not confirm the request. Check the Cloudflare account ID and the API token, then press Delete index again.', 'skyphusion-ai' ) );
 	}
 	skyphusion_ai_embed_redirect();
 }
@@ -4964,19 +4967,24 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		return skyphusion_ai_embed_reconcile( array() );
 	}
-	$sum            = array(
+	$sum  = array(
 		'state'   => 'reconciled',
 		'removed' => 0,
+		'failed'  => 0,
 		'waiting' => 0,
 	);
-	$walk           = skyphusion_ai_embed_each_batch(
+	$walk = skyphusion_ai_embed_each_batch(
 		function ( $rows ) use ( &$sum ) {
 			$part            = skyphusion_ai_embed_reconcile( $rows );
 			$sum['removed'] += (int) $part['removed'];
+			$sum['failed']  += (int) $part['failed'];
 			$sum['waiting'] += (int) $part['waiting'];
 		},
 		$batch
 	);
+	if ( 0 < $sum['failed'] ) {
+		$sum['state'] = 'failed';
+	}
 	$sum['batches'] = $walk['batches'];
 	return $sum;
 }
@@ -5025,6 +5033,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		return array(
 			'state'   => 'off',
 			'removed' => 0,
+			'failed'  => 0,
 			'waiting' => 0,
 		);
 	}
@@ -5033,6 +5042,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		$fields = $config['fields'];
 	}
 	$removed     = 0;
+	$failed      = 0;
 	$credentials = skyphusion_ai_embed_credentials();
 	foreach ( $posts as $post ) {
 		if ( ! is_array( $post ) ) {
@@ -5047,12 +5057,15 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials );
 		if ( 'removed' === $result['state'] ) {
 			++$removed;
+		} elseif ( 'blocked' === $result['state'] ) {
+			++$failed;
 		}
 	}
 	$tally = skyphusion_ai_embed_tally( $posts, skyphusion_ai_embed_config() );
 	return array(
-		'state'   => 'reconciled',
+		'state'   => 0 < $failed ? 'failed' : 'reconciled',
 		'removed' => $removed,
+		'failed'  => $failed,
 		'waiting' => $tally['waiting'],
 	);
 }
@@ -5530,9 +5543,14 @@ function skyphusion_ai_embed_cli_status( $assoc_args ) {
 	if ( ! isset( $assoc_args['store'] ) ) {
 		return;
 	}
+	// Before a run confirms the index, its count can be that of another index.
+	if ( ! skyphusion_ai_embed_index_confirmed( $config ) ) {
+		WP_CLI::log( 'embed_vectors=' . ( empty( $config['created'] ) ? 'not_created' : 'unconfirmed' ) );
+		return;
+	}
 	$count = skyphusion_ai_embed_store_count( $config );
 	if ( null === $count ) {
-		WP_CLI::log( 'embed_vectors=0' );
+		WP_CLI::log( 'embed_vectors=unread' );
 		return;
 	}
 	WP_CLI::log( 'embed_vectors=' . (string) $count );
@@ -5598,6 +5616,7 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
 		$result = skyphusion_ai_embed_reconcile_all( $batch );
 		WP_CLI::log( 'embed_state=' . $result['state'] );
 		WP_CLI::log( 'embed_removed=' . (string) $result['removed'] );
+		WP_CLI::log( 'embed_failed_in_reconcile=' . (string) $result['failed'] );
 		WP_CLI::log( 'embed_waiting=' . (string) $result['waiting'] );
 		WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 		WP_CLI::log( 'embed_called=0' );
