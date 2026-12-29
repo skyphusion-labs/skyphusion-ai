@@ -542,6 +542,14 @@ function skyphusion_ai_health_embeddings() {
 		);
 		return $result;
 	}
+	if ( function_exists( 'skyphusion_ai_embed_index_confirmed' ) && ! skyphusion_ai_embed_index_confirmed( $config ) ) {
+		$result['label']       = __( 'A run is necessary for the Vectorize index', 'skyphusion-ai' );
+		$result['status']      = 'recommended';
+		$result['description'] = skyphusion_ai_health_paragraph(
+			__( 'The index was not checked on the Cloudflare account that is saved now. Press Run. The run checks the account, and creates the index if it is not there.', 'skyphusion-ai' )
+		);
+		return $result;
+	}
 	$status = skyphusion_ai_health_store_status( $config, $credentials );
 	$state  = isset( $status['state'] ) ? (string) $status['state'] : 'unreachable';
 	if ( 'missing' === $state ) {

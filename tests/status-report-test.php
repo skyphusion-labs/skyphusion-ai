@@ -41,3 +41,12 @@ $sr_lines = pl_cli('reconcile');
 // The waiting removals go first in this command, so the post is gone before the selection is read.
 expect('#350 a removal that passes is reconciled', array(array_values(preg_grep('/^embed_(state|failed_in_reconcile)=/', $sr_lines)), pl_places(1221)), array(array('embed_state=reconciled', 'embed_failed_in_reconcile=0'), array()));
 unset($GLOBALS['skyphusion_ai_embed_posts']);
+
+// Issue #347. Site Health does not report a good index before a run confirms it.
+pl_fresh();
+pl_account('b');
+delete_transient('skyphusion_ai_embed_store_status');
+$sr_calls = $GLOBALS['cfais_calls'];
+$sr_health = skyphusion_ai_health_embeddings();
+expect('#347 an unconfirmed index asks for a run, with no request', array($sr_health['status'], $sr_health['label'], $GLOBALS['cfais_calls'] - $sr_calls), array('recommended', 'A run is necessary for the Vectorize index', 0));
+pl_account('a');
