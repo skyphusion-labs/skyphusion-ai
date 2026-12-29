@@ -10,6 +10,8 @@ Add `--store` to also print the index's own vector count.
 That count is `vectorCount` from the index info call.
 The info call is documented at https://developers.cloudflare.com/api/resources/vectorize/.
 `embed_vectors=unread` means that the plugin could not read the count.
+`embed_vectors=unconfirmed` means that the index was not checked on the account that is saved now. The plugin reads no count then.
+`embed_vectors=not_created` means that the settings record no index.
 
 Status also prints where the stored entries are.
 `embed_place_unknown=` counts the posts whose record from 0.9.1 or earlier has no known place.

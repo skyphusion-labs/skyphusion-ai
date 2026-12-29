@@ -5530,6 +5530,11 @@ function skyphusion_ai_embed_cli_status( $assoc_args ) {
 	if ( ! isset( $assoc_args['store'] ) ) {
 		return;
 	}
+	// Before a run confirms the index, its count can be that of another index.
+	if ( ! skyphusion_ai_embed_index_confirmed( $config ) ) {
+		WP_CLI::log( 'embed_vectors=' . ( empty( $config['created'] ) ? 'not_created' : 'unconfirmed' ) );
+		return;
+	}
 	$count = skyphusion_ai_embed_store_count( $config );
 	if ( null === $count ) {
 		WP_CLI::log( 'embed_vectors=unread' );

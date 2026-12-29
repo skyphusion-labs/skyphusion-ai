@@ -16,3 +16,13 @@ function sr_vectors()
 pl_fresh();
 $GLOBALS['pl_fail'] = array('info' => 'refused');
 expect('#339 a count that could not be read is named', sr_vectors(), array('embed_vectors=unread'));
+
+// Issue #348. No count is read before the index is confirmed for the account in use.
+pl_fresh();
+pl_account('b');
+pf_next();
+expect('#348 an index of another account has no count, and no request', array(sr_vectors(), $GLOBALS['pl_log']), array(array('embed_vectors=unconfirmed'), array()));
+pl_fresh();
+pf_config(array('created' => 0));
+pf_next();
+expect('#348 with no index there is no count, and no request', array(sr_vectors(), $GLOBALS['pl_log']), array(array('embed_vectors=not_created'), array()));
