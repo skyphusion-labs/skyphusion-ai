@@ -273,6 +273,8 @@ The plugin reads the site address saved in the Worker first.
 It does not delete a Worker that serves another site.
 It does not delete a Worker that does not name one site.
 If the reply to the delete is lost, the plugin reads the Worker again.
+If the Worker is still there, or the plugin cannot check, the plugin waits 2 seconds and reads one more time.
+The second read decides.
 If the Worker is gone, the removal is done.
 If the Worker is still there, the message says so.
 If the plugin cannot check, the message says that the Worker may be deleted. The saved record stays.
