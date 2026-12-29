@@ -770,6 +770,11 @@ function skyphusion_ai_embed_on_removal_event() {
 	skyphusion_ai_embed_retry_removals();
 	if ( array() === skyphusion_ai_embed_removals_due() && function_exists( 'wp_clear_scheduled_hook' ) ) {
 		wp_clear_scheduled_hook( skyphusion_ai_embed_removal_hook() );
+		// Another request can write a removal, and queue its event, before the
+		// clear. It saves its row first, so a second read finds it.
+		if ( array() !== skyphusion_ai_embed_removals_due() ) {
+			skyphusion_ai_embed_schedule( 'removal' );
+		}
 	}
 }
 

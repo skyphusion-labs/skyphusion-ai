@@ -276,6 +276,15 @@ $GLOBALS['step_cron'] = array();
 skyphusion_ai_embed_on_removal_event();
 expect('NB1 a removal for another account cannot be sent, and no event stays queued', array(count(skyphusion_ai_embed_pending_removals()), isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array(1, false));
 
+fu_waiting();
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['step_cron'] = array();
+$GLOBALS['step_before_clear'] = static function () {
+    skyphusion_ai_embed_pending_write(5002, str_repeat('a', 32), 'skyphusion-ai', 1);
+};
+skyphusion_ai_embed_on_removal_event();
+expect('D1 a removal written before the clear still has an event', array(isset($GLOBALS['step_before_clear']), count(skyphusion_ai_embed_pending_removals()), isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()])), array(false, 1, true));
+
 // N9: 300 removals, and the first 250 are always refused. Removal 251 is sent.
 pf_rows(array_fill(0, 300, true));
 $GLOBALS['pl_refused_ids'] = array_map(static function ($id) {
