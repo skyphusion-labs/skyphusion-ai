@@ -65,6 +65,7 @@ If the daily embeddings limit stops a step, the last line is `embed_state=limit`
 A run that stopped resumes at the saved id.
 If a post could not be stored or removed, the last line is `embed_state=failed`.
 `embed_failed_in_run=` gives the number of those posts, and a rebuild is not marked as done.
+<a id="a-new-index-can-refuse-a-write"></a>
 For some seconds after an index is made, Cloudflare can refuse a write to it.
 In the first two minutes the command then waits 20 seconds and tries the same post again, at most 6 times in one run.
 If the index is still not ready, the last line is `embed_state=wait`, and WP-Cron goes on in about a minute.
@@ -157,7 +158,7 @@ Each row can say why it matches.
 The why line uses terms stored on the vectors, or the stored score.
 It does not call a model.
 
-There is no WP-CLI command for backfill, translation, or usage.
+No command of this plugin does backfill, translation, or usage.
 
 ## Run a step with no WP-CLI
 
@@ -201,7 +202,7 @@ When Cloudflare gives no clear answer, the store waits for the next retry.
 5. Deploy the assistant Worker again, if you use it.
 
 The run stores all posts again. For about five minutes after it, search and the assistant can miss pages.
-Each try that Cloudflare refuses can use the model for that post again, and it counts to the daily limit.
+A [new index can refuse a write](#a-new-index-can-refuse-a-write). Each try that Cloudflare refuses can use the model for that post again, and it counts to the daily limit.
 When two sites share one index, do these steps on both sites, with a different name on each.
 
 Version 0.9.3 and earlier have no Delete index button.
@@ -210,8 +211,10 @@ Remove the assistant Worker, then use Reset. Reset keeps the index in Cloudflare
 Reset clears the settings of this plugin and the saved prompts.
 It clears the usage counts, the search log and its insights, the assistant chats, and the activity list.
 It clears the backfill progress, the position of a run, the Worker records, the caches, and its other upkeep records.
-It also removes the approval of the Cloudflare connector for this plugin, and it stops the scheduled backfill.
-Reset keeps the text that the plugin wrote on posts, the records on each post, and a credential in `wp-config.php`.
+It also removes the approval of the Cloudflare connector for this plugin, and it turns the scheduled backfill off.
+Reset also turns off the daily task for waiting removals, until an index is made again.
+Reset keeps the text that the plugin wrote on posts and the records on each post.
+It keeps the API token that is saved on the Connectors screen, and a credential in `wp-config.php`.
 Reset also keeps the plugin's own record of that index: the account ID, the index name, the creation time, and the marks of this install and this site. It keeps the list of waiting removals and the time of the last removal too.
 With these records the plugin can still know its index and end the removals after you save the account again. Uninstall deletes them.
 Save the account ID, the other settings and the new index name, then go on from step 4.
