@@ -51,6 +51,7 @@ const REFUSALS = Object.freeze({
 	model: [503, 'The assistant has no model.'],
 	limiter: [503, 'The assistant is not available.'],
 	lookup: [503, 'The assistant cannot search this site now. Try again later.'],
+	answer: [503, 'The assistant cannot answer now. Try again later.'],
 });
 
 function skyphusionAiRefuse(name, headers) {
@@ -335,11 +336,19 @@ export default {
 			prompt += '\n' + earlier;
 		}
 		const runModel = skyphusionAiTextModel(env, model);
-		const aiStream = await skyphusionAiRun(env, runModel, {
-			messages: [{ role: 'user', content: prompt }],
-			stream: true,
-			max_tokens: ANSWER_MAX_TOKENS,
-		}, 'text', 'assistant', model);
+		// The catch is here, after each check above. A failed call is not made
+		// again, and its error text does not leave the Worker.
+		let aiStream;
+		try {
+			aiStream = await skyphusionAiRun(env, runModel, {
+				messages: [{ role: 'user', content: prompt }],
+				stream: true,
+				max_tokens: ANSWER_MAX_TOKENS,
+			}, 'text', 'assistant', model);
+		} catch (error) {
+			return skyphusionAiRefuse('answer', headers);
+		}
+
 		headers.set('content-type', 'text/event-stream; charset=utf-8');
 		headers.set('cache-control', 'no-cache');
 		return new Response(skyphusionAiEvents(aiStream, pages), { headers: headers });
@@ -653,41 +662,47 @@ function skyphusionAiEvents(aiStream, pages) {
 			if (citations.length) {
 				controller.enqueue(encoder.encode('data: ' + JSON.stringify({ citations: citations }) + '\n\n'));
 			}
-			const reader = aiStream.getReader();
-			let buffer = '';
-			while (true) {
-				const chunk = await reader.read();
-				if (chunk.done) {
-					break;
-				}
-				buffer += decoder.decode(chunk.value, { stream: true });
-				let split = buffer.indexOf('\n');
-				while (split !== -1) {
-					const line = buffer.slice(0, split).trim();
-					buffer = buffer.slice(split + 1);
-					split = buffer.indexOf('\n');
-					if (!line.startsWith('data:')) {
-						continue;
+			// A read can fail after the reply started. One event with a fixed code
+			// ends the answer. The error text does not leave the Worker.
+			try {
+				const reader = aiStream.getReader();
+				let buffer = '';
+				while (true) {
+					const chunk = await reader.read();
+					if (chunk.done) {
+						break;
 					}
-					const data = line.slice(5).trim();
-					if (data === '[DONE]') {
-						continue;
-					}
-					let text = '';
-					try {
-						const parsed = JSON.parse(data);
-						if (typeof parsed.response === 'string') {
-							text = parsed.response;
-						} else if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta && typeof parsed.choices[0].delta.content === 'string') {
-							text = parsed.choices[0].delta.content;
+					buffer += decoder.decode(chunk.value, { stream: true });
+					let split = buffer.indexOf('\n');
+					while (split !== -1) {
+						const line = buffer.slice(0, split).trim();
+						buffer = buffer.slice(split + 1);
+						split = buffer.indexOf('\n');
+						if (!line.startsWith('data:')) {
+							continue;
 						}
-					} catch (error) {
-						text = '';
-					}
-					if (text) {
-						controller.enqueue(encoder.encode('data: ' + JSON.stringify({ text: text }) + '\n\n'));
+						const data = line.slice(5).trim();
+						if (data === '[DONE]') {
+							continue;
+						}
+						let text = '';
+						try {
+							const parsed = JSON.parse(data);
+							if (typeof parsed.response === 'string') {
+								text = parsed.response;
+							} else if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta && typeof parsed.choices[0].delta.content === 'string') {
+								text = parsed.choices[0].delta.content;
+							}
+						} catch (error) {
+							text = '';
+						}
+						if (text) {
+							controller.enqueue(encoder.encode('data: ' + JSON.stringify({ text: text }) + '\n\n'));
+						}
 					}
 				}
+			} catch (error) {
+				controller.enqueue(encoder.encode('data: ' + JSON.stringify({ error: 'answer' }) + '\n\n'));
 			}
 			controller.close();
 		},

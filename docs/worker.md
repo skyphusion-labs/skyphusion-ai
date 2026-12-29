@@ -23,7 +23,13 @@ The embedding call and the rate limit still apply.
 When the Worker cannot search, for example when the index does not exist, it answers with status 503.
 The chat shows "The assistant cannot search this site now. Try again later."
 Member search then reports that it is not available. It does not report an empty list.
-The Worker sends both messages in English.
+When the text model call fails before the answer starts, the Worker answers with status 503.
+The chat shows "The assistant cannot answer now. Try again later."
+The Worker does not make the call again. The request still counts for the rate limit.
+When the answer stops after it started, the chat shows the part that came.
+It then shows "The assistant did not finish the answer. Try again later."
+The browser does not send that part as an earlier turn.
+The chat shows these messages in English.
 A product answer shows the image, the SKU, the stock status, and the managed count.
 The answer links to the product.
 It does not add the product to the cart.
@@ -253,9 +259,9 @@ A plugin update, a reset or a changed setting does not change a live Worker.
 The old script and its values stay live until you deploy again or remove it.
 The site sends visitors and member search only to a Worker that this version, or a later one, deployed for the present Site Address.
 The settings screen says when the live Worker is behind.
-A Worker that version 0.9.2, 0.9.3 or 0.9.4 deployed stays in use after an update.
+A Worker that version 0.9.2 to 0.9.5 deployed stays in use after an update.
 The settings screen says that it is behind.
-It does not give the answers for a missing page or a missing index until you deploy again.
+It gets the changes of the Worker script only when you deploy again.
 
 To remove the Worker, select Remove the Worker on the settings screen.
 You can also run `wp skyphusion-ai worker remove`.
