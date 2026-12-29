@@ -52,7 +52,63 @@ ASSISTANT_A11Y_PLANT='assets/js/assistant-stream.js:if (sending) {=>if (false) {
 
 That command must exit 1 and print `FAIL A duplicate submission sent a request.` Without the variable, the script must exit 0.
 
+## WordPress runtime test
+
+`tests/wp-runtime-smoke.sh` installs WordPress and WooCommerce in a temporary directory, installs the plugin from a commit, and runs the runtime checks. CI runs it in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). You can run it on your computer.
+
 `tests/wp-runtime-smoke.sh` checks a sha256 for each downloaded archive (WordPress, WooCommerce, themes, and the published plugin). The table is `pinned_sha256` in that script. A version with no entry exits 2. A hash mismatch exits 1. Add a hash only from a file you downloaded yourself.
+
+You need:
+
+- PHP 8 with `mysqli`, plus `bash`, `curl`, `git`, and `unzip`.
+- A MySQL server. CI uses MySQL 8.4. The steps below start a temporary server from the `mysqld` program, so you do not need a server that runs all the time.
+- An internet connection for the downloads.
+
+The test reads the commit `HEAD`, not your working tree. Commit your change first, or set `SKYPHUSION_RUNTIME_REF`. The test uses port 8091. Set `SKYPHUSION_RUNTIME_PORT` to use another port. Set `SKYPHUSION_RUNTIME_PHP` to choose the PHP program.
+
+Run these commands from the root of the repository, in one shell.
+
+1. Get the WP-CLI version that CI uses, and check it.
+
+```bash
+work="$(mktemp -d /tmp/skyphusion-db.XXXXXX)"
+curl --fail --location https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar -o "$work/wp-cli.phar"
+echo "9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161  $work/wp-cli.phar" | shasum -a 256 -c -
+```
+
+2. Start a temporary database server with an empty database. The server listens on a socket only. The password is a test value.
+
+```bash
+mysqld --no-defaults --initialize-insecure --datadir="$work/data"
+mysqld --no-defaults --datadir="$work/data" --socket="$work/s.sock" --skip-networking --mysqlx=OFF >"$work/server.log" 2>&1 &
+for _ in $(seq 60); do mysqladmin --no-defaults --socket="$work/s.sock" -uroot ping >/dev/null 2>&1 && break; sleep 1; done
+mysql --no-defaults --socket="$work/s.sock" -uroot -e "CREATE DATABASE skyphusion_smoke; CREATE USER smoke@localhost IDENTIFIED BY 'fixture-db-password'; GRANT ALL ON skyphusion_smoke.* TO smoke@localhost;"
+```
+
+3. Run the test.
+
+```bash
+SKYPHUSION_RUNTIME_WORDPRESS=7.2 \
+SKYPHUSION_RUNTIME_WOOCOMMERCE=11.4.1 \
+SKYPHUSION_RUNTIME_CLIENT=ready \
+SKYPHUSION_RUNTIME_DB_NAME=skyphusion_smoke \
+SKYPHUSION_RUNTIME_DB_HOST="localhost:$work/s.sock" \
+SKYPHUSION_RUNTIME_DB_USER=smoke \
+SKYPHUSION_RUNTIME_DB_PASSWORD=fixture-db-password \
+SKYPHUSION_RUNTIME_WP_CLI="$work/wp-cli.phar" \
+bash tests/wp-runtime-smoke.sh
+```
+
+The other CI pair is `SKYPHUSION_RUNTIME_WORDPRESS=6.4`, `SKYPHUSION_RUNTIME_WOOCOMMERCE=8.5.2`, and `SKYPHUSION_RUNTIME_CLIENT=ai_client_missing`. CI runs that pair with PHP 8.0.
+
+The database must be empty at the start of each run. Drop and create it again before a second run.
+
+4. Stop the server and remove the files.
+
+```bash
+mysqladmin --no-defaults --socket="$work/s.sock" -uroot shutdown
+rm -r -- "$work"
+```
 
 ## Plugin Check
 
