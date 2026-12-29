@@ -4830,13 +4830,16 @@ function skyphusion_ai_embed_handle_delete() {
 		return;
 	}
 	check_admin_referer( 'skyphusion_ai_embed_delete' );
-	$result = skyphusion_ai_embed_delete_index( isset( $_POST['skyphusion_ai_embed_delete_confirm'] ) );
+	$confirmed = isset( $_POST['skyphusion_ai_embed_delete_confirm'] );
+	$result    = skyphusion_ai_embed_delete_index( $confirmed );
 	if ( 'not_ours' === ( $result['reason'] ?? '' ) ) {
 		skyphusion_ai_embed_notice( skyphusion_ai_embed_not_ours_text() );
 	} elseif ( 'deleted' === $result['state'] ) {
 		skyphusion_ai_embed_notice( __( 'The index is deleted. To store the posts again, save an index name that was never used, then press Run the embedding sync.', 'skyphusion-ai' ), true );
+	} elseif ( ! $confirmed ) {
+		skyphusion_ai_embed_notice( __( 'The index was not deleted. Select the box and press Delete index again.', 'skyphusion-ai' ) );
 	} else {
-		skyphusion_ai_embed_notice( __( 'The index was not deleted. Select the box and press Delete index again. If this message comes back, check the Cloudflare account ID and the API token.', 'skyphusion-ai' ) );
+		skyphusion_ai_embed_notice( __( 'The index was not deleted. Cloudflare did not confirm the request. Check the Cloudflare account ID and the API token, then press Delete index again.', 'skyphusion-ai' ) );
 	}
 	skyphusion_ai_embed_redirect();
 }
