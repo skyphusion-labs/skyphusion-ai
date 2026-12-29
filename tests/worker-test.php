@@ -332,6 +332,11 @@ $GLOBALS['cfais_bodies'] = array(isset($worker_member_reply['body']) ? $worker_m
 $GLOBALS['cfais_calls'] = 0;
 $worker_real_pages = skyphusion_ai_worker_retrieve('linen hop');
 expect('the site reads the real Worker reply', isset($worker_real_pages[0]['title']) ? $worker_real_pages[0]['title'] : '', 'Linen shirt');
+// Issue #376, threat model N12. A failed lookup is blocked, never an empty list.
+$GLOBALS['cfais_bodies'] = array('The assistant cannot search this site now. Try again later.');
+$GLOBALS['cfais_statuses'] = array(503);
+expect('the site reads a failed lookup as blocked', skyphusion_ai_worker_retrieve('linen hop'), array('state' => 'blocked'));
+$GLOBALS['cfais_statuses'] = array();
 // The Worker counts UTF-16 units. A long search stays inside its limit.
 expect('a long search is cut to 500', strlen(skyphusion_ai_worker_question(str_repeat('a', 600))), 500);
 expect('a wide character counts as two', skyphusion_ai_worker_question(str_repeat("\u{1F600}", 300)), str_repeat("\u{1F600}", 250));
@@ -463,6 +468,9 @@ expect('an older revision reads as behind', skyphusion_ai_worker_stale(), true);
 // Issue #303. The live Worker of 0.9.1 has revision 1 and old code.
 update_option('skyphusion_ai_worker', array_merge($worker_now, array('revision' => 1)), false);
 expect('revision 1 reads as behind', skyphusion_ai_worker_stale_text() !== '', true);
+// Issues #354 and #376. The Worker of 0.9.4 still answers, and reads as behind.
+update_option('skyphusion_ai_worker', array_merge($worker_now, array('revision' => 2)), false);
+expect('revision 2 reads as behind and stays in use', array(skyphusion_ai_worker_stale_text() !== '', skyphusion_ai_worker_current_url() !== ''), array(true, true));
 update_option('skyphusion_ai_worker', array_merge($worker_now, array('model' => '@cf/other/model')), false);
 expect('another model reads as behind', skyphusion_ai_worker_stale(), true);
 update_option('skyphusion_ai_worker', $worker_now, false);
@@ -690,8 +698,6 @@ expect('that also clears the record', get_option('skyphusion_ai_worker', array()
 $worker_keeps = array(
     'a refused read' => array(array($worker_refused), array(403), 1),
     'a 404 with another code' => array(array('{"success":false,"errors":[{"code":7003,"message":"Refused"}]}'), array(404), 1),
-    'a refused delete' => array(array($worker_ours, $worker_refused), array(200, 403), 2),
-    'a server error on the delete' => array(array($worker_ours, $worker_refused), array(200, 502), 2),
 );
 foreach ($worker_keeps as $worker_case => $worker_how) {
     $worker_result = $worker_remove($worker_how[0], $worker_how[1]);
@@ -700,6 +706,58 @@ foreach ($worker_keeps as $worker_case => $worker_how) {
     expect($worker_case . ' keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
     expect($worker_case . ' stops there', $GLOBALS['cfais_calls'], $worker_how[2]);
     expect($worker_case . ' releases the lock', $GLOBALS['cfais_locks'], array());
+}
+
+// Issue #343, S4. A refused delete shows fixed text and the code only.
+foreach (array('a Cloudflare code' => array('{"success":false,"errors":[{"code":10000,"message":"Authentication error ZZMARK"}]}', 'error code 10000.'), 'no code' => array($worker_refused, 'error code 403.')) as $worker_case => $worker_how) {
+    $worker_result = $worker_remove(array($worker_ours, $worker_how[0]), array(200, 403));
+    expect('a refused delete with ' . $worker_case . ' names it', is_wp_error($worker_result) && 0 === strpos($worker_result->message, 'Cloudflare refused the delete, with ' . $worker_how[1]), true);
+    expect('a refused delete with ' . $worker_case . ' shows no Cloudflare text', 1 === preg_match('/ZZMARK|Refused/', $worker_result->message), false);
+    expect('a refused delete with ' . $worker_case . ' keeps the record and reads no more', array(get_option('skyphusion_ai_worker', array()), $GLOBALS['cfais_calls']), array($worker_record, 2));
+}
+
+// Issue #343, threat model N13. The reply to the delete is lost, so the Worker
+// is read again. Only a missing script counts as removed. $after is the reply
+// to that second read, or null when it gets no reply either.
+$worker_lost_delete = static function ($after, $after_status = 200, array $lost = array('transport')) use ($worker_remove, $worker_ours) {
+    $seen = 0;
+    $GLOBALS['cfais_after_request'] = static function ($url, $args) use (&$seen, $after, $lost) {
+        $seen++;
+        $dead = ('DELETE' === $args['method'] && array('transport') === $lost) || (3 === $seen && null === $after);
+        return $dead ? new WP_Error('http_request_failed', 'ZZMARK') : null;
+    };
+    $bodies = array($worker_ours);
+    $statuses = array(200);
+    if (array('transport') !== $lost) {
+        $bodies[] = $lost[1];
+        $statuses[] = $lost[0];
+    }
+    if (null !== $after) {
+        $bodies[] = $after;
+        $statuses[] = $after_status;
+    }
+    $result = $worker_remove($bodies, $statuses);
+    unset($GLOBALS['cfais_after_request']);
+    return $result;
+};
+foreach (array('no reply' => array('transport'), 'a 502' => array(502, $worker_refused), 'an unreadable 200' => array(200, '<html>Gateway</html>')) as $worker_case => $worker_lost_how) {
+    expect('a delete with ' . $worker_case . ' and a Worker that is gone is removed', $worker_lost_delete($worker_none, 404, $worker_lost_how), true);
+    expect('a delete with ' . $worker_case . ' is read again', array($GLOBALS['cfais_request_urls'], get_option('skyphusion_ai_worker', array())), array(array($worker_script_url . '/settings', $worker_script_url, $worker_script_url . '/settings'), array()));
+}
+$worker_after = array(
+    'no reply' => array(null, 200, 'The Worker may be deleted.'),
+    'a server error' => array($worker_refused, 503, 'The Worker may be deleted.'),
+    'a 404 with another code' => array('{"success":false,"errors":[{"code":7003,"message":"ZZMARK"}]}', 404, 'The Worker may be deleted.'),
+    'no site address' => array('{"success":true,"result":{"bindings":[]}}', 200, 'The Worker may be deleted.'),
+    'this site' => array($worker_ours, 200, 'The Worker is still live.'),
+    'another site' => array($worker_binding('https://other.example'), 200, 'serves another site, other.example.'),
+);
+foreach ($worker_after as $worker_case => $worker_how) {
+    $worker_result = $worker_lost_delete($worker_how[0], $worker_how[1]);
+    expect('a lost delete then ' . $worker_case . ' says so', is_wp_error($worker_result) && false !== strpos($worker_result->message, $worker_how[2]), true);
+    expect('a lost delete then ' . $worker_case . ' shows no remote text', strpos($worker_result->message, 'ZZMARK'), false);
+    expect('a lost delete then ' . $worker_case . ' keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
+    expect('a lost delete then ' . $worker_case . ' releases the lock', $GLOBALS['cfais_locks'], array());
 }
 
 $worker_result = $worker_remove(array($worker_binding('https://other.example'), $worker_gone));
@@ -969,6 +1027,21 @@ skyphusion_ai_worker_handle_remove();
 ob_start();
 skyphusion_ai_worker_render();
 expect('the screen shows why the removal failed', strpos((string) ob_get_clean(), 'The Worker was not removed. Refused') !== false, true);
+// Issue #343. The screen must not say "not removed" when that is not known.
+$GLOBALS['cfais_bodies'] = array($worker_ours);
+$GLOBALS['cfais_statuses'] = array(200);
+$worker_seen = 0;
+$GLOBALS['cfais_after_request'] = static function () use (&$worker_seen) {
+    return 1 < ++$worker_seen ? new WP_Error('http_request_failed', 'lost') : null;
+};
+skyphusion_ai_worker_handle_remove();
+unset($GLOBALS['cfais_after_request']);
+$GLOBALS['cfais_statuses'] = array();
+ob_start();
+skyphusion_ai_worker_render();
+$worker_unsure_screen = (string) ob_get_clean();
+expect('the screen says the Worker may be deleted', strpos($worker_unsure_screen, 'The Worker may be deleted. Select Remove the Worker again.') !== false, true);
+expect('that screen does not say it was not removed', strpos($worker_unsure_screen, 'The Worker was not removed.'), false);
 $GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
 skyphusion_ai_worker_handle_remove();
 ob_start();

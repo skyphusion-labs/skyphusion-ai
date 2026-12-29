@@ -306,4 +306,37 @@ for (const url of ['https://ex.com/ab', 'https://ex.com/']) {
 }
 check('a host in another form is the same host', await kept('https://b\u00fccher.example', 'https://xn--bcher-kva.example/x'), true);
 
+// Issue #354. With no page left, the answer is fixed and no text model runs.
+const NOPAGE = 'data: {"text":"No page on this site matches that question."}\n\n';
+for (const [name, list] of [['no match', []], ['only another site', [{ post_id: 1, title: 'theirs', url: SITE + '/x', site: 'other.example' }]]]) {
+	const none = await send({ question: 'ZZMARK', turns: rows(20), keep: 10 }, {}, rowsOf(list));
+	check('with ' + name + ' the answer is fixed', [none.status, none.text], [200, NOPAGE]);
+	check('with ' + name + ' only the embedding model runs', none.ai.map((call) => (call.input.text ? 'embed' : 'text')), ['embed']);
+}
+check('with no match the site call still gets an empty list', await retrieved([]), []);
+
+// Issue #376, threat model N12. A failed lookup is not "no pages", and its
+// error text stays in the Worker.
+const LOOKUP = 'The assistant cannot search this site now. Try again later.';
+const gone = () => { throw new Error('VECTOR_QUERY_ERROR (code = 3005): ZZMARK index does not exist'); };
+const okRun = fakeEnv().env.AI.run;
+const broken = {
+	'a missing index': { VECTORIZE: { query: async () => gone() } },
+	'a failed embedding call': { AI: { run: async (model, input, extra) => (input.text ? gone() : okRun(model, input, extra)) } },
+	'an embedding reply with no vector': { AI: { run: async () => ({}) } },
+	'a query reply with no list': { VECTORIZE: { query: async () => ({}) } },
+	'no index binding': { VECTORIZE: undefined },
+};
+for (const [name, env] of Object.entries(broken)) {
+	for (const [kind, result] of [
+		['chat', await send(ask, {}, env)],
+		['site call', await send(retrieve, { headers: { Origin: null, 'x-skyphusion-worker': SECRET } }, env)],
+	]) {
+		check(kind + ' with ' + name + ' gives the fixed refusal', [result.status, result.text], [503, LOOKUP]);
+		check(kind + ' with ' + name + ' makes no text call', result.ai.filter((call) => call.input.messages).length, 0);
+	}
+}
+const overWithNoIndex = await send(ask, {}, broken['a missing index'], { client: false });
+await refused('a missing index does not pass the rate limit', overWithNoIndex, 429, RATE);
+
 process.exit(failures > 0 ? 1 : 0);

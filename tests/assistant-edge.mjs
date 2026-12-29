@@ -47,6 +47,9 @@ const sent = [];
 const statuses = [];
 let reply = '';
 let refuse = false;
+// A page with no title and no address. The Worker answers, and sends no citation list.
+const page = { matches: [{ metadata: { post_id: 1, site: 'shop.example' } }] };
+let found = () => page;
 const limiter = { limit: async () => ({ success: !refuse }) };
 const env = {
 	ALLOWED_ORIGIN: 'https://shop.example',
@@ -54,8 +57,12 @@ const env = {
 	MODEL: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 	RL_CLIENT: limiter,
 	RL_GLOBAL: limiter,
+	VECTORIZE: { query: async () => found() },
 	AI: {
 		run: async (model, data) => {
+			if (data.text) {
+				return { data: [[1, 2]] };
+			}
 			if (data.stream) {
 				return new Response('data: ' + JSON.stringify({ response: reply }) + '\n\n').body;
 			}
@@ -124,5 +131,14 @@ check('a page of another site shows the refusal, not an answer', transcript.chil
 env.SITE_KEY = 'shop.example';
 await ask('again');
 check('a refusal is not kept as a turn', sent[sent.length - 1].turns[19].question, 'question 22');
+
+// Issues #354 and #376. The edge form shows both new replies.
+const last = () => transcript.children[transcript.children.length - 1].textContent;
+found = () => ({ matches: [] });
+await ask('nothing here');
+check('the fixed answer for no page is shown', last(), 'No page on this site matches that question.');
+found = () => { throw new Error('index does not exist'); };
+await ask('no index');
+check('a short message is shown for a missing index', last(), 'The assistant cannot search this site now. Try again later.');
 
 process.exit(failures > 0 ? 1 : 0);

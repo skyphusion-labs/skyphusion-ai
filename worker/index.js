@@ -30,6 +30,9 @@ const SUMMARY_MAX_TOKENS = 120;
 const SUMMARY_MAX_CHARS = 400;
 const RATE_KEY = 'skyphusion-ai';
 
+// The whole answer when the lookup finds no page. No text model call is made.
+const NO_PAGE_ANSWER = 'No page on this site matches that question.';
+
 // Every refusal is one of these. None holds a byte from the request.
 const REFUSALS = Object.freeze({
 	method: [405, 'Send a POST request.'],
@@ -47,6 +50,7 @@ const REFUSALS = Object.freeze({
 	rate: [429, 'Too many questions. Wait one minute.'],
 	model: [503, 'The assistant has no model.'],
 	limiter: [503, 'The assistant is not available.'],
+	lookup: [503, 'The assistant cannot search this site now. Try again later.'],
 });
 
 function skyphusionAiRefuse(name, headers) {
@@ -296,8 +300,12 @@ export default {
 		}
 		const question = payload.question.trim();
 		if (retrieve) {
+			const listed = await skyphusionAiPages(env, question);
+			if (listed === null) {
+				return skyphusionAiRefuse('lookup', headers);
+			}
 			headers.set('content-type', 'application/json; charset=utf-8');
-			return new Response(JSON.stringify({ pages: await skyphusionAiPages(env, question) }), { headers: headers });
+			return new Response(JSON.stringify({ pages: listed }), { headers: headers });
 		}
 		// The caller does not choose the model. A model field is ignored.
 		const model = String(env.MODEL || '').trim();
@@ -313,6 +321,14 @@ export default {
 			return skyphusionAiRefuse(limited, headers);
 		}
 		const pages = await skyphusionAiPages(env, question);
+		if (pages === null) {
+			return skyphusionAiRefuse('lookup', headers);
+		}
+		if (!pages.length) {
+			headers.set('content-type', 'text/event-stream; charset=utf-8');
+			headers.set('cache-control', 'no-cache');
+			return new Response('data: ' + JSON.stringify({ text: NO_PAGE_ANSWER }) + '\n\n', { headers: headers });
+		}
 		const earlier = await skyphusionAiEarlier(env, model, payload.turns, payload.keep);
 		let prompt = skyphusionAiPrompt(question, pages);
 		if (earlier) {
@@ -333,24 +349,34 @@ export default {
 	},
 };
 
+// Null means that the lookup failed. An empty list means that it ran and found
+// no page of this site. The error text of a failed lookup is not kept.
 async function skyphusionAiPages(env, question) {
 	if (!env.AI || !env.VECTORIZE) {
-		return [];
+		return null;
 	}
-	const embedded = await skyphusionAiRun(env, EMBED_MODEL, { text: [question] }, 'embeddings', 'embeddings');
-	let vector = null;
-	if (embedded && Array.isArray(embedded.data)) {
-		if (Array.isArray(embedded.data[0])) {
-			vector = embedded.data[0];
-		} else if (typeof embedded.data[0] === 'number') {
-			vector = embedded.data;
+	let found = null;
+	try {
+		const embedded = await skyphusionAiRun(env, EMBED_MODEL, { text: [question] }, 'embeddings', 'embeddings');
+		let vector = null;
+		if (embedded && Array.isArray(embedded.data)) {
+			if (Array.isArray(embedded.data[0])) {
+				vector = embedded.data[0];
+			} else if (typeof embedded.data[0] === 'number') {
+				vector = embedded.data;
+			}
 		}
+		if (!vector) {
+			return null;
+		}
+		found = await env.VECTORIZE.query(vector, { topK: 20, returnMetadata: 'all' });
+	} catch (error) {
+		return null;
 	}
-	if (!vector) {
-		return [];
+	if (!found || !Array.isArray(found.matches)) {
+		return null;
 	}
-	const found = await env.VECTORIZE.query(vector, { topK: 20, returnMetadata: 'all' });
-	const rows = found && found.matches ? found.matches : [];
+	const rows = found.matches;
 	const pages = [];
 	const seen = {};
 	for (const row of rows) {
