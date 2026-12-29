@@ -26,3 +26,18 @@ pl_fresh();
 pf_config(array('created' => 0));
 pf_next();
 expect('#348 with no index there is no count, and no request', array(sr_vectors(), $GLOBALS['pl_log']), array(array('embed_vectors=not_created'), array()));
+
+// Issue #350. A removal that does not pass is not reported as reconciled.
+pl_fresh();
+pl_store(1221, 1);
+$GLOBALS['cfais_posts_by_id'][1221]['post_password'] = 'locked';
+$GLOBALS['skyphusion_ai_embed_posts'] = array($GLOBALS['cfais_posts_by_id'][1221]);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+$sr_lines = pl_cli('reconcile');
+expect('#350 a refused removal is counted and named', array_values(preg_grep('/^embed_(state|removed|failed_in_reconcile)=/', $sr_lines)), array('embed_state=failed', 'embed_removed=0', 'embed_failed_in_reconcile=1'));
+$GLOBALS['pl_fail'] = array();
+pf_next();
+$sr_lines = pl_cli('reconcile');
+// The waiting removals go first in this command, so the post is gone before the selection is read.
+expect('#350 a removal that passes is reconciled', array(array_values(preg_grep('/^embed_(state|failed_in_reconcile)=/', $sr_lines)), pl_places(1221)), array(array('embed_state=reconciled', 'embed_failed_in_reconcile=0'), array()));
+unset($GLOBALS['skyphusion_ai_embed_posts']);

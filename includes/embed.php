@@ -4967,16 +4967,21 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	$sum            = array(
 		'state'   => 'reconciled',
 		'removed' => 0,
+		'failed'  => 0,
 		'waiting' => 0,
 	);
 	$walk           = skyphusion_ai_embed_each_batch(
 		function ( $rows ) use ( &$sum ) {
 			$part            = skyphusion_ai_embed_reconcile( $rows );
 			$sum['removed'] += (int) $part['removed'];
+			$sum['failed']  += (int) $part['failed'];
 			$sum['waiting'] += (int) $part['waiting'];
 		},
 		$batch
 	);
+	if ( 0 < $sum['failed'] ) {
+		$sum['state'] = 'failed';
+	}
 	$sum['batches'] = $walk['batches'];
 	return $sum;
 }
@@ -5025,6 +5030,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		return array(
 			'state'   => 'off',
 			'removed' => 0,
+			'failed'  => 0,
 			'waiting' => 0,
 		);
 	}
@@ -5033,6 +5039,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		$fields = $config['fields'];
 	}
 	$removed     = 0;
+	$failed      = 0;
 	$credentials = skyphusion_ai_embed_credentials();
 	foreach ( $posts as $post ) {
 		if ( ! is_array( $post ) ) {
@@ -5047,12 +5054,15 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials );
 		if ( 'removed' === $result['state'] ) {
 			++$removed;
+		} elseif ( 'blocked' === $result['state'] ) {
+			++$failed;
 		}
 	}
 	$tally = skyphusion_ai_embed_tally( $posts, skyphusion_ai_embed_config() );
 	return array(
-		'state'   => 'reconciled',
+		'state'   => 0 < $failed ? 'failed' : 'reconciled',
 		'removed' => $removed,
+		'failed'  => $failed,
 		'waiting' => $tally['waiting'],
 	);
 }
@@ -5603,6 +5613,7 @@ function skyphusion_ai_embed_cli_job( $command, $assoc_args = array() ) {
 		$result = skyphusion_ai_embed_reconcile_all( $batch );
 		WP_CLI::log( 'embed_state=' . $result['state'] );
 		WP_CLI::log( 'embed_removed=' . (string) $result['removed'] );
+		WP_CLI::log( 'embed_failed_in_reconcile=' . (string) $result['failed'] );
 		WP_CLI::log( 'embed_waiting=' . (string) $result['waiting'] );
 		WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 		WP_CLI::log( 'embed_called=0' );
