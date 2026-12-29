@@ -28,6 +28,9 @@ const SKYPHUSION_AI_WORKER_GLOBAL_NAMESPACE = '286002';
 const SKYPHUSION_AI_WORKER_GLOBAL_LIMIT     = 30;
 const SKYPHUSION_AI_WORKER_RATE_PERIOD      = 60;
 
+// Seconds before the second read, after a delete whose reply was lost.
+const SKYPHUSION_AI_WORKER_REMOVE_WAIT_SECONDS = 2;
+
 /**
  * Option for the deployed Worker URL.
  *
@@ -1016,7 +1019,9 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
  * The reply to a delete was lost, so read the Worker again.
  *
  * Only a missing script counts as removed. A failed read and a script that does
- * not name its site say nothing about the delete.
+ * not name its site say nothing about the delete. A read right after a delete
+ * can still find the script, or give another error. So such a result gets one
+ * more read after a short wait, and the second read decides.
  *
  * @param string $account Account id.
  * @param string $token   API token.
@@ -1026,6 +1031,11 @@ function skyphusion_ai_worker_remove_locked( $timeout ) {
 function skyphusion_ai_worker_remove_lost( $account, $token, $timeout ) {
 	$live  = skyphusion_ai_worker_live( $account, $token, $timeout );
 	$state = is_wp_error( $live ) ? 'unknown' : $live['state'];
+	if ( 'same' === $state || 'unknown' === $state ) {
+		skyphusion_ai_worker_pause( SKYPHUSION_AI_WORKER_REMOVE_WAIT_SECONDS );
+		$live  = skyphusion_ai_worker_live( $account, $token, $timeout );
+		$state = is_wp_error( $live ) ? 'unknown' : $live['state'];
+	}
 	if ( 'missing' === $state ) {
 		return skyphusion_ai_worker_removed();
 	}
@@ -1037,6 +1047,21 @@ function skyphusion_ai_worker_remove_lost( $account, $token, $timeout ) {
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The Worker on this account serves another site, %s. It was not removed.', 'skyphusion-ai' ), $live['address'] ) );
 	}
 	return skyphusion_ai_worker_refusal( __( 'The reply from Cloudflare to the delete was lost, and the Worker could not be checked. The Worker may be deleted. Select Remove the Worker again.', 'skyphusion-ai' ), 'skyphusion_ai_worker_unconfirmed' );
+}
+
+/**
+ * Wait some seconds during a removal. A test may set
+ * skyphusion_ai_worker_pause.
+ *
+ * @param int $seconds Seconds.
+ * @return void
+ */
+function skyphusion_ai_worker_pause( $seconds ) {
+	if ( isset( $GLOBALS['skyphusion_ai_worker_pause'] ) && is_callable( $GLOBALS['skyphusion_ai_worker_pause'] ) ) {
+		call_user_func( $GLOBALS['skyphusion_ai_worker_pause'], $seconds );
+		return;
+	}
+	sleep( $seconds );
 }
 
 /**

@@ -717,13 +717,20 @@ foreach (array('a Cloudflare code' => array('{"success":false,"errors":[{"code":
 }
 
 // Issue #343, threat model N13. The reply to the delete is lost, so the Worker
-// is read again. Only a missing script counts as removed. $after is the reply
-// to that second read, or null when it gets no reply either.
-$worker_lost_delete = static function ($after, $after_status = 200, array $lost = array('transport')) use ($worker_remove, $worker_ours) {
+// is read again, and once more after a wait when the first read does not settle
+// it. Only a missing script counts as removed. Each read is array(body, status),
+// or null when it gets no reply.
+$worker_waits = array();
+$GLOBALS['skyphusion_ai_worker_pause'] = static function ($seconds) use (&$worker_waits) {
+    $worker_waits[] = array($seconds, $GLOBALS['cfais_calls']);
+};
+$worker_lost_delete = static function (array $reads, array $lost = array('transport')) use ($worker_remove, $worker_ours, &$worker_waits) {
+    $worker_waits = array();
     $seen = 0;
-    $GLOBALS['cfais_after_request'] = static function ($url, $args) use (&$seen, $after, $lost) {
+    $GLOBALS['cfais_after_request'] = static function ($url, $args) use (&$seen, $reads, $lost) {
         $seen++;
-        $dead = ('DELETE' === $args['method'] && array('transport') === $lost) || (3 === $seen && null === $after);
+        // Call 1 reads the settings, call 2 deletes, and the reads follow.
+        $dead = ('DELETE' === $args['method'] && array('transport') === $lost) || (3 <= $seen && null === ($reads[$seen - 3] ?? null));
         return $dead ? new WP_Error('http_request_failed', 'ZZMARK') : null;
     };
     $bodies = array($worker_ours);
@@ -732,33 +739,50 @@ $worker_lost_delete = static function ($after, $after_status = 200, array $lost 
         $bodies[] = $lost[1];
         $statuses[] = $lost[0];
     }
-    if (null !== $after) {
-        $bodies[] = $after;
-        $statuses[] = $after_status;
+    foreach (array_filter($reads) as $read) {
+        $bodies[] = $read[0];
+        $statuses[] = $read[1];
     }
     $result = $worker_remove($bodies, $statuses);
     unset($GLOBALS['cfais_after_request']);
     return $result;
 };
+// The message of 10222 is not known, so the stand-in has none of its own.
+$worker_missing_read = array($worker_none, 404);
+$worker_10222_read = array('{"success":false,"errors":[{"code":10222,"message":"ZZMARK"}]}', 404);
+$worker_same_read = array($worker_ours, 200);
+$worker_other_read = array($worker_binding('https://other.example'), 200);
+$worker_one_read = array($worker_script_url . '/settings', $worker_script_url, $worker_script_url . '/settings');
+$worker_two_reads = array_merge($worker_one_read, array($worker_script_url . '/settings'));
 foreach (array('no reply' => array('transport'), 'a 502' => array(502, $worker_refused), 'an unreadable 200' => array(200, '<html>Gateway</html>')) as $worker_case => $worker_lost_how) {
-    expect('a delete with ' . $worker_case . ' and a Worker that is gone is removed', $worker_lost_delete($worker_none, 404, $worker_lost_how), true);
-    expect('a delete with ' . $worker_case . ' is read again', array($GLOBALS['cfais_request_urls'], get_option('skyphusion_ai_worker', array())), array(array($worker_script_url . '/settings', $worker_script_url, $worker_script_url . '/settings'), array()));
+    expect('a delete with ' . $worker_case . ' and a Worker that is gone is removed', $worker_lost_delete(array($worker_missing_read), $worker_lost_how), true);
+    expect('a delete with ' . $worker_case . ' is read once, with no wait', array($GLOBALS['cfais_request_urls'], $worker_waits, get_option('skyphusion_ai_worker', array())), array($worker_one_read, array(), array()));
+}
+foreach (array('10222' => $worker_10222_read, 'a live Worker' => $worker_same_read, 'no reply' => null, 'a server error' => array($worker_refused, 503)) as $worker_case => $worker_first) {
+    expect('a lost delete, then ' . $worker_case . ', then 10007 is removed', $worker_lost_delete(array($worker_first, $worker_missing_read)), true);
+    expect('after ' . $worker_case . ' there is one wait and one more read', array($GLOBALS['cfais_request_urls'], $worker_waits, get_option('skyphusion_ai_worker', array())), array($worker_two_reads, array(array(2, 3)), array()));
 }
 $worker_after = array(
-    'no reply' => array(null, 200, 'The Worker may be deleted.'),
-    'a server error' => array($worker_refused, 503, 'The Worker may be deleted.'),
-    'a 404 with another code' => array('{"success":false,"errors":[{"code":7003,"message":"ZZMARK"}]}', 404, 'The Worker may be deleted.'),
-    'no site address' => array('{"success":true,"result":{"bindings":[]}}', 200, 'The Worker may be deleted.'),
-    'this site' => array($worker_ours, 200, 'The Worker is still live.'),
-    'another site' => array($worker_binding('https://other.example'), 200, 'serves another site, other.example.'),
+    'no reply twice' => array(null, null, 'The Worker may be deleted.'),
+    '10222 twice' => array($worker_10222_read, $worker_10222_read, 'The Worker may be deleted.'),
+    'a server error twice' => array(array($worker_refused, 503), array($worker_refused, 503), 'The Worker may be deleted.'),
+    'no site address twice' => array(array('{"success":true,"result":{"bindings":[]}}', 200), array('{"success":true,"result":{"bindings":[]}}', 200), 'The Worker may be deleted.'),
+    'a live Worker twice' => array($worker_same_read, $worker_same_read, 'The Worker is still live.'),
+    'a live Worker and no reply' => array($worker_same_read, null, 'The Worker may be deleted.'),
+    '10222 and a live Worker' => array($worker_10222_read, $worker_same_read, 'The Worker is still live.'),
+    '10222 and another site' => array($worker_10222_read, $worker_other_read, 'serves another site, other.example.'),
 );
 foreach ($worker_after as $worker_case => $worker_how) {
-    $worker_result = $worker_lost_delete($worker_how[0], $worker_how[1]);
+    $worker_result = $worker_lost_delete(array($worker_how[0], $worker_how[1]));
     expect('a lost delete then ' . $worker_case . ' says so', is_wp_error($worker_result) && false !== strpos($worker_result->message, $worker_how[2]), true);
     expect('a lost delete then ' . $worker_case . ' shows no remote text', strpos($worker_result->message, 'ZZMARK'), false);
     expect('a lost delete then ' . $worker_case . ' keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
+    expect('a lost delete then ' . $worker_case . ' waits once and reads twice', array($GLOBALS['cfais_request_urls'], $worker_waits), array($worker_two_reads, array(array(2, 3))));
     expect('a lost delete then ' . $worker_case . ' releases the lock', $GLOBALS['cfais_locks'], array());
 }
+$worker_result = $worker_lost_delete(array($worker_other_read, $worker_missing_read));
+expect('another site on the first read is named', is_wp_error($worker_result) && false !== strpos($worker_result->message, 'serves another site, other.example.'), true);
+expect('another site on the first read gets no wait and no second read', array($GLOBALS['cfais_request_urls'], $worker_waits, get_option('skyphusion_ai_worker', array())), array($worker_one_read, array(), $worker_record));
 
 $worker_result = $worker_remove(array($worker_binding('https://other.example'), $worker_gone));
 expect('another site is named', is_wp_error($worker_result) && strpos($worker_result->message, 'another site, other.example.') !== false, true);
@@ -1042,6 +1066,7 @@ skyphusion_ai_worker_render();
 $worker_unsure_screen = (string) ob_get_clean();
 expect('the screen says the Worker may be deleted', strpos($worker_unsure_screen, 'The Worker may be deleted. Select Remove the Worker again.') !== false, true);
 expect('that screen does not say it was not removed', strpos($worker_unsure_screen, 'The Worker was not removed.'), false);
+unset($GLOBALS['skyphusion_ai_worker_pause']);
 $GLOBALS['cfais_bodies'] = array($worker_ours, $worker_gone);
 skyphusion_ai_worker_handle_remove();
 ob_start();
