@@ -147,6 +147,9 @@ The upsert format is documented at https://developers.cloudflare.com/api/resourc
 `wp skyphusion-ai related refresh` stores related lists for the current selection.
 `wp skyphusion-ai related refresh 123` stores the list for that post.
 `wp skyphusion-ai related show 123` prints each saved row with its score and the reason.
+With no saved list, it reads the index.
+If that read does not work, it prints `related_state=unread` and exits with an error.
+`related_state=empty` means that the post has no related rows.
 A page view still reads the index when no list is saved.
 Neither command calls the embeddings model.
 The settings screen places that list after the content, before the content, or after one paragraph.

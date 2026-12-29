@@ -590,9 +590,15 @@ function skyphusion_ai_related_cli( $args, $assoc_args ) {
 		$post_id = isset( $args[1] ) ? (int) $args[1] : 0;
 		$saved   = skyphusion_ai_related_saved( $post_id );
 		$rows    = $saved;
+		$failed  = false;
 		if ( null === $rows ) {
 			$post = skyphusion_ai_embed_load( $post_id );
-			$rows = is_array( $post ) ? skyphusion_ai_related_rows( $post ) : array();
+			$rows = is_array( $post ) ? skyphusion_ai_related_rows( $post, $failed ) : array();
+		}
+		if ( $failed ) {
+			WP_CLI::log( 'related_state=unread' );
+			WP_CLI::error( __( 'The index could not be read.', 'skyphusion-ai' ) );
+			return;
 		}
 		if ( ! is_array( $rows ) || array() === $rows ) {
 			WP_CLI::log( 'related_state=empty' );

@@ -50,3 +50,12 @@ $sr_calls = $GLOBALS['cfais_calls'];
 $sr_health = skyphusion_ai_health_embeddings();
 expect('#347 an unconfirmed index asks for a run, with no request', array($sr_health['status'], $sr_health['label'], $GLOBALS['cfais_calls'] - $sr_calls), array('recommended', 'A run is necessary for the Vectorize index', 0));
 pl_account('a');
+
+// Issue #375. A failed read of the index is not an empty list.
+pl_fresh();
+pl_store(1231, 1);
+$GLOBALS['pl_fail'] = array('get_by_ids' => 'refused');
+$GLOBALS['cfais_cli_log'] = array();
+unset($GLOBALS['cfais_cli_error']);
+skyphusion_ai_related_cli(array('show', '1231'), array());
+expect('#375 a failed read is named and is an error', array($GLOBALS['cfais_cli_log'], $GLOBALS['cfais_cli_error'] ?? ''), array(array('related_state=unread'), 'The index could not be read.'));
