@@ -285,7 +285,10 @@ If the Worker is gone, the removal is done.
 If the Worker is still there, the message says so.
 If the plugin cannot check, the message says that the Worker may be deleted. The saved record stays.
 Then select Remove the Worker again.
-If Cloudflare refuses the delete, the message gives the error code only.
+If Cloudflare refuses the read or the delete, the message gives fixed text and the error code only.
+A message with no error code does not name one.
+If the reply to the delete is lost and the Worker on the account then serves another site, the plugin cannot tell if the delete worked.
+The message says so, and the saved record stays.
 The saved address is cleared only when Cloudflare confirms the removal, or says that there is no such Worker.
 The button works with no saved address, because an older version could reset the address and leave the Worker live.
 

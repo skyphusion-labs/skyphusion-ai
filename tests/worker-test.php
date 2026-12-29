@@ -695,13 +695,17 @@ expect('a missing script clears the record', get_option('skyphusion_ai_worker', 
 expect('a script gone before the delete is removed', $worker_remove(array($worker_ours, $worker_none), array(200, 404)), true);
 expect('that also clears the record', get_option('skyphusion_ai_worker', array()), array());
 
+// Issue #394. A failed first read shows fixed text and the code only.
+$worker_unread = 'The plugin could not read the Worker on this account';
 $worker_keeps = array(
-    'a refused read' => array(array($worker_refused), array(403), 1),
-    'a 404 with another code' => array(array('{"success":false,"errors":[{"code":7003,"message":"Refused"}]}'), array(404), 1),
+    'a refused read' => array(array($worker_refused), array(403), 1, $worker_unread . ', with error code 403. Nothing was deleted.'),
+    'a 404 with another code' => array(array('{"success":false,"errors":[{"code":7003,"message":"Refused ZZMARK"}]}'), array(404), 1, $worker_unread . ', with error code 7003. Nothing was deleted.'),
+    'a read reply with no status' => array(array($worker_refused), array(0), 1, $worker_unread . '. Nothing was deleted.'),
 );
 foreach ($worker_keeps as $worker_case => $worker_how) {
     $worker_result = $worker_remove($worker_how[0], $worker_how[1]);
-    expect($worker_case . ' is an error with the reason', is_wp_error($worker_result) && 0 === strpos($worker_result->message, 'Refused'), true);
+    expect($worker_case . ' is an error with the reason', is_wp_error($worker_result) && 0 === strpos($worker_result->message, $worker_how[3]), true);
+    expect($worker_case . ' shows no Cloudflare text', 1 === preg_match('/ZZMARK|Refused|code 0/', $worker_result->message), false);
     expect($worker_case . ' names the forget control', strpos($worker_result->message, 'Forget this Worker') !== false, true);
     expect($worker_case . ' keeps the record', get_option('skyphusion_ai_worker', array()), $worker_record);
     expect($worker_case . ' stops there', $GLOBALS['cfais_calls'], $worker_how[2]);
@@ -715,6 +719,11 @@ foreach (array('a Cloudflare code' => array('{"success":false,"errors":[{"code":
     expect('a refused delete with ' . $worker_case . ' shows no Cloudflare text', 1 === preg_match('/ZZMARK|Refused/', $worker_result->message), false);
     expect('a refused delete with ' . $worker_case . ' keeps the record and reads no more', array(get_option('skyphusion_ai_worker', array()), $GLOBALS['cfais_calls']), array($worker_record, 2));
 }
+
+// Issue #394. A delete with no code does not name code 0.
+$worker_result = $worker_remove(array($worker_ours, $worker_refused), array(200, 0));
+expect('a delete with no error code says so', is_wp_error($worker_result) && 0 === strpos($worker_result->message, 'The plugin could not confirm the delete, and got no error code.'), true);
+expect('a delete with no error code names no code 0', strpos($worker_result->message, 'code 0'), false);
 
 // Issue #343, threat model N13. The reply to the delete is lost, so the Worker
 // is read again, and once more after a wait when the first read does not settle
@@ -770,7 +779,7 @@ $worker_after = array(
     'a live Worker twice' => array($worker_same_read, $worker_same_read, 'The Worker is still live.'),
     'a live Worker and no reply' => array($worker_same_read, null, 'The Worker may be deleted.'),
     '10222 and a live Worker' => array($worker_10222_read, $worker_same_read, 'The Worker is still live.'),
-    '10222 and another site' => array($worker_10222_read, $worker_other_read, 'serves another site, other.example.'),
+    '10222 and another site' => array($worker_10222_read, $worker_other_read, 'now serves another site, other.example. The plugin cannot tell if the delete worked.'),
 );
 foreach ($worker_after as $worker_case => $worker_how) {
     $worker_result = $worker_lost_delete(array($worker_how[0], $worker_how[1]));
@@ -780,6 +789,9 @@ foreach ($worker_after as $worker_case => $worker_how) {
     expect('a lost delete then ' . $worker_case . ' waits once and reads twice', array($GLOBALS['cfais_request_urls'], $worker_waits), array($worker_two_reads, array(array(2, 3))));
     expect('a lost delete then ' . $worker_case . ' releases the lock', $GLOBALS['cfais_locks'], array());
 }
+$worker_result = $worker_lost_delete(array($worker_other_read, $worker_other_read));
+expect('a lost delete then another site does not say that nothing was removed', stripos($worker_result->message, 'not removed'), false);
+expect('a lost delete then another site is not confirmed', $worker_result->get_error_code(), 'skyphusion_ai_worker_unconfirmed');
 $worker_result = $worker_lost_delete(array($worker_other_read, $worker_missing_read));
 expect('another site on the first read is named', is_wp_error($worker_result) && false !== strpos($worker_result->message, 'serves another site, other.example.'), true);
 expect('another site on the first read gets no wait and no second read', array($GLOBALS['cfais_request_urls'], $worker_waits, get_option('skyphusion_ai_worker', array())), array($worker_one_read, array(), $worker_record));
@@ -1050,7 +1062,7 @@ $GLOBALS['cfais_statuses'] = array(403);
 skyphusion_ai_worker_handle_remove();
 ob_start();
 skyphusion_ai_worker_render();
-expect('the screen shows why the removal failed', strpos((string) ob_get_clean(), 'The Worker was not removed. Refused') !== false, true);
+expect('the screen shows why the removal failed', strpos((string) ob_get_clean(), 'The Worker was not removed. The plugin could not read the Worker on this account, with error code 403.') !== false, true);
 // Issue #343. The screen must not say "not removed" when that is not known.
 $GLOBALS['cfais_bodies'] = array($worker_ours);
 $GLOBALS['cfais_statuses'] = array(200);
