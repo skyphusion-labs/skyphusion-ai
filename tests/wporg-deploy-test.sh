@@ -190,7 +190,7 @@ deploy "$R" v9.9.2 "$S" DRY_RUN=true
 check "a dry run exits 0" "$RC" "0"
 check "a dry run commits nothing" "$(rev "$S")" "$before"
 check "a dry run says so" "$(printf '%s' "$OUT" | grep -c 'dry run: no commit')" "1"
-check "a dry run lists what it would change" "$(printf '%s' "$OUT" | grep -qE '^ +A .*tags/9.9.2$' && echo yes || echo no)" "yes"
+check "a dry run lists what it would change" "$(grep -qE '^ +A .*tags/9.9.2$' <<<"$OUT" && echo yes || echo no)" "yes"
 
 # 6b. A tag with no images leaves the directory images alone.
 R=$(release_repo noimg 9.9.11)
