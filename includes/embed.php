@@ -5099,9 +5099,11 @@ function skyphusion_ai_embed_render() {
 	skyphusion_ai_embed_render_check();
 	skyphusion_ai_embed_render_unfinished();
 	skyphusion_ai_embed_render_private();
-	if ( skyphusion_ai_embed_index_confirmed( $config ) ) {
+	// With a refused name, the notice about the name is the only text about the index.
+	$named = '' === skyphusion_ai_embed_name_refused();
+	if ( $named && skyphusion_ai_embed_index_confirmed( $config ) ) {
 		echo '<p>' . esc_html__( 'The index exists. A saved post is sent again only when its text changes.', 'skyphusion-ai' ) . '</p>';
-	} elseif ( ! empty( $config['created'] ) ) {
+	} elseif ( $named && ! empty( $config['created'] ) ) {
 		echo '<p class="notice notice-warning inline">' . esc_html__( 'The index was not checked on the Cloudflare account that is saved now. Press Run. The run checks the account, and creates the index if it is not there.', 'skyphusion-ai' ) . '</p>';
 	}
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
