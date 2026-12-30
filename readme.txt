@@ -300,7 +300,7 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 = 0.9.6 =
 
-* A post with more than 100 stored passages is now removed from the search index. Cloudflare refuses a delete of more than 100 entries at once. So before this version such a post stayed in the index, also after you hid or deleted it. The plugin now sends the delete in groups of 100.
+* A post with more than 100 stored passages is now removed from the search index when you hide or delete it. Cloudflare refuses a delete of more than 100 entries at once. So before this version such a post stayed in the index. The plugin now sends the delete in groups of 100.
 * After the update, a removal that Cloudflare refused before goes through in a later run. You do nothing, but it needs WP-Cron. A very long post can need more than one run. Until the last group is deleted, the settings screen counts the post as one that waits for removal.
 * Limit: if a save of a very long post is cut off while a delete of the same post is not complete, and the text is then made shorter, some old passages can stay in the index.
 * If the site uses the assistant Worker, deploy the Worker again to get the Worker change below. The old Worker stays in use until then.
