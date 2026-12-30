@@ -48,6 +48,7 @@ function skyphusion_ai_embed_protected_meta( $is_protected, $key, $type = '' ) {
 		skyphusion_ai_embed_hash_key(),
 		skyphusion_ai_embed_part_key(),
 		skyphusion_ai_embed_fail_key(),
+		skyphusion_ai_embed_unsent_key(),
 		skyphusion_ai_embed_places_key(),
 		'skyphusion_ai_related_list',
 	);

@@ -1025,6 +1025,42 @@ function skyphusion_ai_embed_fail_key() {
 }
 
 /**
+ * Post meta key for a post whose text was never sent to an index.
+ *
+ * @return string
+ */
+function skyphusion_ai_embed_unsent_key() {
+	return 'skyphusion_ai_embed_unsent';
+}
+
+/**
+ * True when the mark says that no text of this post was ever sent, and the
+ * record shows no entry either. A failed mark with no such mark can be a
+ * store of an earlier version whose reply was lost.
+ *
+ * @param int $post_id Post id.
+ * @return bool
+ */
+function skyphusion_ai_embed_unsent( $post_id ) {
+	return function_exists( 'get_post_meta' )
+		&& '1' === (string) get_post_meta( (int) $post_id, skyphusion_ai_embed_unsent_key(), true )
+		&& array() === skyphusion_ai_embed_places( $post_id );
+}
+
+/**
+ * Mark a post before a first store. A post with a place, a hash, a part count
+ * or a failed store gets no mark.
+ *
+ * @param int $post_id Post id.
+ * @return void
+ */
+function skyphusion_ai_embed_unsent_note( $post_id ) {
+	if ( function_exists( 'update_post_meta' ) && ! skyphusion_ai_embed_failed( $post_id ) && array() === skyphusion_ai_embed_places( $post_id ) ) {
+		update_post_meta( (int) $post_id, skyphusion_ai_embed_unsent_key(), '1' );
+	}
+}
+
+/**
  * Remember or forget a failed store.
  *
  * @param int  $post_id Post id.
@@ -2120,12 +2156,14 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 	$recorded  = array() !== $places;
 	$places    = skyphusion_ai_embed_with_unknown( $places, skyphusion_ai_embed_pending_read( $name ) );
 	$kept_here = skyphusion_ai_embed_pending_count( $post_id, $account, $index );
+	// Nothing was ever sent for this post, so a new removal has nothing to take out.
+	$unsent = 1 > $kept_here && array() === skyphusion_ai_embed_pending_read( $name ) && skyphusion_ai_embed_unsent( $post_id );
 	// A failed store with no place may hold as many passages as the text makes.
 	$sent = ! $recorded && skyphusion_ai_embed_failed( $post_id ) ? skyphusion_ai_embed_current_passages( $post_id ) : 0;
 	$ours = skyphusion_ai_embed_index_ours( $config );
 	// With no record, an entry under this name can be of another site, so it is read first.
 	$named = 0 < $kept_here;
-	if ( 0 > skyphusion_ai_embed_place_at( $places, $account, $index ) && ( 0 < $kept_here || ( array() === $places && ( $ours || skyphusion_ai_embed_failed( $post_id ) ) ) ) ) {
+	if ( 0 > skyphusion_ai_embed_place_at( $places, $account, $index ) && ( 0 < $kept_here || ( array() === $places && ! $unsent && ( $ours || skyphusion_ai_embed_failed( $post_id ) ) ) ) ) {
 		$places[] = array(
 			'account' => $named ? $account : '',
 			'index'   => $named ? $index : '',
@@ -2837,6 +2875,13 @@ function skyphusion_ai_embed_removal_pending( $post_id, $count ) {
 	$index   = (string) skyphusion_ai_embed_config()['index'];
 	$places  = skyphusion_ai_embed_places( $post_id );
 	if ( array() === $places ) {
+		$rows = array(
+			skyphusion_ai_embed_pending_read( skyphusion_ai_embed_pending_name( $post_id, '', $index ) ),
+			skyphusion_ai_embed_pending_read( skyphusion_ai_embed_pending_name( $post_id, $account, $index ) ),
+		);
+		if ( array( array(), array() ) === $rows && skyphusion_ai_embed_unsent( $post_id ) ) {
+			return;
+		}
 		if ( skyphusion_ai_embed_failed( $post_id ) ) {
 			$count = max( (int) $count, skyphusion_ai_embed_current_passages( $post_id ) );
 		}
@@ -3613,6 +3658,10 @@ function skyphusion_ai_embed_sync_within( $post ) {
 			return array( 'state' => 'unchanged' );
 		}
 	}
+	// From here a store can stop before its request, and a removal must know that.
+	if ( $included ) {
+		skyphusion_ai_embed_unsent_note( $post_id );
+	}
 	// A save does not write into an index that was not checked for this account.
 	if ( $included && ! skyphusion_ai_embed_index_ours( $config ) ) {
 		return array( 'state' => 'blocked' );
@@ -3721,6 +3770,10 @@ function skyphusion_ai_embed_sync_within( $post ) {
 	$old       = skyphusion_ai_embed_place_count( $post_id, $account, $current );
 	$new_count = count( $passages );
 	// The place is recorded first. The reply can be lost after Cloudflare applied the write.
+	// The request can arrive from here on, so the mark goes first.
+	if ( function_exists( 'delete_post_meta' ) ) {
+		delete_post_meta( $post_id, skyphusion_ai_embed_unsent_key() );
+	}
 	if ( ! skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count ) || ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $current, $new_count ) ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
 		return array( 'state' => 'blocked' );

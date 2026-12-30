@@ -35,6 +35,7 @@ One try runs at a time. A try holds its lock for 240 seconds at most, so a try t
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
 Cloudflare deletes at most 100 entries for one request. So a long post is removed in groups, the last passages first. When the time of one try ends, the removal waits, and the next try goes on from there. One save of a post has one time limit for all places of the post. The limit is about 10 seconds, or less when the PHP time limit is short. Each place gets at least one group.
 A hidden or deleted post is removed, or waits, also when no index is set up.
+When the store of a new post stops before its text is sent, no removal waits for that post later. For example, the model call fails. A removal that already waits, and that an earlier version made, stays.
 For some seconds after an index is made, Cloudflare can refuse a delete. The plugin does not wait then. The removal waits for a later try, and the settings screen counts it until then.
 A store that has fewer passages than before also deletes the extra passages. When that delete is refused, the post counts as failed, and a later try stores it again.
 `embed_unremoved_unknown=` counts those with no known place.

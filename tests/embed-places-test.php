@@ -2989,6 +2989,74 @@ for ($pl_tries = 0; $pl_tries < 6 && 'embedded' !== end($pl_states); $pl_tries++
 expect('427 a store of a long 0.9.1 record also goes on where it stopped', array($pl_states, count(pl_sent('get_by_ids')), pl_held('a:skyphusion-ai'), pl_places(4273)), array(array('blocked', 'blocked', 'blocked', 'blocked', 'embedded'), 12, array('p4273'), array('a:skyphusion-ai:1')));
 unset($GLOBALS['skyphusion_ai_embed_clock']);
 
+// Issue 435 (N43): a post that was never sent leaves no waiting removal.
+function pl_spent($spent)
+{
+    $config = get_option(skyphusion_ai_embed_option_name(), array());
+    $day = function_exists('skyphusion_ai_neuron_today') ? skyphusion_ai_neuron_today() : gmdate('Y-m-d');
+    update_option(skyphusion_ai_embed_option_name(), array_merge($config, array('limit' => $spent ? 1 : 0, 'day' => $day, 'neurons' => 5)), false);
+}
+function pl_gone($id)
+{
+    $GLOBALS['pl_log'] = array();
+    skyphusion_ai_embed_on_delete($id);
+    return array(count(skyphusion_ai_embed_pending_removals()), count(pl_sent('delete_by_ids')), count(pl_sent('get_by_ids')));
+}
+
+pl_fresh();
+pl_store(4349, 1);
+pl_spent(true);
+expect('435 a store that the limit stops, then a delete, leaves no row and sends nothing', array(pl_store(4350, 3), pl_gone(4350)), array('limit', array(0, 0, 0)));
+
+pl_fresh();
+pl_store(4356, 1);
+$GLOBALS['cfais_body_from_request'] = static function () {
+    // A model call with no vectors, as when the model refuses the call.
+    return '' === (string) ($GLOBALS['cfais_last_request']['url'] ?? '') ? '{"success":false,"errors":[{"code":3036}]}' : $GLOBALS['pl_answer']();
+};
+$pl_state = pl_store(4357, 3);
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('435 a store that the model call stops, then a delete, leaves no row', array($pl_state, skyphusion_ai_embed_failed(4357), pl_gone(4357)), array('blocked', true, array(0, 0, 0)));
+
+pl_fresh();
+$GLOBALS['pl_fail'] = array('index' => 'refused');
+$pl_state = pl_store(4351, 3);
+$GLOBALS['pl_fail'] = array();
+expect('435 a store that the index check stops, then a delete, leaves no row', array($pl_state, skyphusion_ai_embed_failed(4351), pl_gone(4351)), array('blocked', true, array(0, 0, 0)));
+
+pl_fresh();
+pl_spent(true);
+pl_store(4352, 3);
+skyphusion_ai_embed_removal_pending(4352, 0);
+expect('435 and with no removal that can be sent now, no row waits', count(skyphusion_ai_embed_pending_removals()), 0);
+
+pl_fresh();
+pl_write(4353, 3);
+skyphusion_ai_embed_fail_set(4353, true);
+$GLOBALS['pl_index']['a:skyphusion-ai']['p4353'] = array('id' => 'p4353', 'values' => array(0.25, 0.5));
+pl_spent(true);
+pl_store(4353, 3);
+$pl_after = pl_gone(4353);
+expect('435 a failed mark with no unsent mark can be a lost reply: the entry is deleted', array(0 < $pl_after[1], pl_held('a:skyphusion-ai')), array(true, array()));
+
+pl_fresh();
+pl_write(4354, 3);
+skyphusion_ai_embed_fail_set(4354, true);
+$GLOBALS['pl_fail'] = array('get_by_ids' => 'refused', 'delete_by_ids' => 'refused');
+$pl_after = pl_gone(4354);
+expect('435 when the request fails, the row stays', $pl_after[0], 1);
+
+pl_fresh();
+pl_spent(true);
+pl_store(4355, 3);
+pl_spent(false);
+$pl_state = pl_store(4355, 3);
+$pl_marked = get_post_meta(4355, skyphusion_ai_embed_unsent_key(), true);
+skyphusion_ai_embed_places_save(4355, array(), skyphusion_ai_embed_places(4355));
+skyphusion_ai_embed_hash_set(4355, '');
+skyphusion_ai_embed_part_set(4355, 0);
+expect('435 a request that was sent ends the mark', array($pl_state, $pl_marked, skyphusion_ai_embed_unsent(4355)), array('embedded', '', false));
+
 $GLOBALS['wpdb'] = $pl_plain_db;
 // The records cannot be listed.
 pl_left_out();
