@@ -906,6 +906,22 @@ $GLOBALS['pl_fail'] = array();
 $GLOBALS['pl_index']['a:new-index']['p68'] = array('id' => 'p68');
 skyphusion_ai_embed_retry_removals();
 expect('a move with no reply is deleted again in the target', array(pl_held('a:new-index'), skyphusion_ai_embed_pending_removals()), array(array(), array()));
+// The same when only the target is taken back.
+pl_fresh();
+update_option(skyphusion_ai_embed_option_name(), array_merge(get_option(skyphusion_ai_embed_option_name()), array('statuses' => array('publish', 'private'))), false);
+pl_store(70, 1);
+$GLOBALS['pl_worker'] = pl_worker_reply('https://other.example', array('new-index'));
+unset($GLOBALS['skyphusion_ai_embed_private_rule']);
+$GLOBALS['pl_during'] = array('posts:70' => static function () {
+    $GLOBALS['cfais_posts_by_id'][70]['post_status'] = 'private';
+});
+$GLOBALS['pl_fail'] = array('upsert' => 'lost-unreached');
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][70]), $pl_created);
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['pl_index']['a:new-index']['p70'] = array('id' => 'p70');
+skyphusion_ai_embed_retry_removals();
+expect('N19 a target with no reply is deleted again', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), skyphusion_ai_embed_pending_removals()), array(array(), array('p70'), array()));
 // A delete that Cloudflare rate limits leaves the entry.
 pl_fresh();
 pl_store(69, 2);
@@ -1058,14 +1074,43 @@ pl_answers(pl_worker_reply('https://other.example', array('new-index')));
 $pl_created = true;
 $pl_moved = skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][100]), $pl_created);
 expect('a move to the index that another Worker reads leaves the private post out', array($pl_moved['skipped'], pl_held('a:new-index')), array(1, array()));
+// Issue #355 (N19): when only the target may not hold the post, only the target is emptied.
 pl_fresh();
 pl_private_on();
 pl_store(101, 1);
+$pl_hash = skyphusion_ai_embed_places_stored(101)[0]['hash'];
 pl_answers(pl_worker_reply('https://other.example', array('new-index')));
 pl_hidden_during(101);
+$GLOBALS['pl_log'] = array();
 $pl_created = true;
 skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][101]), $pl_created);
 expect('a post made private during that move leaves the target', pl_held('a:new-index'), array());
+expect('N19 and it stays in the current index', array(pl_held('a:skyphusion-ai'), pl_sent('delete_by_ids'), pl_places(101)), array(array('p101'), array('POST a:new-index delete_by_ids'), array('a:skyphusion-ai:1')));
+expect('N19 the record of the current place does not change', array(skyphusion_ai_embed_places_stored(101)[0]['hash'], skyphusion_ai_embed_hash_get(101)), array($pl_hash, $pl_hash));
+// A delete of the target that does not pass waits, and the current index keeps the post.
+pl_fresh();
+pl_private_on();
+pl_store(102, 1);
+pl_answers(pl_worker_reply('https://other.example', array('new-index')));
+pl_hidden_during(102);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][102]), $pl_created);
+$GLOBALS['pl_fail'] = array();
+$pl_rows = skyphusion_ai_embed_pending_removals();
+expect('N19 a refused delete of the target waits for the target only', array(count($pl_rows), $pl_rows[0]['index'] ?? '', pl_places(102)), array(1, 'new-index', array('a:new-index:1', 'a:skyphusion-ai:1')));
+skyphusion_ai_embed_retry_removals();
+expect('N19 and the retry empties the target', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), pl_places(102), skyphusion_ai_embed_pending_removals()), array(array(), array('p102'), array('a:skyphusion-ai:1'), array()));
+// With a current index that the plugin cannot check, the post leaves each place.
+pl_fresh();
+pl_private_on();
+pl_store(103, 1);
+pl_answers($pl_no_permission, 403);
+pl_hidden_during(103);
+$GLOBALS['pl_log'] = array();
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][103]), $pl_created);
+expect('N19 a current index that cannot be checked is emptied too', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), count(pl_sent('delete_by_ids'))), array(array(), array(), 2));
 // A refused private post does not stop the run for the public post after it.
 pl_fresh();
 pl_private_on();
@@ -1955,3 +2000,306 @@ $GLOBALS['pl_log'] = array();
 $pl_created = false;
 $pl_moved = skyphusion_ai_embed_move_batch('other-index', array($GLOBALS['cfais_posts_by_id'][704]), $pl_created);
 expect('W2 a move with no create writes nothing', array($pl_moved['state'], $GLOBALS['pl_log'], pl_places(704)), array('blocked', array(), array('a:skyphusion-ai:1')));
+
+// Issue #335 (N21): a damaged record cannot make the plugin build a very large list of ids.
+pl_fresh();
+$pl_huge = 2000000000;
+$pl_key = skyphusion_ai_embed_places_key();
+$pl_row = array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'count' => $pl_huge, 'hash' => 'x');
+$GLOBALS['cfais_embed_meta'][750][$pl_key] = array($pl_row);
+expect('N21 a damaged place count is capped', skyphusion_ai_embed_places_stored(750)[0]['count'], 10000);
+$GLOBALS['cfais_embed_meta'][751][$pl_key] = array(array_merge($pl_row, array('account' => 'bad', 'count' => $pl_huge)));
+expect('N21 and the count of a place that does not parse', skyphusion_ai_embed_places_stored(751)[0]['count'], 10000);
+skyphusion_ai_embed_part_set(752, $pl_huge);
+expect('N21 a damaged part count is capped', skyphusion_ai_embed_part_count(752), 10000);
+$pl_name = skyphusion_ai_embed_pending_name(753, str_repeat('a', 32), 'skyphusion-ai');
+update_option($pl_name, array('count' => $pl_huge, 'account' => str_repeat('a', 32), 'index' => 'skyphusion-ai'), false);
+expect(
+    'N21 a damaged count of a waiting removal is capped',
+    array(skyphusion_ai_embed_pending_count(753, str_repeat('a', 32), 'skyphusion-ai'), skyphusion_ai_embed_pending_removals()[0]['count']),
+    array(10000, 10000)
+);
+expect('N21 one delete never names more than the cap', count(skyphusion_ai_embed_passage_ids(754, $pl_huge)), 10000);
+// The cap is the most passages that a store can make, so a removal leaves none.
+$pl_most = count(skyphusion_ai_embed_passages(str_repeat('word ', 1500000)));
+expect('N21 the longest text makes as many passages as the cap', $pl_most, SKYPHUSION_AI_EMBED_MAX_PASSAGES);
+pl_fresh();
+skyphusion_ai_embed_part_set(755, $pl_most);
+foreach (skyphusion_ai_embed_passage_ids(755, $pl_most) as $pl_passage) {
+    $GLOBALS['pl_index']['a:skyphusion-ai'][$pl_passage] = array('id' => $pl_passage);
+}
+pl_write(755, 1);
+$pl_removed = skyphusion_ai_embed_delete_passages(755, $pl_most, str_repeat('a', 32), 'skyphusion-ai', 'token');
+expect('N21 a post with the most passages is removed in full', array($pl_removed, pl_held('a:skyphusion-ai')), array('removed', array()));
+
+// Issue #352 (N20): a removal with no clear answer of a 0.9.1 record. The old
+// hash stays on the post, and the place record must overrule it.
+foreach (array('refused', 'lost') as $pl_how) {
+    foreach (array(false, true) as $pl_row_fails) {
+        pl_fresh();
+        pl_legacy(760);
+        skyphusion_ai_embed_part_set(760, 0);
+        $GLOBALS['cfais_posts_by_id'][760]['post_status'] = 'draft';
+        $GLOBALS['pl_fail'] = array('delete_by_ids' => $pl_how);
+        if ($pl_row_fails) {
+            $GLOBALS['cfais_option_write_fails'] = skyphusion_ai_embed_pending_name(760, '', 'skyphusion-ai');
+        }
+        $pl_state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][760])['state'];
+        unset($GLOBALS['cfais_option_write_fails']);
+        $GLOBALS['pl_fail'] = array();
+        $pl_case = $pl_how . ($pl_row_fails ? ', and no waiting row' : '');
+        expect('N20 ' . $pl_case . ': the post may still be held', array($pl_state, skyphusion_ai_embed_may_be_held(760), count(skyphusion_ai_embed_pending_removals())), array('blocked', true, $pl_row_fails ? 0 : 1));
+        $GLOBALS['cfais_posts_by_id'][760]['post_status'] = 'publish';
+        expect('N20 ' . $pl_case . ': the next save stores the text again', skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][760])['state'], 'embedded');
+    }
+}
+
+// Issue #356 (N22): empty markup is no text, and nothing else is taken for empty.
+$pl_text = static function ($content, $title = '') {
+    return skyphusion_ai_embed_text(array('post_title' => $title, 'post_content' => $content, 'post_excerpt' => ''), array('title', 'content', 'excerpt'));
+};
+foreach (array(
+    '<!-- wp:paragraph --><p></p><!-- /wp:paragraph -->',
+    "<!-- a note\nover two lines -->",
+    "<div class=\"a\"> <span></span><br /><br/>\n<a href=\"/x\"></a></div>",
+    '<H2></H2><ul><li></li></ul>',
+) as $pl_at => $pl_content) {
+    expect('N22 empty markup has no text ' . $pl_at, $pl_text($pl_content), '');
+}
+foreach (array(
+    '<img src="a.jpg" alt="A cat">',
+    '[gallery]',
+    'a < b',
+    '<3',
+    '<p>.</p>',
+    '<iframe src="/x"></iframe>',
+    '<video src="a.mp4"></video>',
+    '<embed src="a.swf">',
+    '<pre></pre><picture></picture>',
+    '<!-- not closed',
+    '<p title="a > b"></p>',
+) as $pl_at => $pl_content) {
+    expect('N22 this is text ' . $pl_at, $pl_text($pl_content), $pl_content);
+}
+$pl_limits = array(ini_get('pcre.jit'), ini_get('pcre.backtrack_limit'));
+ini_set('pcre.jit', '0');
+ini_set('pcre.backtrack_limit', '1000');
+$pl_long = '<!--' . str_repeat('a', 2000000) . '-->';
+expect('N22 a field that the expression cannot read is text', array(strlen($pl_text($pl_long)), preg_last_error() !== PREG_NO_ERROR), array(strlen($pl_long), true));
+ini_set('pcre.jit', $pl_limits[0]);
+ini_set('pcre.backtrack_limit', $pl_limits[1]);
+expect('N22 a title is enough, and the text sent stays as before', $pl_text('<p></p>', 'Title'), "Title\n<p></p>");
+// The text of a post with text is the trimmed fields, as version 0.9.5 made it.
+$pl_changed = array();
+for ($pl_i = 0; $pl_i < 20; $pl_i++) {
+    $pl_fields = array(
+        'post_title' => $pl_i % 3 ? "  Post {$pl_i} " : '',
+        'post_content' => "<!-- wp:paragraph -->\n<p>Body {$pl_i} &amp; more</p>\n<!-- /wp:paragraph -->" . str_repeat(' <p></p>', $pl_i % 4),
+        'post_excerpt' => $pl_i % 2 ? '<p></p>' : '',
+    );
+    $pl_old = implode("\n", array_filter(array_map('trim', array_values($pl_fields)), 'strlen'));
+    if (hash('sha256', skyphusion_ai_embed_text($pl_fields, array('title', 'content', 'excerpt'))) !== hash('sha256', $pl_old)) {
+        $pl_changed[] = $pl_i;
+    }
+}
+expect('N22 the hashes of 20 posts with text do not change', $pl_changed, array());
+// A stored post that now shows nothing is removed.
+pl_fresh();
+pl_store(761, 1);
+$GLOBALS['cfais_posts_by_id'][761] = array_merge($GLOBALS['cfais_posts_by_id'][761], array('post_title' => '', 'post_content' => '<!-- wp:paragraph --><p></p><!-- /wp:paragraph -->', 'post_excerpt' => ''));
+expect('N22 a post that is emptied to empty markup is removed', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][761])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
+
+// Issue 345. Reconcile also reads each post that has a record.
+/** Reconcile with these posts as the selection. Returns the lines of the command. */
+function pl_reconcile($selected = array(), $flags = array())
+{
+    $GLOBALS['skyphusion_ai_embed_posts'] = $selected;
+    $GLOBALS['cfais_cli_log'] = array();
+    $GLOBALS['skyphusion_ai_embed_proof'] = array();
+    $GLOBALS['pl_log'] = array();
+    skyphusion_ai_embed_cli(array('reconcile'), $flags);
+    return $GLOBALS['cfais_cli_log'];
+}
+/** The lines of these names. */
+function pl_lines($lines, $names)
+{
+    return array_values(preg_grep('/^embed_(' . $names . ')=/', $lines));
+}
+/** Five stored posts that the settings no longer select. 775 cannot be loaded. */
+function pl_left_out()
+{
+    pl_fresh();
+    foreach (array(771, 772, 773, 774, 775) as $id) {
+        pl_store($id, 1);
+    }
+    $GLOBALS['cfais_posts_by_id'][771]['post_type'] = 'page';
+    $GLOBALS['cfais_posts_by_id'][772]['post_status'] = 'trash';
+    $GLOBALS['cfais_posts_by_id'][773]['post_type'] = 'gone_type';
+    $GLOBALS['cfais_posts_by_id'][774]['post_type'] = 'attachment';
+    $GLOBALS['cfais_posts_by_id'][775] = null;
+}
+pl_left_out();
+$pl_seen = array();
+$pl_request = $GLOBALS['cfais_after_request'];
+$GLOBALS['cfais_after_request'] = static function ($url, $args) use ($pl_request, &$pl_seen) {
+    if ('/delete_by_ids' === substr($url, -14)) {
+        $pl_seen[] = in_array('embed_outside_selection=4', $GLOBALS['cfais_cli_log'], true);
+    }
+    return $pl_request($url, $args);
+};
+$pl_lines = pl_reconcile();
+$GLOBALS['cfais_after_request'] = $pl_request;
+expect('345 a type that is off, the trash, an unknown type and an image with images off are removed', array(pl_lines($pl_lines, 'removed|unread_posts|state'), pl_held('a:skyphusion-ai')), array(array('embed_state=unread', 'embed_removed=4', 'embed_unread_posts=1'), array('p775')));
+expect('345 S1 the number outside the selection is printed before the first delete', $pl_seen, array(true, true, true, true));
+pl_left_out();
+$pl_lines = pl_reconcile(array(), array('dry-run' => true));
+expect('345 S1 --dry-run only counts', array(pl_lines($pl_lines, 'outside_selection|state'), pl_sent('delete_by_ids'), count(pl_held('a:skyphusion-ai'))), array(array('embed_outside_selection=4', 'embed_state=counted'), array(), 5));
+expect('345 S2 no line for a list of types that is not empty', preg_grep('/list of post types is empty/', $pl_lines), array());
+// --dry-run sends no waiting removal either.
+pl_left_out();
+skyphusion_ai_embed_pending_write(776, $pl_a, 'skyphusion-ai', 1);
+$GLOBALS['cfais_calls'] = 0;
+pl_reconcile(array(), array('dry-run' => true));
+expect('345 S1 --dry-run sends no waiting removal', array($GLOBALS['cfais_calls'], $GLOBALS['pl_log'], count(skyphusion_ai_embed_pending_removals())), array(0, array(), 1));
+update_option(skyphusion_ai_embed_option_name(), array_merge(get_option(skyphusion_ai_embed_option_name()), array('post_types' => array())), false);
+$pl_lines = pl_reconcile(array(), array('dry-run' => true));
+expect('345 S2 an empty list of post types is said', count(preg_grep('/list of post types is empty/', $pl_lines)), 1);
+// Issue 412: an option that the action does not use stops the command.
+pl_left_out();
+$GLOBALS['cfais_calls'] = 0;
+unset($GLOBALS['cfais_cli_error']);
+$pl_lines = pl_reconcile(array(), array('dryrun' => true));
+expect('412 a mistyped --dry-run makes no call and removes nothing', array($GLOBALS['cfais_calls'], pl_sent('delete_by_ids'), count(pl_held('a:skyphusion-ai')), $pl_lines), array(0, array(), 5, array()));
+expect('412 and the text names the action and the option', $GLOBALS['cfais_cli_error'] ?? '', 'embed reconcile does not take the option --dryrun. Nothing was done.');
+unset($GLOBALS['cfais_cli_error']);
+$GLOBALS['cfais_cli_log'] = array();
+skyphusion_ai_embed_cli(array('run'), array('dry-run' => true));
+expect('412 --dry-run with run makes no call', array($GLOBALS['cfais_calls'], $GLOBALS['cfais_cli_log'], isset($GLOBALS['cfais_cli_error'])), array(0, array(), true));
+unset($GLOBALS['cfais_cli_error']);
+$pl_synopsis = file_get_contents(dirname(__DIR__) . '/includes/cli.php');
+$pl_synopsis = substr($pl_synopsis, 0, strpos($pl_synopsis, 'public function embed('));
+$pl_synopsis = substr($pl_synopsis, strrpos($pl_synopsis, '/**'));
+preg_match_all('/\[--([a-z-]+)/', $pl_synopsis, $pl_flags);
+$pl_used = array_values(array_unique(array_merge(...array_values(skyphusion_ai_embed_cli_options()))));
+sort($pl_used);
+sort($pl_flags[1]);
+expect('412 the synopsis of embed names each option that an action uses', $pl_flags[1], $pl_used);
+// Issue 419: a word or a "no" form must not start the real command.
+/** Run embed on five left-out posts. Returns the calls, the lines and whether it stopped with a text. */
+function pl_embed($args, $flags = array())
+{
+    pl_left_out();
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_cli_log'] = array();
+    $GLOBALS['pl_log'] = array();
+    unset($GLOBALS['cfais_cli_error']);
+    skyphusion_ai_embed_cli($args, $flags);
+    return array($GLOBALS['cfais_calls'], $GLOBALS['cfais_cli_log'], isset($GLOBALS['cfais_cli_error']));
+}
+$pl_words = array(
+    'reconcile dry-run' => array('reconcile', 'dry-run'),
+    'run x' => array('run', 'x'),
+    'rebuild x' => array('rebuild', 'x'),
+    'retry x' => array('retry', 'x'),
+    'status x' => array('status', 'x'),
+    'estimate x' => array('estimate', 'x'),
+    'move new-index' => array('move', 'new-index'),
+    'purge x' => array('purge', 'x'),
+    'delete-index x' => array('delete-index', 'x'),
+);
+foreach ($pl_words as $pl_case => $pl_args) {
+    expect('419 an extra word stops with no call: ' . $pl_case, pl_embed($pl_args, 'delete-index x' === $pl_case ? array('yes' => true) : array()), array(0, array(), true));
+}
+foreach (array('--no-yes' => false, '--yes=false' => 'false', '--yes=0' => '0', '--yes=no' => 'no') as $pl_case => $pl_value) {
+    $pl_got = pl_embed(array('delete-index'), array('yes' => $pl_value));
+    expect('419 delete-index is not confirmed by ' . $pl_case, array($pl_got[0], in_array('embed_delete=blocked', $pl_got[1], true)), array(0, true));
+    $pl_got = pl_embed(array(), array('yes' => $pl_value));
+    expect('419 no action is an estimate with ' . $pl_case, array($pl_got[0], in_array('embed_called=0', $pl_got[1], true), preg_grep('/^embed_step=/', $pl_got[1])), array(0, true, array()));
+}
+foreach (array('--no-dry-run' => false, '--dry-run=false' => 'false', '--dry-run=0' => '0') as $pl_case => $pl_value) {
+    expect('419 reconcile stops with no call on ' . $pl_case, pl_embed(array('reconcile'), array('dry-run' => $pl_value)), array(0, array(), true));
+}
+$pl_got = pl_embed(array('reconcile'), array('dry-run' => 'true'));
+expect('419 --dry-run=true only counts', array($pl_got[0], in_array('embed_state=counted', $pl_got[1], true)), array(0, true));
+$pl_got = pl_embed(array('search', 'two', 'words'));
+expect('419 search keeps its words', $pl_got[2], false);
+// The control: a real yes does send a call, so the zero above means something.
+$pl_got = pl_embed(array('delete-index'), array('yes' => true));
+expect('419 a real yes sends calls', 0 < $pl_got[0], true);
+unset($GLOBALS['cfais_cli_error']);
+// The records cannot be listed.
+pl_left_out();
+$GLOBALS['wpdb']->held_fails = true;
+$pl_lines = pl_reconcile();
+$GLOBALS['wpdb']->held_fails = false;
+expect('345 N16 a failed query for the records removes nothing', array(pl_lines($pl_lines, 'outside_selection|state|removed'), pl_sent('delete_by_ids')), array(array('embed_outside_selection=unread', 'embed_state=unread', 'embed_removed=0'), array()));
+// The settings cannot be read after the first batch.
+pl_fresh();
+foreach (range(781, 786) as $pl_id) {
+    pl_store($pl_id, 1);
+    $GLOBALS['cfais_posts_by_id'][$pl_id]['post_type'] = 'page';
+}
+$pl_saved_config = get_option(skyphusion_ai_embed_option_name());
+$pl_request = $GLOBALS['cfais_after_request'];
+$GLOBALS['cfais_after_request'] = static function ($url, $args) use ($pl_request) {
+    if ('/delete_by_ids' === substr($url, -14) && 1 === count(pl_sent('delete_by_ids'))) {
+        unset($GLOBALS['cfais_options'][skyphusion_ai_embed_option_name()]);
+    }
+    return $pl_request($url, $args);
+};
+$pl_lines = pl_reconcile(array(), array('batch' => 2));
+$GLOBALS['cfais_after_request'] = $pl_request;
+update_option(skyphusion_ai_embed_option_name(), $pl_saved_config, false);
+expect('345 N16 no later batch is judged when the settings give off', array(count(pl_sent('delete_by_ids')), pl_lines($pl_lines, 'state|removed')), array(2, array('embed_state=off', 'embed_removed=2')));
+// N17: a place of another site is kept.
+pl_fresh();
+pl_store(791, 1);
+pl_store(792, 1);
+$pl_meta = $GLOBALS['cfais_embed_meta'][791][skyphusion_ai_embed_places_key()];
+$pl_meta[0]['site'] = 'other.example';
+$GLOBALS['cfais_embed_meta'][791][skyphusion_ai_embed_places_key()] = array($pl_meta[0], array_merge($pl_meta[0], array('index' => 'old-index', 'site' => skyphusion_ai_embed_site_key())));
+$GLOBALS['cfais_embed_meta'][792][skyphusion_ai_embed_places_key()][0]['site'] = 'other.example';
+$GLOBALS['cfais_posts_by_id'][791]['post_type'] = 'page';
+$GLOBALS['cfais_posts_by_id'][792]['post_type'] = 'page';
+$pl_lines = pl_reconcile();
+expect('345 N17 one delete, for the place of this site only', array(count(pl_sent('delete_by_ids')), count(pl_sent('old-index delete_by_ids')), pl_held('a:skyphusion-ai'), pl_places(791), pl_places(792)), array(1, 1, array('p791', 'p792'), array('a:skyphusion-ai:1'), array('a:skyphusion-ai:1')));
+expect('345 N17 the kept places are counted by post', pl_lines($pl_lines, 'removed|kept_other_site|state'), array('embed_state=reconciled', 'embed_removed=1', 'embed_kept_other_site=2'));
+// N17: a post in the selection with no text keeps the place of another site too.
+pl_fresh();
+pl_store(793, 1);
+$pl_meta = $GLOBALS['cfais_embed_meta'][793][skyphusion_ai_embed_places_key()][0];
+$GLOBALS['cfais_embed_meta'][793][skyphusion_ai_embed_places_key()] = array(array_merge($pl_meta, array('site' => 'other.example')), array_merge($pl_meta, array('index' => 'old-index', 'site' => skyphusion_ai_embed_site_key())));
+$GLOBALS['cfais_posts_by_id'][793] = array_merge($GLOBALS['cfais_posts_by_id'][793], array('post_title' => '', 'post_content' => '', 'post_excerpt' => ''));
+$pl_lines = pl_reconcile(array($GLOBALS['cfais_posts_by_id'][793]));
+expect('345 N17 a post with no text is removed for this site only', array(count(pl_sent('delete_by_ids')), count(pl_sent('old-index delete_by_ids')), pl_held('a:skyphusion-ai'), pl_places(793)), array(1, 1, array('p793'), array('a:skyphusion-ai:1')));
+expect('345 N17 and its kept place is counted', pl_lines($pl_lines, 'outside_selection|removed|kept_other_site|state'), array('embed_outside_selection=0', 'embed_state=reconciled', 'embed_removed=1', 'embed_kept_other_site=1'));
+// A save of a hidden post removes each place, as before.
+pl_fresh();
+pl_store(794, 1);
+$GLOBALS['cfais_embed_meta'][794][skyphusion_ai_embed_places_key()][0]['site'] = 'other.example';
+pl_hide(794);
+expect('345 N17 a save of a hidden post still removes the place of another site', array(pl_held('a:skyphusion-ai'), pl_places(794)), array(array(), array()));
+// N18: 50,000 records, and never more rows than one batch.
+pl_fresh();
+for ($pl_id = 1; $pl_id <= 50000; $pl_id++) {
+    $GLOBALS['cfais_embed_meta'][$pl_id] = array(skyphusion_ai_embed_part_key() => '1');
+}
+$GLOBALS['skyphusion_ai_embed_posts'] = array();
+$pl_most = 0;
+$pl_read = 0;
+$pl_walk = skyphusion_ai_embed_each_batch(
+    function ($rows) use (&$pl_most, &$pl_read) {
+        $pl_most = max($pl_most, count($rows));
+        $pl_read += count($rows);
+    },
+    0,
+    skyphusion_ai_embed_reconcile_source()
+);
+expect('345 N18 50,000 records are read and never more than one batch is held', array($pl_read, $pl_most), array(50000, (int) skyphusion_ai_embed_cursor()['batch']));
+$pl_callers = array();
+foreach (glob(dirname(__DIR__) . '/{*,includes/*}.php', GLOB_BRACE) as $pl_file) {
+    preg_match_all('/(?<!function )skyphusion_ai_embed_(?:reconcile_all|reconcile_source|outside_count)\(/', file_get_contents($pl_file), $pl_found);
+    $pl_callers[basename($pl_file)] = count($pl_found[0]);
+}
+expect('345 N18 only the command line code reads the wider list', array_filter($pl_callers), array('embed.php' => 4));
+pl_fresh();

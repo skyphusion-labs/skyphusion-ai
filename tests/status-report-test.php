@@ -59,3 +59,41 @@ $GLOBALS['cfais_cli_log'] = array();
 unset($GLOBALS['cfais_cli_error']);
 skyphusion_ai_related_cli(array('show', '1231'), array());
 expect('#375 a failed read is named and is an error', array($GLOBALS['cfais_cli_log'], $GLOBALS['cfais_cli_error'] ?? ''), array(array('related_state=unread'), 'The index could not be read.'));
+
+// Issue 392. A removal that still waits after the command is part of the report.
+/** The state and the two removal counts that reconcile prints. */
+function sr_reconcile($posts)
+{
+    $GLOBALS['skyphusion_ai_embed_posts'] = $posts;
+    pf_next();
+    return array_values(preg_grep('/^embed_(state|failed_in_reconcile|removals_waiting)=/', pl_cli('reconcile')));
+}
+// 1231 is deleted and its removal is refused. 1232 is deleted and waits for another account.
+pl_fresh();
+pl_store(1231, 1);
+skyphusion_ai_embed_removal_pending(1231, 1);
+skyphusion_ai_embed_pending_write(1232, str_repeat('b', 32), 'skyphusion-ai', 1);
+$GLOBALS['cfais_posts_by_id'][1231] = null;
+$GLOBALS['cfais_posts_by_id'][1232] = null;
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+expect('392 a refused and a kept removal of deleted posts are both counted', sr_reconcile(array()), array('embed_state=failed', 'embed_failed_in_reconcile=1', 'embed_removals_waiting=1'));
+$GLOBALS['pl_fail'] = array();
+expect('392 with only a kept removal the state is waiting', sr_reconcile(array()), array('embed_state=waiting', 'embed_failed_in_reconcile=0', 'embed_removals_waiting=1'));
+// A hidden post of the selection whose entry is in another account is kept by the walk.
+pl_fresh();
+skyphusion_ai_embed_place_accepted(1233, str_repeat('b', 32), 'skyphusion-ai', 1, 'a text');
+$GLOBALS['cfais_posts_by_id'][1233] = embed_post(1233, 'Locked', 'Body', array('post_password' => 'locked'));
+expect('392 a removal that the walk keeps for its account is counted', sr_reconcile(array($GLOBALS['cfais_posts_by_id'][1233])), array('embed_state=waiting', 'embed_failed_in_reconcile=0', 'embed_removals_waiting=1'));
+// A post that waits to be stored again is not a removal.
+pl_fresh();
+pl_store(1234, 1);
+skyphusion_ai_embed_removal_pending(1234, 1);
+$GLOBALS['pl_fail'] = array('upsert' => 'refused', 'index' => 'refused');
+pl_write(1234, 1, 'B');
+expect('392 a store that waits is not counted as a removal', sr_reconcile(array($GLOBALS['cfais_posts_by_id'][1234])), array('embed_state=reconciled', 'embed_failed_in_reconcile=0', 'embed_removals_waiting=0'));
+$GLOBALS['pl_fail'] = array();
+pl_fresh();
+$sr_db = $GLOBALS['wpdb'];
+$GLOBALS['wpdb'] = new stdClass();
+expect('392 a list of removals that cannot be read is not reconciled', sr_reconcile(array()), array('embed_state=waiting', 'embed_failed_in_reconcile=0', 'embed_removals_waiting=unread'));
+$GLOBALS['wpdb'] = $sr_db;

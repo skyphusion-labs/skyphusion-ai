@@ -54,6 +54,7 @@ $GLOBALS['hooks_requests'] = array();
 function add_action($hook, $callback, $priority = 10, $accepted_args = 1)
 {
     $GLOBALS['hooks_registry'][$hook][] = $callback;
+    $GLOBALS['hooks_priorities'][$hook][] = array($callback, $priority);
 }
 function add_filter($hook, $callback, $priority = 10, $accepted_args = 1)
 {
@@ -186,6 +187,16 @@ hooks_expect(
         in_array('skyphusion_ai_embed_on_index_saved', $hooks_registered['update_option_skyphusion_ai_vectorize'] ?? array(), true),
     ),
     array(true, true, true, true)
+);
+
+// Issue #351. The connectors register on init before priority 21, so the note
+// of the account is taken after them.
+hooks_expect(
+    'hooks: the account note is taken on init at priority 21',
+    array_values(array_filter($GLOBALS['hooks_priorities']['init'] ?? array(), static function ($row) {
+        return $row[0] === 'skyphusion_ai_embed_take_account_note';
+    })),
+    array(array('skyphusion_ai_embed_take_account_note', 21))
 );
 
 hooks_expect(

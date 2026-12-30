@@ -206,6 +206,7 @@ class Cfais_Meta_Db
 {
     /** The query for the public posts of the waiting removals fails. */
     public $order_fails = false;
+    public $held_fails = false;
     /** The number of queries for the waiting removals. */
     public $lists = 0;
     public $postmeta = 'wp_postmeta';
@@ -273,6 +274,18 @@ class Cfais_Meta_Db
     {
         if (strpos($query, 'SELECT p.ID FROM wp_posts') === 0) {
             return $this->public_posts($query);
+        }
+        // Each post with a record of a store, for reconcile.
+        if (strpos($query, 'SELECT DISTINCT post_id FROM wp_postmeta') === 0 && substr($query, -16) === 'ORDER BY post_id') {
+            $this->last_error = $this->held_fails ? 'the records are not known' : '';
+            $keys = array_flip((array) $this->args);
+            $found = array();
+            foreach ($this->held_fails ? array() : (array) ($GLOBALS['cfais_embed_meta'] ?? array()) as $id => $meta) {
+                if (array_intersect_key((array) $meta, $keys)) {
+                    $found[] = (string) $id;
+                }
+            }
+            return $found;
         }
         // The option list by name prefix, read from the options stand-in.
         if (strpos($query, 'FROM wp_options') !== false) {

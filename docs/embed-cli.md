@@ -2,6 +2,10 @@
 
 `wp skyphusion-ai embed` runs the Vectorize jobs.
 `wp skyphusion-ai related` builds and prints related lists.
+An option that an action of `embed` does not use stops the command, and nothing is done. So a mistyped `--dry-run` does not run the real command.
+Only `search` takes words after the action. An extra word stops each other action, so `reconcile dry-run` does not run the real command.
+`--no-yes`, `--yes=false`, `--yes=0` and `--yes=no` are not a yes.
+`--no-dry-run` and `--dry-run=false` stop reconcile. Use `--dry-run` alone, or leave it out.
 The vectors stay in the merchant's Cloudflare account.
 The commands do not send the text to Skyphusion.
 
@@ -57,6 +61,7 @@ See [A removed page can stay in answers](worker.md#a-removed-page-can-stay-in-an
 `wp skyphusion-ai embed estimate` prints passages, neurons, days, and stored dimensions.
 It does not call the model.
 A post is split into passages of about 500 characters with a short overlap before Vectorize stores it.
+A post has no text when its chosen fields hold only HTML comments, tags that show nothing and white space. It is not stored. A later save or reconcile removes it from the index. A dynamic block is saved as a comment only. So a post whose fields hold only dynamic blocks (a synced pattern, a query loop, a cart block) has no entry when the title is not in the chosen fields or is empty. An old entry of such a post goes at the next save or the next reconcile.
 
 `wp skyphusion-ai embed run` stores the posts that changed.
 Each stored entry holds the key of the Site Address, and the plugin saves that key with its record of the post.
@@ -65,9 +70,26 @@ A record that version 0.9.4 or earlier saved holds no key, so an update alone st
 A host that is not ASCII, on a server with no PHP intl extension, is not compared.
 The Site Address is read through `WP_HOME` and the `option_home` filter. Where those follow the host of the request, a save or a run under another host stores posts again.
 `wp skyphusion-ai embed reconcile` deletes vectors for posts that no longer belong.
+It reads the selected posts, and also each post that has a record of a store, of any type and status. So it also removes the entries of a post type that was turned off, and of a post in the trash.
+It first prints `embed_outside_selection=`, the number of posts with a record that the settings leave out, and then sends removals.
+`wp skyphusion-ai embed reconcile --dry-run` prints that number and `embed_state=counted`, and changes nothing. Run it first. A removal that was wrong costs neurons to store again.
+When the saved list of post types is empty, the command says so in one line.
+For a post that the settings leave out, and for a post with no text, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. Do not run reconcile on a copy of a site that uses the same account and index.
+After a change of your own Site Address, the entries that were stored under the old address stay for those posts. `embed_kept_other_site=` then stays above 0, and `embed_state=reconciled` prints next to it.
+To remove the entries of such a post, save the post again. A save of a post that the settings leave out, or that has no text, removes its entries, also those of another address. A permanent delete of the post does the same. The command does not list these posts.
+`embed rebuild` does not remove the entries of a post that the settings leave out, because it reads only the selected posts.
+If you cannot save those posts, `embed delete-index --yes` removes every entry of the index, and you must then [give this site a new index](#give-this-site-a-new-index).
+Warning: on a copy of a site that uses the same account and index, a save and `delete-index` remove the entries of the original site too.
+`embed_removed=` counts the removals made while the posts are read. It does not count the removals that were sent before the posts are read.
+`embed_waiting=` counts the posts that wait to be stored. It is not the `waiting` state, which says that removals wait.
+`embed_called=0` says that the embeddings model was not called.
+`embed_unread_posts=` gives the number of posts with a record that could not be loaded. Nothing is removed for them, and the state is `unread`.
+When the records cannot be listed, nothing is removed and the state is `unread`. When embeddings cannot be read as on, the command stops with `embed_state=off`.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
-`embed_failed_in_reconcile=` gives the number of those posts.
-It does not count the waiting removal of a deleted post. `embed status` counts it in the `embed_unremoved_` lines.
+`embed_failed_in_reconcile=` gives the number of those posts, with the removals that the command sent before it read the posts.
+`embed_removals_waiting=` gives the number of other posts whose removal still waits, for example for its account or for a later run.
+When only such removals wait, reconcile prints `embed_state=waiting`. It prints `embed_state=reconciled` only when no removal was refused and none waits.
+When the list of waiting removals cannot be read, the line is `embed_removals_waiting=unread` and the state is not `reconciled`.
 `wp skyphusion-ai embed rebuild` stores the selection again.
 Those three commands and `embed retry` stop while embeddings are off, with `embed_state=off`.
 No command of this plugin turns embeddings on. The Run the embedding sync button on the settings screen does, and so does the [REST step](#run-a-step-with-no-wp-cli).
@@ -143,6 +165,8 @@ Status, estimate, retry, reconcile, move, and `related refresh` read the posts i
 They use the same post ids and the same batch size as a run, 25 by default.
 Add `--batch=N` to set the size, from 1 to 200.
 No command loads every post at once.
+After each batch the plugin empties the object cache of the request only, with `wp_cache_flush_runtime()`. It never empties a persistent object cache.
+A limit: with a persistent object cache that does not support `flush_runtime`, the posts of earlier batches can stay in memory, so memory grows with the number of posts. A very large site can then reach its PHP memory limit. Raise the memory limit for that command.
 Each prints `embed_batches=` (or `related_batches=`), the number of batches it read.
 These commands do not change the saved position of a run that is in progress.
 Move creates the other index once, then reads and writes one batch at a time.
@@ -164,6 +188,7 @@ The copy reads vectors by id and upserts them.
 One read has at most 20 ids. A post with more passages is read in groups.
 It does not call the embeddings model.
 It spends no neurons.
+A post can stop being allowed in the other index during the copy, for example when an assistant Worker reads that index. The move then removes it from the other index only. A post that may not be stored at all is removed from both.
 Do not start a move in the first minute after a run or a save. Cloudflare can take that long before a read shows a new entry. Wait two minutes.
 `embed_not_found=` counts the posts for which the index did not return all entries. The move copies the entries that it found and goes on.
 Run the same command again to copy the rest. If you use the other index first, the next run there stores these posts.
