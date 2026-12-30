@@ -1155,6 +1155,13 @@ foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credent
     expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
 }
 
+// Issue 426 (N29, S4). Under a hold the uninstall removes no Worker. The delete of the plugin finishes.
+foreach (array('confirmed' => array('GET', 'DELETE'), 'held' => array(), 'clearing' => array()) as $worker_case => $worker_methods) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('N29 uninstall, ' . $worker_case . ': the changes', array_values(array_diff(array_column($worker_ran['calls'], 'method'), array('GET'))), array_values(array_diff($worker_methods, array('GET'))));
+    expect('N29 uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
+}
+
 // Issue #336. With no intl, a site can still remove its own Worker.
 $worker_ran = $worker_uninstall_run('nointl_ours');
 expect('no intl: the case has no idn_to_ascii', $worker_ran['has_idn'] ?? null, false);

@@ -1841,6 +1841,9 @@ add_action( 'rest_api_init', 'skyphusion_ai_worker_rest_boot' );
  */
 function skyphusion_ai_worker_cli_deploy( $args = array(), $assoc_args = array() ) {
 	unset( $args );
+	if ( class_exists( 'WP_CLI' ) && skyphusion_ai_embed_hold_cli_stops() ) {
+		return;
+	}
 	$replace = isset( $assoc_args['replace'] ) && is_string( $assoc_args['replace'] ) ? $assoc_args['replace'] : '';
 	$result  = skyphusion_ai_worker_deploy( $replace );
 	if ( is_wp_error( $result ) ) {
@@ -1860,6 +1863,9 @@ function skyphusion_ai_worker_cli_deploy( $args = array(), $assoc_args = array()
  * @return void
  */
 function skyphusion_ai_worker_cli_remove() {
+	if ( class_exists( 'WP_CLI' ) && skyphusion_ai_embed_hold_cli_stops() ) {
+		return;
+	}
 	$result = skyphusion_ai_worker_remove();
 	if ( ! class_exists( 'WP_CLI' ) ) {
 		return;
@@ -1877,6 +1883,9 @@ function skyphusion_ai_worker_cli_remove() {
  * @return void
  */
 function skyphusion_ai_worker_cli_forget() {
+	if ( class_exists( 'WP_CLI' ) && skyphusion_ai_embed_hold_cli_stops() ) {
+		return;
+	}
 	$result = skyphusion_ai_worker_forget();
 	if ( ! class_exists( 'WP_CLI' ) ) {
 		return;

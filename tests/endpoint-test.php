@@ -169,6 +169,7 @@ require __DIR__ . '/embed-refused-name-test.php';
 require __DIR__ . '/embed-check-test.php';
 require __DIR__ . '/status-report-test.php';
 require __DIR__ . '/embed-followup-test.php';
+require __DIR__ . '/embed-hold-test.php';
 pl_restore($pl_prev);
 require __DIR__ . '/admin-screen-test.php';
 // LAST on purpose. cold-path-test.php sets CLOUDFLARE_API_KEY and restores

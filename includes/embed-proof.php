@@ -347,6 +347,10 @@ function skyphusion_ai_embed_index_proof( $account, $index, $model, $token, $fre
 	if ( skyphusion_ai_cf_bridge_on() ) {
 		return 'ours';
 	}
+	// The index of the original is never the index of a copy.
+	if ( skyphusion_ai_embed_copied_index( $account, $index ) ) {
+		return 'foreign';
+	}
 	$blog = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
 	$key  = md5( $blog . '|' . $account . '|' . $index . '|' . $token );
 	$kept = $GLOBALS['skyphusion_ai_embed_proof'][ $key ] ?? 0;

@@ -142,9 +142,16 @@ function skyphusion_ai_embed_hold_saved( $forget = false ) {
 	$read   = skyphusion_ai_embed_hold_options( array( $key, $marker ) );
 	if ( null !== $read && ! isset( $read[ $key ] ) && ! array_key_exists( $marker, $read ) ) {
 		$first = skyphusion_ai_embed_hold_first();
+		if ( null === $first ) {
+			return null;
+		}
 		if ( '' !== $first ) {
 			add_option( $key, $first, '', false );
 			$read = skyphusion_ai_embed_hold_options( array( $key, $marker ) );
+			// A value that was not saved is not known.
+			if ( ! isset( $read[ $key ] ) ) {
+				return null;
+			}
 		}
 	}
 	if ( null === $read ) {
@@ -167,7 +174,7 @@ function skyphusion_ai_embed_hold_saved( $forget = false ) {
  * A record of another address wins, so a copy or a moved site starts in a
  * hold. The address of now is the first value only when no record is against it.
  *
- * @return string Empty when a read failed or the address cannot be read.
+ * @return string|null Null when a read failed. Empty when the address cannot be read.
  */
 function skyphusion_ai_embed_hold_first() {
 	global $wpdb;
@@ -176,7 +183,7 @@ function skyphusion_ai_embed_hold_first() {
 	$work = skyphusion_ai_worker_option_name();
 	$read = skyphusion_ai_embed_hold_options( array( $site, $work ) );
 	if ( null === $read ) {
-		return '';
+		return null;
 	}
 	$seen = array();
 	if ( isset( $read[ $site ] ) && is_string( $read[ $site ] ) ) {
@@ -188,7 +195,7 @@ function skyphusion_ai_embed_hold_first() {
 	foreach ( array( 'ASC', 'DESC' ) as $order ) {
 		$rows = skyphusion_ai_embed_hold_query( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s ORDER BY post_id {$order} LIMIT %d", skyphusion_ai_embed_places_key(), SKYPHUSION_AI_EMBED_HOLD_SAMPLE ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The order is one of two fixed words.
 		if ( null === $rows ) {
-			return '';
+			return null;
 		}
 		foreach ( $rows as $row ) {
 			$places = maybe_unserialize( $row->meta_value );
@@ -648,7 +655,7 @@ function skyphusion_ai_embed_copy_clear_batch() {
 		$ids   = array();
 		$posts = array();
 		foreach ( $rows as $row ) {
-			$ids[]                         = (int) $row->meta_id;
+			$ids[]                        = (int) $row->meta_id;
 			$posts[ (int) $row->post_id ] = true;
 		}
 		$marks = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
