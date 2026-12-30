@@ -55,7 +55,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq subversion
           archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --retry-max-time 180 --max-time 90 -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
@@ -119,7 +119,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned WP-CLI
         run: |
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/wp-cli.phar" https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --retry-max-time 180 --max-time 90 -o "$RUNNER_TEMP/wp-cli.phar" https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
           printf '%s  %s\n' 9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161 "$RUNNER_TEMP/wp-cli.phar" | sha256sum --check
       - name: Smoke-test the plugin archive
         env:
