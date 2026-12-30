@@ -160,13 +160,14 @@ function skyphusion_ai_provider_embeddings( $texts ) {
 	$settings    = skyphusion_ai_settings();
 	$key         = skyphusion_ai_provider_connector_key();
 	$credentials = skyphusion_ai_provider_resolve_credentials( $key, $settings['account_id'] );
-	$url         = skyphusion_ai_provider_run_url(
+	$route       = skyphusion_ai_provider_route(
+		'run',
 		$credentials['account_id'],
 		$settings['gateway_id'],
 		skyphusion_ai_provider_embeddings_model()
 	);
 	$body        = skyphusion_ai_provider_embeddings_body( $texts );
-	if ( $url === '' || $credentials['token'] === '' || ! $body['text'] ) {
+	if ( $route['url'] === '' || $credentials['token'] === '' || ! $body['text'] ) {
 		return new WP_Error( 'cloudflare_ai_embeddings', __( 'Add the Cloudflare account ID and API token before embedding text.', 'skyphusion-ai' ) );
 	}
 
@@ -174,7 +175,7 @@ function skyphusion_ai_provider_embeddings( $texts ) {
 	if ( is_wp_error( $skyphusion_ai_neuron_refusal ) ) {
 		return $skyphusion_ai_neuron_refusal;
 	}
-	$response = skyphusion_ai_neuron_embeddings_post( $url, $credentials['token'], $body );
+	$response = skyphusion_ai_neuron_embeddings_post( $route, $credentials['token'], $body );
 	if ( is_wp_error( $response ) ) {
 		$skyphusion_ai_error_code = '';
 		if ( method_exists( $response, 'get_error_code' ) ) {
@@ -182,7 +183,7 @@ function skyphusion_ai_provider_embeddings( $texts ) {
 		} elseif ( isset( $response->code ) ) {
 			$skyphusion_ai_error_code = (string) $response->code;
 		}
-		if ( 'skyphusion_ai_neuron_cap' === $skyphusion_ai_error_code ) {
+		if ( 'skyphusion_ai_neuron_cap' === $skyphusion_ai_error_code || 'skyphusion_ai_tool_cap' === $skyphusion_ai_error_code ) {
 			return $response;
 		}
 		return new WP_Error(

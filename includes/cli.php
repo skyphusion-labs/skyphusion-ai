@@ -118,11 +118,6 @@ class Skyphusion_AI_CLI {
 	 * [--accent-color=<hex>]
 	 * : Accent color, such as #1B3A32.
 	 *
-	 * [--color=<hex>]
-	 * : Deprecated alias for --accent-color. WP-CLI reserves --color as a global
-	 * flag and consumes it, so the value is recovered from the raw arguments.
-	 * Kept working because it shipped. Prefer --accent-color.
-	 *
 	 * [--theme=<auto|light|dark>]
 	 * : auto, light, or dark.
 	 *

@@ -598,7 +598,7 @@ $backfill_vision_url = isset($GLOBALS['cfais_last_post']['url']) ? (string) $GLO
 $backfill_vision_raw = isset($GLOBALS['cfais_last_post']['args']['body']) ? (string) $GLOBALS['cfais_last_post']['args']['body'] : '';
 $backfill_vision_body = json_decode($backfill_vision_raw, true);
 $backfill_vision_sent = is_array($backfill_vision_body) && isset($backfill_vision_body['model']) ? (string) $backfill_vision_body['model'] : '';
-expect('a vision backfill keeps the model path', strpos($backfill_vision_url, '/workers-ai/' . $backfill_vision_model) !== false, true);
+expect('a vision backfill keeps the model path', strpos($backfill_vision_url, '/ai/run/' . $backfill_vision_model) !== false, true);
 expect('a vision backfill does not use the chat path', strpos($backfill_vision_url, '/chat/completions') === false, true);
 expect('a vision backfill does not set a dynamic model', strpos($backfill_vision_sent, 'dynamic/') === 0, false);
 expect('a vision backfill keeps the vision model', $backfill_vision_sent, $backfill_vision_model);

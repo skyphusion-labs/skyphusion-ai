@@ -103,8 +103,14 @@ wp core install --url="$address" --title='Skyphusion Smoke' --admin_user=smoke \
 	--admin_email=smoke@example.test --admin_password=fixture-local-only-123 --skip-email
 
 wp plugin install "$scratch/skyphusion-ai.zip" --activate
-smoke="$(wp skyphusion-ai smoke)"
+smoke="$(wp skyphusion-ai smoke 2>"$scratch/smoke-stderr")"
 printf '%s\n' "$smoke"
+cat "$scratch/smoke-stderr" >&2
+# A command that declares a global flag of WP-CLI warns on each run (issue #403).
+if grep -q 'conflicts with a global argument' "$scratch/smoke-stderr"; then
+	printf 'A command of the plugin declares a global argument of WP-CLI.\n' >&2
+	exit 1
+fi
 grep -qx 'network=0' <<<"$smoke"
 grep -qx "state=$client" <<<"$smoke"
 test "$(wp core version)" = "$wordpress"
@@ -121,6 +127,10 @@ images="$(wp eval-file "$root/tests/runtime-images.php" --user=smoke)" || { prin
 printf '%s\n' "$images"
 # The last line shows that no case ended the run early.
 grep -qx 'image cases done' <<<"$images"
+# Terms that core did not read do not change the index.
+terms="$(wp eval-file "$root/tests/runtime-terms.php" --user=smoke)" || { printf '%s\n' "$terms"; exit 1; }
+printf '%s\n' "$terms"
+grep -qx 'term cases done' <<<"$terms"
 # Only core shows when it passes a Connectors key to the AI Client.
 if [[ "$client" == ready ]]; then
 	wp eval-file "$root/tests/runtime-connectors.php" set

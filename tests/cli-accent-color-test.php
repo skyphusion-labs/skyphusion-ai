@@ -90,9 +90,11 @@ expect(
     strpos($ac_cli, '[--accent-color=<hex>]') !== false,
     true
 );
+// WP-CLI warns on each run when a command declares one of its global flags
+// (issue #403). The alias is read from the raw arguments, so it needs no line.
 expect(
-    'the alias is documented as deprecated',
-    strpos($ac_cli, 'Deprecated alias for --accent-color') !== false,
+    'the alias is not declared in a synopsis',
+    strpos($ac_cli, '[--color=<hex>]') === false,
     true
 );
 expect(

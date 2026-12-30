@@ -46,6 +46,7 @@ delete_option( 'skyphusion_ai_embed_copy_clearing' );
 delete_option( 'skyphusion_ai_embed_moved_from' );
 delete_option( 'skyphusion_ai_embed_copied_indexes' );
 delete_option( 'skyphusion_ai_gateway_down' );
+delete_option( 'skyphusion_ai_gateway_down_run' );
 delete_option( 'skyphusion_ai_insights' );
 delete_option( 'skyphusion_ai_assistant' );
 delete_option( 'skyphusion_ai_member' );
@@ -93,4 +94,48 @@ function skyphusion_ai_uninstall_prefixed_rows() {
 		delete_option( $name );
 	}
 }
-skyphusion_ai_uninstall_prefixed_rows();
+
+/**
+ * Remove the prefixed rows of this site and, on a network, of the other sites.
+ *
+ * It reads at most 1000 sites and stops after about 20 seconds. It sends no
+ * request.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_all_sites() {
+	skyphusion_ai_uninstall_prefixed_rows();
+	if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
+		return;
+	}
+	$here  = get_current_blog_id();
+	$until = microtime( true ) + 20;
+	for ( $offset = 0; $offset < 1000; $offset += 100 ) {
+		$sites = get_sites(
+			array(
+				'fields'  => 'ids',
+				'number'  => 100,
+				'offset'  => $offset,
+				'orderby' => 'id',
+			)
+		);
+		foreach ( $sites as $site ) {
+			if ( (int) $site === $here ) {
+				continue;
+			}
+			if ( $until <= microtime( true ) ) {
+				return;
+			}
+			switch_to_blog( (int) $site );
+			try {
+				skyphusion_ai_uninstall_prefixed_rows();
+			} finally {
+				restore_current_blog();
+			}
+		}
+		if ( 100 > count( $sites ) ) {
+			return;
+		}
+	}
+}
+skyphusion_ai_uninstall_all_sites();

@@ -146,6 +146,10 @@ if (!function_exists('wp_remote_post')) {
         if (!empty($GLOBALS['cfais_transport_error'])) {
             return new WP_Error('http_request_failed', 'The site could not reach Cloudflare.');
         }
+        // A test fails the chat call only, so the calls before it still answer.
+        if (isset($GLOBALS['cfais_chat_error']) && false !== strpos((string) $url, '/chat/completions')) {
+            return $GLOBALS['cfais_chat_error'];
+        }
         return array('url' => $url, 'args' => $args);
     }
 }

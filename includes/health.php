@@ -294,7 +294,7 @@ function skyphusion_ai_health_connection() {
 			$notice = skyphusion_ai_gateway_notice_text();
 		}
 		if ( '' === $notice ) {
-			$notice = __( 'The gateway refused a call. Workers AI is using the direct API for a short time.', 'skyphusion-ai' );
+			$notice = __( 'A call through the gateway failed. Workers AI is using the direct API for a short time.', 'skyphusion-ai' );
 		}
 		$result['description'] = skyphusion_ai_health_paragraph( $notice );
 		return $result;

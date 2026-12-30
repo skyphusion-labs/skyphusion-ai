@@ -190,9 +190,54 @@ if ('loaded' === $case) {
     }
 }
 
+// Issue 430: a network. Each site has its own option table.
+if (str_starts_with($case, 'network')) {
+    $GLOBALS['sites'] = 'network_large' === $case ? range(1, 1005) : array(1, 2, 3);
+    $GLOBALS['blog'] = 1;
+    $GLOBALS['tables'] = array();
+    $GLOBALS['stack'] = array();
+    $GLOBALS['options']['skyphusion_ai_embed_sent_abc_9'] = '1';
+    $GLOBALS['options']['skyphusion_ai_embed_count_1'] = array('n' => 1);
+    foreach ($GLOBALS['sites'] as $site) {
+        if (1 !== $site) {
+            $GLOBALS['tables'][$site] = array(
+                'skyphusion_ai_embed_sent_abc_9' => '1',
+                'skyphusion_ai_embed_count_1' => array('n' => 1),
+                'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
+                'other_plugin_row' => 1,
+            );
+        }
+    }
+    function is_multisite()
+    {
+        return true;
+    }
+    function get_current_blog_id()
+    {
+        return $GLOBALS['blog'];
+    }
+    function get_sites($args)
+    {
+        return array_slice($GLOBALS['sites'], $args['offset'], $args['number']);
+    }
+    function switch_to_blog($site)
+    {
+        $GLOBALS['stack'][] = array($GLOBALS['blog'], $GLOBALS['options']);
+        $GLOBALS['tables'][$GLOBALS['blog']] = $GLOBALS['options'];
+        $GLOBALS['blog'] = $site;
+        $GLOBALS['options'] = $GLOBALS['tables'][$site];
+    }
+    function restore_current_blog()
+    {
+        $GLOBALS['tables'][$GLOBALS['blog']] = $GLOBALS['options'];
+        list($GLOBALS['blog'], $GLOBALS['options']) = array_pop($GLOBALS['stack']);
+    }
+}
+
 if (!in_array($case, array('held', 'clearing', 'confirmed'), true)) {
     require __DIR__ . '/hold-off.php';
 }
+
 require dirname(__DIR__) . '/uninstall.php';
 
 $result = array(
@@ -221,5 +266,15 @@ if (str_starts_with($case, 'nointl')) {
         'space' => skyphusion_ai_worker_site_key("https://b\xc3\xbc cher.example"),
         'zero_port' => skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example:0"),
     );
+}
+if (str_starts_with($case, 'network')) {
+    $result['blog'] = $GLOBALS['blog'];
+    $result['left'] = array();
+    foreach ($GLOBALS['tables'] as $site => $rows) {
+        if ($site !== $GLOBALS['blog'] && 1 < count($rows)) {
+            $result['left'][] = $site;
+        }
+    }
+    $result['other'] = array_keys($GLOBALS['tables'][2]);
 }
 echo json_encode($result);

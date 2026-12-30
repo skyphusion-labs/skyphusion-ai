@@ -33,8 +33,9 @@ After two times that time, the try sends no new removal or store, but it sends a
 When the server ends a try early, the next try still goes on in the list. A store that the ended try did not do is done when the list comes round to it again.
 One try runs at a time. A try holds its lock for 240 seconds at most, so a try that the server ends does not hold back the next one.
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
-Cloudflare deletes at most 100 entries for one request. So a long post is removed in groups, the last passages first. When the time of one try ends, the removal waits, and the next try goes on from there.
+Cloudflare deletes at most 100 entries for one request. So a long post is removed in groups, the last passages first. When the time of one try ends, the removal waits, and the next try goes on from there. One save of a post has one time limit for all places of the post. The limit is about 10 seconds, or less when the PHP time limit is short. Each place gets at least one group.
 A hidden or deleted post is removed, or waits, also when no index is set up.
+When the store of a new post stops before its text is sent, no removal waits for that post later. For example, the model call fails. A removal that already waits, and that an earlier version made, stays.
 For some seconds after an index is made, Cloudflare can refuse a delete. The plugin does not wait then. The removal waits for a later try, and the settings screen counts it until then.
 A store that has fewer passages than before also deletes the extra passages. When that delete is refused, the post counts as failed, and a later try stores it again.
 `embed_unremoved_unknown=` counts those with no known place.
@@ -190,6 +191,7 @@ The copy reads vectors by id and upserts them.
 One read has at most 20 ids. A post with more passages is read in groups.
 It does not call the embeddings model.
 It spends no neurons.
+`embed_moved=` counts index entries, not posts. A post with 25 passages counts as 25.
 A post can stop being allowed in the other index during the copy, for example when an assistant Worker reads that index. The move then removes it from the other index only. A post that may not be stored at all is removed from both.
 Do not start a move in the first minute after a run or a save. Cloudflare can take that long before a read shows a new entry. Wait two minutes.
 `embed_not_found=` counts the posts for which the index did not return all entries. The move copies the entries that it found and goes on.
@@ -283,6 +285,7 @@ Two sites on one Cloudflare account can save the same index name.
 So the plugin checks an index before it stores text there, uses an index that is there already, or deletes an index.
 It never makes this check before it removes an entry from a place that it recorded.
 A record from 0.9.1 or earlier can have no known place. For such a post, the plugin reads each recorded passage and does not delete one that names another site.
+One try has a time limit. A post with many passages can need more than one try. The plugin saves how far it read, and the next try goes on from there. Until the read ends, the removal waits and a new store of the post does not run. A failed read does not count as read.
 
 A new index gets a description that names this install. That index belongs to this site.
 An index with the description of another install does not.
@@ -337,6 +340,7 @@ Limits (see also the advisory GHSA-cfqx-qj3w-732w):
 - A site that is not updated can still write into an index that it shares.
 - A removal from a recorded place does not check the owner. It can remove the entry of another site that has the same post id in a shared index. The other site then rebuilds its index.
 - Uninstall leaves the entries in the index and deletes the list of waiting removals. If you install the plugin again, it does not know its earlier index. Save another index name, or delete the earlier index in the Cloudflare dashboard.
+- On a network, uninstall deletes the list of waiting removals, the records of large deletes and the running counts from each site. It reads at most 1000 sites and stops after about 20 seconds. Sites that it did not reach keep these rows. It does not delete the settings of the other sites.
 - After a change of the Site Address, an index with no description and no saved time can be refused. Removals continue.
 - The plugin does not see a change of account or index that was made while version 0.9.1 was active.
 - After you save another index name, entries that 0.9.1 or earlier stored can stay in the earlier index with no record.

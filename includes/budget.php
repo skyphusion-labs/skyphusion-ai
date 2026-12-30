@@ -1662,12 +1662,12 @@ function skyphusion_ai_neuron_note( $data ) {
 /**
  * POST an embeddings body, or refuse without leaving the site.
  *
- * @param string               $url   Workers AI URL.
- * @param string               $token Connectors token. It is not put in an error.
- * @param array<string, mixed> $body  Embeddings body.
+ * @param array<string, string> $route Route from skyphusion_ai_provider_route().
+ * @param string                $token Connectors token. It is not put in an error.
+ * @param array<string, mixed>  $body  Embeddings body.
  * @return array<string, mixed>|WP_Error
  */
-function skyphusion_ai_neuron_embeddings_post( $url, $token, $body ) {
+function skyphusion_ai_neuron_embeddings_post( $route, $token, $body ) {
 	$refusal = skyphusion_ai_neuron_refusal();
 	if ( is_wp_error( $refusal ) ) {
 		return $refusal;
@@ -1685,10 +1685,10 @@ function skyphusion_ai_neuron_embeddings_post( $url, $token, $body ) {
 		'Authorization' => 'Bearer ' . $token,
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_metadata_header' ) ) {
-		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $url, 'embeddings', $model, 'embeddings' ) );
+		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $route, 'embeddings', $model, 'embeddings' ) );
 	}
 	$response = wp_remote_post(
-		$url,
+		$route['url'],
 		array(
 			'timeout' => 30,
 			'headers' => $headers,
@@ -1696,7 +1696,7 @@ function skyphusion_ai_neuron_embeddings_post( $url, $token, $body ) {
 		)
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-		skyphusion_ai_gateway_note( $url, 'embeddings', $response );
+		skyphusion_ai_gateway_note( $route, 'embeddings', $response );
 	}
 	if ( is_wp_error( $response ) || ! function_exists( 'wp_remote_retrieve_body' ) ) {
 		$failed = $response;

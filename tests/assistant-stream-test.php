@@ -135,6 +135,36 @@ expect('a saved route sets the dynamic model', is_array($stream_route) && $strea
 expect('a saved route still sets stream true', is_array($stream_route) && true === $stream_route['stream'], true);
 unset($GLOBALS['cfais_stored']['gateway_route']);
 
+if (!function_exists('remove_action')) {
+    function remove_action($hook, $callback, $priority = 10)
+    {
+        return true;
+    }
+}
+// A chat call with no reply, on the plain path and on the stream path. The
+// stream path must pass the error on, so that a timeout starts nothing (#230).
+$stream_timeout = new WP_Error('http_request_failed', 'cURL error 28: Operation timed out after 30001 milliseconds with 0 bytes received');
+$stream_refused = new WP_Error('http_request_failed', 'cURL error 7: Failed to connect to the gateway');
+$GLOBALS['cfais_stored']['gateway_id'] = 'shop-gw';
+$GLOBALS['cfais_settings']['gateway_id'] = 'shop-gw';
+foreach (array('plain', 'stream') as $stream_path) {
+    foreach (array(array($stream_timeout, 'timeout', false), array($stream_refused, 'refused connection', true)) as $stream_case) {
+        unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down']);
+        stream_clear();
+        $GLOBALS['cfais_bodies'] = array($stream_embed, $stream_embed, $stream_query, $stream_answer);
+        $GLOBALS['cfais_chat_error'] = $stream_case[0];
+        if ('plain' === $stream_path) {
+            skyphusion_ai_assistant_ask('linen ' . $stream_case[1], false);
+        } else {
+            skyphusion_ai_assistant_stream_live('linen stream ' . $stream_case[1]);
+        }
+        unset($GLOBALS['cfais_chat_error']);
+        expect('#230 ' . $stream_path . ' path: a chat ' . $stream_case[1] . ' starts the chat hour', skyphusion_ai_gateway_fallback_active('chat'), $stream_case[2]);
+    }
+}
+unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down']);
+$GLOBALS['cfais_stored']['gateway_route'] = '';
+
 $GLOBALS['cfais_settings']['gateway_id'] = 'Shop GW';
 $GLOBALS['cfais_stored']['gateway_id'] = 'Shop GW';
 unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down']);
@@ -304,7 +334,7 @@ expect('the PHP form is back', strpos($stream_blank_again, 'skyphusion-ai-assist
 
 $stream_php = (string) file_get_contents(dirname(__DIR__) . '/includes/assistant.php');
 expect('the blank path emits each piece', strpos($stream_php, 'skyphusion_ai_assistant_stream_emit') !== false, true);
-expect('the assistant uses the chat url helper', strpos($stream_php, 'skyphusion_ai_provider_chat_url') !== false, true);
+expect('the assistant builds a chat route', strpos($stream_php, "skyphusion_ai_provider_route( 'chat'") !== false, true);
 expect('the assistant does not use the run url helper', strpos($stream_php, 'skyphusion_ai_provider_run_url') === false, true);
 expect('the assistant does not add to cart', strpos($stream_php, 'add_to_cart') === false, true);
 expect('the assistant does not look up an order', strpos($stream_php, 'wc_get_order') === false, true);

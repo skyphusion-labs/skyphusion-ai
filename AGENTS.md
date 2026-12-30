@@ -103,7 +103,7 @@ The other CI pair is `SKYPHUSION_RUNTIME_WORDPRESS=6.4`, `SKYPHUSION_RUNTIME_WOO
 
 The database must be empty at the start of each run. Drop and create it again before a second run.
 
-4. Stop the server and remove the files.
+4. Stop the server and remove the files. Run this step also after a failed test. If a command of step 3 fails, the server stays on.
 
 ```bash
 mysqladmin --no-defaults --socket="$work/s.sock" -uroot shutdown
