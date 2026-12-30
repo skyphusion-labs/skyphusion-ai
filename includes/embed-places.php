@@ -48,6 +48,7 @@ function skyphusion_ai_embed_protected_meta( $is_protected, $key, $type = '' ) {
 		skyphusion_ai_embed_hash_key(),
 		skyphusion_ai_embed_part_key(),
 		skyphusion_ai_embed_fail_key(),
+		skyphusion_ai_embed_unsent_key(),
 		skyphusion_ai_embed_places_key(),
 		'skyphusion_ai_related_list',
 	);
@@ -143,6 +144,9 @@ function skyphusion_ai_embed_places_stored( $post_id ) {
 		}
 		if ( isset( $place['site'] ) && is_string( $place['site'] ) && '' !== $place['site'] ) {
 			$checked['site'] = $place['site'];
+		}
+		if ( '' === $account && isset( $place['seek'] ) && is_array( $place['seek'] ) ) {
+			$checked['seek'] = $place['seek'];
 		}
 		$places[] = $checked;
 	}
@@ -754,9 +758,10 @@ function skyphusion_ai_embed_with_unknown( $places, $row ) {
 		return $places;
 	}
 	$absent = isset( $row['absent'] ) && is_array( $row['absent'] ) ? $row['absent'] : array();
+	$seek   = isset( $row['seek'] ) && is_array( $row['seek'] ) ? array( 'seek' => $row['seek'] ) : array();
 	$at     = skyphusion_ai_embed_unknown_at( $places );
 	if ( 0 > $at ) {
-		$places[] = array(
+		$places[] = $seek + array(
 			'account' => '',
 			'index'   => '',
 			'count'   => max( 1, skyphusion_ai_embed_capped_count( $row['count'] ) ),
@@ -768,6 +773,8 @@ function skyphusion_ai_embed_with_unknown( $places, $row ) {
 	}
 	$places[ $at ]['count']  = max( (int) $places[ $at ]['count'], skyphusion_ai_embed_capped_count( $row['count'] ) );
 	$places[ $at ]['absent'] = array_values( array_unique( array_merge( $places[ $at ]['absent'], $absent ) ) );
+	// The row is written at each try, so its read position is the newer one.
+	$places[ $at ] = $seek + $places[ $at ];
 	return $places;
 }
 
@@ -860,27 +867,52 @@ function skyphusion_ai_embed_read_rows( $ids, $account, $index, $token ) {
 }
 
 /**
- * The entries of one post to delete from an index where its place is not known.
+ * The time at which the reads of one try must stop.
  *
- * Each passage id is read, at most 20 in one request. With no entry that can
- * be ours the list is empty. If there is one, the list has every id but those
- * of another site.
- *
- * @param int    $post_id Post id.
- * @param int    $count   Recorded passage count.
- * @param string $account Account id.
- * @param string $index   Index name.
- * @param string $token   API token.
- * @return array<int, string>|WP_Error
+ * @return float
  */
-function skyphusion_ai_embed_ids_here( $post_id, $count, $account, $index, $token ) {
+function skyphusion_ai_embed_read_until() {
+	if ( isset( $GLOBALS['skyphusion_ai_embed_send_until'] ) ) {
+		return (float) $GLOBALS['skyphusion_ai_embed_send_until'];
+	}
+	return skyphusion_ai_embed_clock() + skyphusion_ai_embed_run_seconds();
+}
+
+/**
+ * The next entries of one post to delete from an index where its place is not
+ * known.
+ *
+ * Each passage id is read, at most 20 in one request. Ids of another site are
+ * never in the list. The list is empty until one entry that can be ours is
+ * found. It has at most one delete group. A call reads at least once, and
+ * stops when the list is full or the time is used. The position says where the
+ * next call goes on, in the same account and index. In another one it starts
+ * again. A read that fails is in the answer, and the position stays before it.
+ *
+ * @param int                  $post_id Post id.
+ * @param int                  $count   Recorded passage count.
+ * @param string               $account Account id.
+ * @param string               $index   Index name.
+ * @param string               $token   API token.
+ * @param array<string, mixed> $seek    Position of an earlier call, or empty.
+ * @param float                $until   Time on the clock at which to stop.
+ * @return array{ids: array<int, string>, seek: array{key: string, next: int, found: bool}, done: bool, error: WP_Error|null}
+ */
+function skyphusion_ai_embed_ids_here( $post_id, $count, $account, $index, $token, $seek, $until ) {
 	$ids   = skyphusion_ai_embed_passage_ids( $post_id, $count );
-	$found = false;
+	$total = count( $ids );
+	$key   = skyphusion_ai_embed_place_key( $account, $index );
+	$same  = isset( $seek['key'], $seek['next'] ) && $seek['key'] === $key;
+	$next  = $same ? max( 0, min( (int) $seek['next'], $total ) ) : 0;
+	$found = $same && ! empty( $seek['found'] );
 	$send  = array();
-	foreach ( array_chunk( $ids, SKYPHUSION_AI_EMBED_READ_IDS ) as $chunk ) {
-		$held = skyphusion_ai_embed_read_rows( $chunk, $account, $index, $token );
+	$error = null;
+	while ( $next < $total ) {
+		$chunk = array_slice( $ids, $next, SKYPHUSION_AI_EMBED_READ_IDS );
+		$held  = skyphusion_ai_embed_read_rows( $chunk, $account, $index, $token );
 		if ( is_wp_error( $held ) ) {
-			return $held;
+			$error = $held;
+			break;
 		}
 		foreach ( $chunk as $id ) {
 			if ( isset( $held[ $id ] ) && skyphusion_ai_embed_row_is_theirs( $held[ $id ] ) ) {
@@ -889,8 +921,27 @@ function skyphusion_ai_embed_ids_here( $post_id, $count, $account, $index, $toke
 			$found  = $found || isset( $held[ $id ] );
 			$send[] = $id;
 		}
+		$next += count( $chunk );
+		$full  = SKYPHUSION_AI_EMBED_DELETE_IDS < count( $send ) + SKYPHUSION_AI_EMBED_READ_IDS;
+		if ( $full && ! $found ) {
+			// Each of these was read and is not there, so none must be sent.
+			$send = array();
+			$full = false;
+		}
+		if ( $full || $until <= skyphusion_ai_embed_clock() ) {
+			break;
+		}
 	}
-	return $found ? $send : array();
+	return array(
+		'ids'   => $found ? $send : array(),
+		'seek'  => array(
+			'key'   => $key,
+			'next'  => $next,
+			'found' => $found,
+		),
+		'done'  => $next >= $total,
+		'error' => $error,
+	);
 }
 
 /**
@@ -900,11 +951,12 @@ function skyphusion_ai_embed_ids_here( $post_id, $count, $account, $index, $toke
  * found: the unknown entry remembers this place, so it is not read here
  * again. An entry that is one of another site for certain is not found. When
  * the first passage is not found, the other recorded passages are read too.
- * Nothing is read from an index that is not proven to be ours. A failed read
- * writes nothing.
+ * Nothing is read from an index that is not proven to be ours. When the reads
+ * of a post fail or its time is used, the unknown entry keeps the position.
  *
  * @param array<int, int> $post_ids Post ids.
- * @return true|WP_Error True, or the error of the first failed read.
+ * @return true|WP_Error True, the error of the first failed read, or an error
+ *                       when a post is not read to the end.
  */
 function skyphusion_ai_embed_resolve( $post_ids ) {
 	$config  = skyphusion_ai_embed_config();
@@ -926,6 +978,8 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 	if ( array() !== $unread && 'ours' !== skyphusion_ai_embed_index_proof( $account, $index, (string) $config['model'], $token ) ) {
 		return new WP_Error( 'skyphusion_ai_embed', 'The index is not known to be the index of this site.' );
 	}
+	$until      = skyphusion_ai_embed_read_until();
+	$unfinished = false;
 	foreach ( array_chunk( $unread, 20 ) as $chunk ) {
 		$ids   = array_map( 'skyphusion_ai_embed_vector_id', $chunk );
 		$asked = skyphusion_ai_embed_now();
@@ -943,13 +997,28 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 			$id    = skyphusion_ai_embed_vector_id( $post_id );
 			$known = $places[ $at ];
 			$found = isset( $held[ $id ] ) && ! skyphusion_ai_embed_row_is_theirs( $held[ $id ] );
+
+			$seek = isset( $known['seek'] ) ? $known['seek'] : array();
+			unset( $known['seek'], $places[ $at ]['seek'] );
 			if ( ! $found && 1 < $known['count'] ) {
-				$rest = skyphusion_ai_embed_ids_here( $post_id, $known['count'], $account, $index, $token );
-				if ( is_wp_error( $rest ) ) {
-					return $rest;
+				do {
+					$rest = skyphusion_ai_embed_ids_here( $post_id, $known['count'], $account, $index, $token, $seek, $until );
+					$seek = $rest['seek'];
+				} while ( ! $seek['found'] && ! $rest['done'] && null === $rest['error'] && $until > skyphusion_ai_embed_clock() );
+				$found = $seek['found'];
+				if ( ! $found && ! $rest['done'] ) {
+					// A read that failed at the start leaves nothing to save.
+					if ( 0 < $seek['next'] ) {
+						$places[ $at ]['seek'] = $seek;
+						skyphusion_ai_embed_places_save( $post_id, $places, $before );
+					}
+					if ( null !== $rest['error'] ) {
+						return $rest['error'];
+					}
+					$unfinished = true;
+					continue;
 				}
 				// The first passage is not ours, so the text is stored again.
-				$found         = array() !== $rest;
 				$known['hash'] = '';
 			}
 			if ( $found ) {
@@ -971,6 +1040,9 @@ function skyphusion_ai_embed_resolve( $post_ids ) {
 			}
 			skyphusion_ai_embed_places_save( $post_id, $places, $before );
 		}
+	}
+	if ( $unfinished ) {
+		return new WP_Error( 'skyphusion_ai_embed', 'Not each passage is read yet. The next try goes on.' );
 	}
 	return true;
 }

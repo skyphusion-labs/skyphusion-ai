@@ -16,7 +16,8 @@ class Fu_Locking_Db extends Pl_Selecting_Db
     }
     public function query($query)
     {
-        list($name, $value) = $this->args;
+        // The removal of a record has a name only.
+        list($name, $value) = $this->args + array(1 => null);
         if (0 === strpos($query, 'INSERT IGNORE') && !isset($this->rows[$name])) {
             $this->rows[$name] = $value;
             return 1;
