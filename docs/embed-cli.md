@@ -76,30 +76,8 @@ It reads the selected posts, and also each post that has a record of a store, of
 It first prints `embed_outside_selection=`, the number of posts with a record that the settings leave out, and then sends removals.
 `wp skyphusion-ai embed reconcile --dry-run` prints that number and `embed_state=counted`, and changes nothing. Run it first. A removal that was wrong costs neurons to store again.
 When the saved list of post types is empty, the command says so in one line.
-For a post that the settings leave out, and for a post with no text, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. Do not run reconcile on a copy of a site that uses the same account and index.
-**On a copy of a site, read this first.** A copy, such as a staging copy, has a changed Site Address. It also has the records of the original.
-
-WP-Cron starts when a person or a robot opens a page of the copy. It can then remove entries of the original before you do anything. Do these steps in this order:
-
-1. Before the first visit to the copy, add this line to `wp-config.php` on the copy: `define( 'WP_HTTP_BLOCK_EXTERNAL', true );`. The copy then sends no request to other hosts. Do not list `api.cloudflare.com` in `WP_ACCESSIBLE_HOSTS`.
-2. Give the copy another Cloudflare account, with its own account ID and token. Or clear the account ID and the token on the copy. The account ID is on the screen Settings, then Skyphusion AI. The token can be on the screen Settings, then Connectors.
-3. Where `wp-config.php` or the environment sets the account ID or the token, change or remove them there also.
-4. Remove the line of step 1 only when the account ID and the token of the original are gone from the copy, in all of these places.
-
-If a page of the copy was opened before step 1, run `wp skyphusion-ai embed rebuild` on the original. It stores the selected posts again, and it uses neurons. `embed run` is not enough, because it skips a post whose text did not change.
-Do not give the copy the account of the original again. The copy then sends the removals that wait.
-An index name of its own is not enough on the same account. The copy still removes entries from the index that its records name.
-While the old address still serves a site that uses the index, do none of these on a copy that has the account of the original:
-
-- A save of a post, also a move to the trash. It removes the entries of a post that the settings leave out or that has no text. It writes over the entries of a selected post that it stores again.
-- A permanent delete of a post. It removes the entries of the post.
-- `embed run` and `embed rebuild`, and the buttons and the REST step that run them. They write over the entries of each selected post that they store again. They remove the entries of a selected post with no text, and can remove the entries of posts that visitors cannot see.
-- `embed retry`. It writes over the entries of the posts that it stores.
-- `embed reconcile`. For a post that the settings leave out or that has no text, it removes entries that version 0.9.4 or earlier stored.
-- `embed delete-index --yes`, `embed purge` and the Delete index button. Each removes every entry of the index.
-- A deploy of the assistant Worker. It sends the removals that wait, and it removes the entries of posts that visitors cannot see.
-
-`embed run`, `embed rebuild`, `embed retry` and `embed reconcile` also send the removals that wait. WP-Cron removes entries with no command.
+For a post that the settings leave out, and for a post with no text, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. A site that is on hold removes nothing.
+**On a copy of a site, read [A copy of a site, or a changed address](#a-copy-of-a-site-or-a-changed-address) first.**
 
 After a change of your own Site Address, the entries that were stored under the old address stay for those posts. `embed_kept_other_site=` then stays above 0, and `embed_state=reconciled` prints next to it.
 To remove the entries of such a post, save the post again. A save of a post that the settings leave out, or that has no text, removes its entries, also those of another address. A permanent delete of the post does the same. The command does not list these posts.
@@ -252,6 +230,57 @@ When `state` is `wait`, a new index is not ready yet. Wait 20 seconds or more, t
 The run is done when `state` is `done`.
 The button and the REST step also turn embeddings on when the index is ready. After that, `embed run` works.
 
+## A copy of a site, or a changed address
+
+A copy, such as a staging copy, has the records of the original. With them it could remove and replace the index entries of the original.
+So the plugin saves the confirmed address of the site: the host, the port and the path of the Site Address. A change from http to https is not a change of the address.
+When the address of now is not the confirmed one, the site is on hold.
+
+During the hold:
+
+- The site changes no index and no Worker at Cloudflare. This applies to each button, command, save, delete and WP-Cron event, and to Reset and uninstall.
+- A hidden or deleted post waits as a removal. It stays in the answers of the old index until you answer.
+- Search, related posts and the assistant can still read, and they can still use neurons. The account of the saved token pays for them, and its gateway log shows them.
+- An administrator sees a notice on each admin screen, and Site Health shows a critical problem.
+- `wp skyphusion-ai embed status` prints `embed_hold=address`, `embed_site_confirmed=` and `embed_site_now=`. A command that would change something prints the same lines and stops with an error.
+
+Give one of two answers, on the screen Settings, then Skyphusion AI, or with WP-CLI. Use the two addresses that `status` printed. There is no default answer, and `--yes` is not an answer.
+
+**This site is a copy:**
+
+`wp skyphusion-ai embed site copy --confirmed="shop.example" --now="staging.example"`
+
+- The copy forgets its index records, its waiting removals and its Worker record, and gets a new index name. It sends no request to Cloudflare.
+- It keeps the account ID, the token, the settings and the prompts. Use another account when the original must not pay for the copy.
+- To make the index of the copy, press Run the embedding sync on the settings screen. When embeddings were on, `wp skyphusion-ai embed run` does it too. The copy works on localhost and on another account.
+- The copy does not take the index name of the original on that account again.
+- On a large site, one press of the button can clear only a part. The site stays on hold. Give the same answer again. WP-CLI goes on by itself.
+
+**The address of this site changed:**
+
+`wp skyphusion-ai embed site moved --confirmed="shop.example" --now="www.shop.example"`
+
+- Use this only when the old address is no longer a separate live site. If the old site is still live, this answer lets this site remove and replace its entries.
+- The records stay, and the waiting removals are sent. Then rebuild the index, and deploy the Worker again.
+- If the answer was wrong, open the settings screen, or run the command for a copy. What the site sent before that is not undone.
+
+If the real site is on hold and a hidden post must leave the answers now, turn off the assistant and AI search, or remove the Worker in the Cloudflare dashboard.
+When you uninstall the plugin during a hold, it changes nothing at Cloudflare. The Worker and the index entries stay.
+Uninstall also deletes the list of waiting removals. A post that you hid or deleted during the hold then stays in the old index, and no later try removes it. So give the answer first.
+If you install the plugin again, the records on the posts can start the hold again.
+
+Limits of the hold. It does not protect every copy:
+
+- A copy with the same Site Address as the original is not on hold. Before the first visit to such a copy, clear the account ID and the token on it.
+- A copy that has version 0.9.6 or earlier has no hold. Update the plugin on the copy before the first visit, or clear the account ID and the token on it. `define( 'WP_HTTP_BLOCK_EXTERNAL', true );` in `wp-config.php` stops the requests while you do this. It does not stop a host that sends the Cloudflare calls itself.
+- The first request after the update finds the confirmed address in the saved records. When all records are from version 0.9.4 or earlier, and no Worker record names a site, no record shows the old address. Then a copy that was made before the update is not on hold.
+- Where `WP_HOME` or the `option_home` filter follows the host of the request, a request to the copy with the host of the original ends the hold for that request. Site Health tells you when it sees this. Set a fixed `WP_HOME` on the copy.
+- When the host sends the Cloudflare calls for the site, the plugin cannot separate a copy from its original. The answer for a copy is not there. Ask the host to give the copy its own index.
+- A site that changed its address before the update starts in a hold. One answer ends it.
+- When the plugin cannot read the confirmed address or the Site Address, the site is on hold too. No answer is taken until it can read them.
+
+If a copy with an earlier version already changed the index, run `wp skyphusion-ai embed rebuild` on the original. It uses neurons. `embed run` is not enough, because it skips a post whose text did not change.
+
 ## Whose index it is
 
 Two sites on one Cloudflare account can save the same index name.
@@ -296,14 +325,14 @@ It also removes the approval of the Cloudflare connector for this plugin, and it
 Reset also turns off the daily task for waiting removals, until an index is made again.
 Reset keeps the text that the plugin wrote on posts and the records on each post.
 It keeps the API token that is saved on the Connectors screen, and a credential in `wp-config.php`.
-Reset also keeps the plugin's own record of that index: the account ID, the index name, the creation time, and the marks of this install and this site. It keeps the list of waiting removals and the time of the last removal too.
+Reset also keeps the plugin's own record of that index: the account ID, the index name, the creation time, and the marks of this install and this site. It keeps the list of waiting removals, the time of the last removal and the confirmed address too. So Reset does not end a [hold](#a-copy-of-a-site-or-a-changed-address).
 With these records the plugin can still know its index and end the removals after you save the account again. Uninstall deletes them.
 Save the account ID, the other settings and the new index name, then go on from step 4.
 When no site uses the earlier index, delete it in the Cloudflare dashboard.
 
 Limits (see also the advisory GHSA-cfqx-qj3w-732w):
 
-- A copy of a site on the same account passes as the original. Clear the account ID and the token on the copy.
+- A copy of a site with the same Site Address, on the same account, passes as the original. Clear the account ID and the token on the copy. A copy with another address is [on hold](#a-copy-of-a-site-or-a-changed-address).
 - The plugin reads the entries of an index with no description only at the first check after the update. An index that it accepted then is not refused later.
 - Two sites can already share an index with no description. When the entries that the plugin reads at that first check show the other site, both sites are refused. Each needs its own index name.
 - Two sites that shared an empty index with version 0.9.2 are not told apart. Each accepts the index at its first check when no entry shows the other site, and keeps it after that.
@@ -313,7 +342,7 @@ Limits (see also the advisory GHSA-cfqx-qj3w-732w):
 - A site that is not updated can still write into an index that it shares.
 - A removal from a recorded place does not check the owner. It can remove the entry of another site that has the same post id in a shared index. The other site then rebuilds its index.
 - Uninstall leaves the entries in the index and deletes the list of waiting removals. If you install the plugin again, it does not know its earlier index. Save another index name, or delete the earlier index in the Cloudflare dashboard.
-- On a network, uninstall deletes the list of waiting removals, the records of large deletes and the running counts from each site. It reads at most 1000 sites and stops after about 20 seconds. Sites that it did not reach keep these rows. It does not delete the settings of the other sites.
+- On a network, uninstall deletes the list of waiting removals, the records of large deletes and the running counts from each site. It reads at most 1000 sites and stops after about 20 seconds. Sites that it did not reach keep these rows. It does not delete the settings of the other sites. It sends no request for the other sites, and this is the same for a site on hold.
 - After a change of the Site Address, an index with no description and no saved time can be refused. Removals continue.
 - The plugin does not see a change of account or index that was made while version 0.9.1 was active.
 - After you save another index name, entries that 0.9.1 or earlier stored can stay in the earlier index with no record.

@@ -72,7 +72,16 @@ function __($text, $domain = 'default')
 }
 function get_option($name, $default = false)
 {
-    return $GLOBALS['hooks_options'][$name] ?? $default;
+    return $GLOBALS['hooks_options'][$name] ?? ('home' === $name ? 'https://shop.example' : $default);
+}
+function wp_parse_url($url, $component = -1)
+{
+    return parse_url($url, $component);
+}
+// worker.php is not loaded here.
+function skyphusion_ai_worker_site_key($url)
+{
+    return 'shop.example';
 }
 function get_post_meta($post_id, $key, $single = false)
 {
@@ -166,6 +175,7 @@ if (!class_exists('WP_Error')) {
     }
 }
 
+require __DIR__ . '/hold-off.php';
 require dirname(__DIR__) . '/includes/embed.php';
 
 $hooks_registered = $GLOBALS['hooks_registry'];

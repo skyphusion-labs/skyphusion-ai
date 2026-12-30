@@ -121,13 +121,19 @@ function mig_reset($options)
     $GLOBALS['mig_settings_write_fails'] = false;
 }
 
+if (!function_exists('wp_parse_url')) {
+    function wp_parse_url($url, $component = -1)
+    {
+        return parse_url($url, $component);
+    }
+}
 if (!function_exists('get_option')) {
     function get_option($name, $default = false)
     {
         if (array_key_exists($name, $GLOBALS['mig_options'])) {
             return $GLOBALS['mig_options'][$name];
         }
-        return $default;
+        return 'home' === $name ? 'https://shop.example' : $default;
     }
 }
 if (!function_exists('add_option')) {
@@ -187,6 +193,7 @@ if (!function_exists('register_deactivation_hook')) {
     }
 }
 
+require __DIR__ . '/hold-off.php';
 require dirname(__DIR__) . '/skyphusion-ai.php';
 mig_expect('hook: plugin registers its deactivation routine', $GLOBALS['mig_deactivation_callback'], 'skyphusion_ai_deactivate');
 

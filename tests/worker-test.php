@@ -1155,6 +1155,22 @@ foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credent
     expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
 }
 
+// Issue 426 (N29, S4). Under a hold the uninstall removes no Worker. The delete of the plugin finishes.
+foreach (array('confirmed' => array('GET', 'DELETE'), 'held' => array(), 'clearing' => array()) as $worker_case => $worker_methods) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('N29 uninstall, ' . $worker_case . ': the changes', array_values(array_diff(array_column($worker_ran['calls'], 'method'), array('GET'))), array_values(array_diff($worker_methods, array('GET'))));
+    expect('N29 uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
+}
+
+// N45. On a network, no request is sent for a site in a hold, and its waiting removals go.
+foreach (array('network_held' => 0, 'network_site_held' => 2) as $worker_case => $worker_count) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('N45 uninstall, ' . $worker_case . ': the calls are those of this site only', count($worker_ran['calls']), $worker_count);
+    expect('N45 uninstall, ' . $worker_case . ': the delete finishes on its own site', array($worker_ran['options'], $worker_ran['blog'] ?? 0), array(array(), 1));
+    expect('N45 uninstall, ' . $worker_case . ': no waiting removal of another site is left', array_values(preg_grep('/^skyphusion_ai_embed_(unremoved|sent|count)_/', $worker_ran['other'] ?? array('skyphusion_ai_embed_unremoved_x'))), array());
+    expect('N45 uninstall, ' . $worker_case . ': the hold of another site does not end', in_array('skyphusion_ai_embed_confirmed_site', $worker_ran['other'] ?? array(), true), 'network_site_held' === $worker_case);
+}
+
 // Issue #336. With no intl, a site can still remove its own Worker.
 $worker_ran = $worker_uninstall_run('nointl_ours');
 expect('no intl: the case has no idn_to_ascii', $worker_ran['has_idn'] ?? null, false);
@@ -1632,6 +1648,8 @@ $worker_readers = array_values(array_unique($worker_readers));
 sort($worker_readers);
 // The deploy saves the earlier value, the write reads itself back, and the screen warns.
 expect('no new code reads the pending flag', $worker_readers, array(
+    // It names the option to delete. It does not read it.
+    'embed-hold.php:skyphusion_ai_embed_copy_options:skyphusion_ai_worker_pending_name',
     'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
     'uninstall.php::skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',

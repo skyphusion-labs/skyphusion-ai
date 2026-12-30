@@ -115,6 +115,7 @@ expect('userinfo rejected', skyphusion_ai_normalize_endpoint('https://user:pass@
 expect('snippet src', skyphusion_ai_snippet_src($good), 'https://abc123.search.ai.cloudflare.com/assets/v0.0.25/search-snippet.es.js');
 expect('snippet src rejected', skyphusion_ai_snippet_src('https://example.com'), '');
 
+require __DIR__ . '/hold-off.php';
 require __DIR__ . '/provider-test.php';
 require __DIR__ . '/external-services-test.php';
 require __DIR__ . '/settings-sanitize-test.php';
@@ -170,6 +171,7 @@ require __DIR__ . '/embed-check-test.php';
 require __DIR__ . '/status-report-test.php';
 require __DIR__ . '/embed-followup-test.php';
 require __DIR__ . '/embed-reports-test.php';
+require __DIR__ . '/embed-hold-test.php';
 pl_restore($pl_prev);
 require __DIR__ . '/admin-screen-test.php';
 // LAST on purpose. cold-path-test.php sets CLOUDFLARE_API_KEY and restores

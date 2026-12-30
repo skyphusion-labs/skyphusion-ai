@@ -361,6 +361,7 @@ if (!function_exists('is_post_publicly_viewable')) {
         return true;
     }
 }
+require __DIR__ . '/hold-off.php';
 require dirname(__DIR__) . '/includes/routes.php';
 require dirname(__DIR__) . '/includes/provider.php';
 // The site key of a stored entry uses the Worker file and the Site Address.
@@ -603,6 +604,74 @@ $GLOBALS['bridge_options']['skyphusion_ai_embed_update_check'] = SKYPHUSION_AI_V
 unset($GLOBALS['bridge_options']['skyphusion_ai_embed_check']);
 skyphusion_ai_embed_take_update_check();
 bridge_expect('387 through the bridge an update plans no check', array(isset($GLOBALS['bridge_options']['skyphusion_ai_embed_check']), $GLOBALS['bridge_options']['skyphusion_ai_embed_update_check']), array(false, SKYPHUSION_AI_VERSION . ' done'));
+
+// Issue 426 (N29, N35). Under a hold the bridge carries reads only.
+putenv('CLOUDFLARE_API_KEY');
+$GLOBALS['bridge_options']['skyphusion_ai_embed_confirmed_site'] = 'original.example';
+$bridge_old_db = $GLOBALS['wpdb'] ?? null;
+if (!function_exists('maybe_unserialize')) {
+    function maybe_unserialize($value)
+    {
+        return $value;
+    }
+}
+$GLOBALS['wpdb'] = new class () {
+    public $options = 'wp_options';
+    public $postmeta = 'wp_postmeta';
+    public $last_error = '';
+    private $given = array();
+    public function prepare($query, ...$args)
+    {
+        $this->given = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
+        return $query;
+    }
+    public function get_results($query)
+    {
+        $rows = array((object) array('option_name' => 'siteurl', 'option_value' => 'https://any.example'));
+        foreach (array_intersect($this->given, array_keys($GLOBALS['bridge_options'])) as $name) {
+            $rows[] = (object) array('option_name' => $name, 'option_value' => $GLOBALS['bridge_options'][$name]);
+        }
+        return $rows;
+    }
+};
+unset($GLOBALS['skyphusion_ai_embed_hold_kept']);
+bridge_expect('N35 the site is on hold', skyphusion_ai_embed_hold_reason(), 'address');
+$bridge_vector = '{"id":"1","values":[0.1],"metadata":{}}';
+$bridge_got = array();
+foreach (array('upsert' => $bridge_vector, 'insert' => $bridge_vector, 'delete_by_ids' => '{"ids":["1"]}', 'query' => '{"vector":[0.1],"topK":1}', 'get_by_ids' => '{"ids":["1"]}') as $bridge_path => $bridge_body) {
+    $GLOBALS['bridge_calls'] = array();
+    $GLOBALS['bridge_http'] = array();
+    $bridge_sent = skyphusion_ai_vectorize_request('POST', skyphusion_ai_vectorize_url($bridge_real['account_id'], 'skyphusion-ai', $bridge_path), 't', $bridge_body, 'application/json');
+    $bridge_got[$bridge_path] = array(is_wp_error($bridge_sent) && 'skyphusion_ai_embed_site_hold' === $bridge_sent->get_error_code(), bridge_calls() + bridge_http());
+}
+bridge_expect('N29 a change does not go through the bridge', array($bridge_got['upsert'], $bridge_got['insert'], $bridge_got['delete_by_ids']), array_fill(0, 3, array(true, 0)));
+bridge_expect('N29 a read goes through the bridge', array($bridge_got['query'], $bridge_got['get_by_ids']), array_fill(0, 2, array(false, 1)));
+$bridge_got = array();
+foreach (array('upsert', 'deleteByIds', 'insert', 'query', 'getByIds') as $bridge_op) {
+    $GLOBALS['bridge_calls'] = array();
+    $bridge_sent = skyphusion_ai_worker_op('vectorize', array('op' => $bridge_op));
+    $bridge_got[$bridge_op] = array(is_wp_error($bridge_sent) && 'skyphusion_ai_embed_site_hold' === $bridge_sent->get_error_code(), bridge_calls());
+}
+bridge_expect('N29 the op itself is stopped', $bridge_got, array('upsert' => array(true, 0), 'deleteByIds' => array(true, 0), 'insert' => array(true, 0), 'query' => array(false, 1), 'getByIds' => array(false, 1)));
+$bridge_keys = skyphusion_ai_embed_hold_keys();
+bridge_expect('N35 the copy answer is refused through the bridge', skyphusion_ai_embed_hold_answer('copy', $bridge_keys['saved'], $bridge_keys['now'])->get_error_code(), 'skyphusion_ai_embed_hold_host');
+bridge_expect('N35 and the site stays on hold', skyphusion_ai_embed_hold_reason(), 'address');
+foreach (array('wp_nonce_field', 'current_user_can', 'esc_html', 'esc_attr', 'esc_url', 'admin_url', 'esc_html__') as $bridge_name) {
+    if (!function_exists($bridge_name)) {
+        eval('function ' . $bridge_name . '($text = "") { return ' . ('current_user_can' === $bridge_name ? 'true' : '$text') . '; }');
+    }
+}
+if (!function_exists('get_current_screen')) {
+    function get_current_screen()
+    {
+        return (object) array('id' => 'settings_page_cloudflare-ai-search');
+    }
+}
+ob_start();
+skyphusion_ai_embed_hold_notice();
+$bridge_notice = (string) ob_get_clean();
+bridge_expect('N35 the notice offers one answer and names the host', array(strpos($bridge_notice, 'value="moved"') !== false, strpos($bridge_notice, 'value="copy"'), strpos($bridge_notice, esc_html(skyphusion_ai_embed_hold_bridge_text())) !== false), array(true, false, true));
+$GLOBALS['wpdb'] = $bridge_old_db;
 
 if ($bridge_failures > 0) {
     fwrite(STDERR, "{$bridge_failures} failed\n");

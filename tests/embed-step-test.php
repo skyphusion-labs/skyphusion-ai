@@ -344,7 +344,7 @@ expect('a REST step obeys its batch size', $step_rest['processed'], 5);
 expect('a REST step says it is not done', $step_rest['state'], 'step');
 expect('a REST step queues the next step', isset($GLOBALS['step_cron']['skyphusion_ai_embed_step_event']), true);
 $step_src = (string) file_get_contents(dirname(__DIR__) . '/includes/embed.php');
-expect('the admin button runs one step', strpos($step_src, "check_admin_referer( 'skyphusion_ai_embed_run' );\n\t\$result = skyphusion_ai_embed_step_now();") !== false, true);
+expect('the admin button runs one step', strpos($step_src, "check_admin_referer( 'skyphusion_ai_embed_run' );\n\tif ( skyphusion_ai_embed_hold_refused() ) {\n\t\treturn;\n\t}\n\t\$result = skyphusion_ai_embed_step_now();") !== false, true);
 expect('the admin button no longer runs every post', strpos($step_src, 'skyphusion_ai_embed_run( skyphusion_ai_embed_collect(), true )'), false);
 
 // 8. Issue #233: two steps never run at once. Cron, the Run button, REST and

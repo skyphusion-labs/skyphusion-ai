@@ -166,7 +166,7 @@ function skyphusion_ai_embed_take_update_check() {
 	}
 	// The version, and after a try with nothing to read, the time of the next try.
 	$noted = explode( ' after ', (string) get_option( skyphusion_ai_embed_update_check_name(), '' ) );
-	if ( SKYPHUSION_AI_VERSION !== $noted[0] || ( isset( $noted[1] ) && time() < (int) $noted[1] ) ) {
+	if ( SKYPHUSION_AI_VERSION !== $noted[0] || ( isset( $noted[1] ) && time() < (int) $noted[1] ) || skyphusion_ai_embed_site_hold() ) {
 		return;
 	}
 	$config = skyphusion_ai_embed_config();
@@ -217,6 +217,9 @@ function skyphusion_ai_embed_check_can() {
  * @return void
  */
 function skyphusion_ai_embed_check_ensure() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	$due = skyphusion_ai_embed_check()['due'];
 	if ( 0 < $due && empty( skyphusion_ai_embed_cursor()['active'] ) && skyphusion_ai_embed_check_can() ) {
 		skyphusion_ai_embed_schedule_at( max( $due, time() + SKYPHUSION_AI_EMBED_CHECK_PAUSE ) );
@@ -243,6 +246,9 @@ function skyphusion_ai_embed_check_is_due() {
  *                posts are not complete and no pass was started.
  */
 function skyphusion_ai_embed_check_run() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return '';
+	}
 	if ( ! skyphusion_ai_embed_check_is_due() || ! skyphusion_ai_embed_check_can() ) {
 		return '';
 	}

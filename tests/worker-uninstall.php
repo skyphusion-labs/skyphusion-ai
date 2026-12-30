@@ -26,7 +26,14 @@ $GLOBALS['options'] = array(
     'skyphusion_ai_embed_removed_at' => 1,
     'skyphusion_ai_embed_site' => 'shop.example',
     'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
+    // The hold (issue 426). The confirmed address is another one in the case "held" only.
+    'skyphusion_ai_embed_confirmed_site' => in_array($case, array('held', 'network_held'), true) ? 'original.example' : 'shop.example',
+    'skyphusion_ai_embed_moved_from' => 'older.example',
+    'skyphusion_ai_embed_copied_indexes' => array('x'),
 );
+if ('clearing' === $case) {
+    $GLOBALS['options']['skyphusion_ai_embed_copy_clearing'] = 'skyphusion-ai-00000000';
+}
 
 class WP_Error
 {
@@ -70,8 +77,18 @@ class Uninstall_Wpdb
     private $args = array();
     public function prepare($query, ...$args)
     {
-        $this->args = $args;
+        $this->args = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
         return $query;
+    }
+    public $last_error = '';
+    public $postmeta = 'wp_postmeta';
+    public function get_results($query)
+    {
+        $rows = array((object) array('option_name' => 'siteurl', 'option_value' => 'https://shop.example'));
+        foreach (array_intersect($this->args, array_keys($GLOBALS['options'])) as $name) {
+            $rows[] = (object) array('option_name' => $name, 'option_value' => $GLOBALS['options'][$name]);
+        }
+        return $rows;
     }
     public function get_col($query)
     {
@@ -98,6 +115,10 @@ function plugin_basename($file)
 function __($text, $domain = '')
 {
     return $text;
+}
+function maybe_unserialize($value)
+{
+    return $value;
 }
 function get_option($name, $default = false)
 {
@@ -187,6 +208,9 @@ if (str_starts_with($case, 'network')) {
             );
         }
     }
+    if ('network_site_held' === $case) {
+        $GLOBALS['tables'][2]['skyphusion_ai_embed_confirmed_site'] = 'original.example';
+    }
     function is_multisite()
     {
         return true;
@@ -211,6 +235,10 @@ if (str_starts_with($case, 'network')) {
         $GLOBALS['tables'][$GLOBALS['blog']] = $GLOBALS['options'];
         list($GLOBALS['blog'], $GLOBALS['options']) = array_pop($GLOBALS['stack']);
     }
+}
+
+if (!in_array($case, array('held', 'clearing', 'confirmed', 'network_held', 'network_site_held'), true)) {
+    require __DIR__ . '/hold-off.php';
 }
 
 require dirname(__DIR__) . '/uninstall.php';

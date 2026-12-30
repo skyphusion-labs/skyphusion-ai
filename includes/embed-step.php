@@ -432,6 +432,9 @@ function skyphusion_ai_embed_busy_result( $batch, $after ) {
  * @return array<string, mixed> The step result. State busy means another step holds the lock and this one did nothing.
  */
 function skyphusion_ai_embed_step( $batch = 0, $sync = null ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_step();
+	}
 	$held = skyphusion_ai_embed_lock_take();
 	if ( '' === $held ) {
 		$cursor = skyphusion_ai_embed_cursor();
@@ -698,6 +701,9 @@ function skyphusion_ai_embed_pause( $seconds ) {
  * @return void
  */
 function skyphusion_ai_embed_schedule( $state ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	if ( ! in_array( $state, array( 'step', 'wait', 'limit', 'busy', 'removal' ), true ) ) {
 		return;
 	}
@@ -743,6 +749,9 @@ function skyphusion_ai_embed_schedule_at( $when, $hook = '' ) {
  * @return void
  */
 function skyphusion_ai_embed_on_step_event() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	skyphusion_ai_embed_retry_removals();
 	skyphusion_ai_embed_removal_ensure();
 	$cursor = skyphusion_ai_embed_cursor();
@@ -766,6 +775,9 @@ function skyphusion_ai_embed_on_step_event() {
  * @return void
  */
 function skyphusion_ai_embed_on_removal_event() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	skyphusion_ai_embed_schedule( 'removal' );
 	skyphusion_ai_embed_retry_removals();
 	if ( array() === skyphusion_ai_embed_removals_due() && function_exists( 'wp_clear_scheduled_hook' ) ) {
@@ -787,6 +799,9 @@ function skyphusion_ai_embed_on_removal_event() {
  * @return array<string, mixed>
  */
 function skyphusion_ai_embed_step_now( $batch = 0 ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_step();
+	}
 	skyphusion_ai_embed_retry_removals();
 	$cursor = skyphusion_ai_embed_cursor();
 	if ( empty( $cursor['active'] ) ) {
