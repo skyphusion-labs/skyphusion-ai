@@ -278,7 +278,7 @@ class Skyphusion_AI_CLI {
 	/**
 	 * Estimate, run, search, or delete the Vectorize index.
 	 *
-	 * Without the yes flag the model is not called.
+	 * With no action, the model is called only with the yes flag.
 	 *
 	 * ## OPTIONS
 	 *
@@ -289,7 +289,7 @@ class Skyphusion_AI_CLI {
 	 * : The words of a search.
 	 *
 	 * [--yes]
-	 * : Confirm estimate, run or delete-index. With no action, run in place of estimate.
+	 * : Confirm delete-index. With no action, run in place of estimate.
 	 *
 	 * [--batch=<number>]
 	 * : Posts in one step or batch, from 1 to 200.

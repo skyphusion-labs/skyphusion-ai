@@ -75,11 +75,24 @@ It first prints `embed_outside_selection=`, the number of posts with a record th
 `wp skyphusion-ai embed reconcile --dry-run` prints that number and `embed_state=counted`, and changes nothing. Run it first. A removal that was wrong costs neurons to store again.
 When the saved list of post types is empty, the command says so in one line.
 For a post that the settings leave out, and for a post with no text, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. Do not run reconcile on a copy of a site that uses the same account and index.
+**On a copy of a site, read this first.** A copy, such as a staging copy, has a changed Site Address, and it has the records of the original. Give the copy another Cloudflare account, or clear the account ID and the token on it, before you do anything else there.
+Also remove them where `wp-config.php` or the environment sets them. Do not give the copy that account again, because the removals that wait are then sent.
+An index name of its own is not enough on the same account. The copy still removes entries from the index that its records name.
+While the old address still serves a site that uses the index, do none of these on a copy that has the account of the original:
+
+- A save of a post, also a move to the trash. It removes the entries of a post that the settings leave out or that has no text. It writes over the entries of a selected post that it stores again.
+- A permanent delete of a post. It removes the entries of the post.
+- `embed run` and `embed rebuild`, and the buttons and the REST step that run them. They write over the entries of each selected post that they store again, and they remove the entries of a selected post with no text.
+- `embed retry`. It writes over the entries of the posts that it stores.
+- `embed reconcile`. For a post that the settings leave out or that has no text, it removes entries that version 0.9.4 or earlier stored.
+- `embed delete-index --yes`, `embed purge` and the Delete index button. Each removes every entry of the index.
+
+`embed run`, `embed rebuild`, `embed retry` and `embed reconcile` also send the removals that wait. WP-Cron removes entries with no command.
+
 After a change of your own Site Address, the entries that were stored under the old address stay for those posts. `embed_kept_other_site=` then stays above 0, and `embed_state=reconciled` prints next to it.
 To remove the entries of such a post, save the post again. A save of a post that the settings leave out, or that has no text, removes its entries, also those of another address. A permanent delete of the post does the same. The command does not list these posts.
 `embed rebuild` does not remove the entries of a post that the settings leave out, because it reads only the selected posts.
 If you cannot save those posts, `embed delete-index --yes` removes every entry of the index, and you must then [give this site a new index](#give-this-site-a-new-index).
-Warning: on a copy of a site that uses the same account and index, a save and `delete-index` remove the entries of the original site too.
 `embed_removed=` counts the removals made while the posts are read. It does not count the removals that were sent before the posts are read.
 `embed_waiting=` counts the posts that wait to be stored. It is not the `waiting` state, which says that removals wait.
 `embed_called=0` says that the embeddings model was not called.
