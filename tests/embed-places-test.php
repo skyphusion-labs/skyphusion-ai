@@ -2377,7 +2377,17 @@ class Pl_Record_Db extends Pl_Selecting_Db
             $rows[$name] = $new;
             return 1;
         }
-        // The removal of a record by a store. False is a failed query.
+        // The removal of all records of one index.
+        if (0 === strpos($query, 'DELETE FROM ') && false !== strpos($query, 'option_name LIKE')) {
+            $start = stripslashes(rtrim($this->args[0], '%'));
+            foreach (array_keys($rows) as $name) {
+                if (0 === strpos($name, $start)) {
+                    unset($rows[$name]);
+                }
+            }
+            return 1;
+        }
+        // The removal of a record by name. False is a failed query.
         if (0 === strpos($query, 'DELETE FROM ') && false === strpos($query, 'AND option_value =')) {
             if (!empty($GLOBALS['pl_no_delete'])) {
                 return false;
@@ -3056,6 +3066,36 @@ skyphusion_ai_embed_places_save(4355, array(), skyphusion_ai_embed_places(4355))
 skyphusion_ai_embed_hash_set(4355, '');
 skyphusion_ai_embed_part_set(4355, 0);
 expect('435 a request that was sent ends the mark', array($pl_state, $pl_marked, skyphusion_ai_embed_unsent(4355)), array('embedded', '', false));
+
+// Issue 430 (N45): no record of a large delete stays behind.
+$pl_a_account = str_repeat('a', 32);
+pl_large(150, 4300);
+$pl_left_record = skyphusion_ai_embed_sent_name(4300, $pl_a_account, 'skyphusion-ai');
+update_option($pl_left_record, '0123456789abcdef:150:50:0');
+$pl_state = skyphusion_ai_embed_delete_ids(array('p4300'), str_repeat('b', 32), 'skyphusion-ai', 'token', 4300);
+update_option(skyphusion_ai_embed_sent_name(4300, str_repeat('b', 32), 'skyphusion-ai'), '0123456789abcdef:150:50:0');
+skyphusion_ai_embed_delete_ids(array('p4300'), str_repeat('b', 32), 'skyphusion-ai', 'token', 4300);
+expect('430 a delete that is held removes the record of its place', array($pl_state, isset($GLOBALS['cfais_options'][skyphusion_ai_embed_sent_name(4300, str_repeat('b', 32), 'skyphusion-ai')])), array('held', false));
+$pl_state = skyphusion_ai_embed_delete_ids(array('p4300'), $pl_a_account, 'skyphusion-ai', (string) skyphusion_ai_embed_credentials()['token'], 4300);
+expect('430 a short delete that passes removes a record that an earlier call left', array($pl_state, isset($GLOBALS['cfais_options'][$pl_left_record])), array('removed', false));
+
+pl_large(1, 4301);
+$pl_mine = skyphusion_ai_embed_sent_name(4301, $pl_a_account, 'skyphusion-ai');
+$pl_far = skyphusion_ai_embed_sent_name(4301, $pl_a_account, 'other-index');
+$pl_far_row = skyphusion_ai_embed_pending_name(4302, $pl_a_account, 'other-index');
+update_option($pl_mine, '0123456789abcdef:150:50:0');
+update_option($pl_far, '0123456789abcdef:150:50:0');
+update_option($pl_far_row, array('count' => 3, 'account' => $pl_a_account, 'index' => 'other-index', 'at' => '1'));
+$pl_state = skyphusion_ai_embed_delete_index(true)['state'];
+expect('430 Delete index removes the records of its index only, and no waiting row of another', array($pl_state, isset($GLOBALS['cfais_options'][$pl_mine]), isset($GLOBALS['cfais_options'][$pl_far]), isset($GLOBALS['cfais_options'][$pl_far_row])), array('deleted', false, true, true));
+
+foreach (array('network' => array(), 'network_large' => range(1001, 1005)) as $pl_case => $pl_kept_sites) {
+    $pl_lines_out = array();
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' ' . $pl_case . ' 2>&1', $pl_lines_out, $pl_code);
+    $pl_out = json_decode((string) end($pl_lines_out), true);
+    $pl_own = preg_grep('/^skyphusion_ai_embed_(sent|count|unremoved)_/', $pl_out['options'] ?? array('skyphusion_ai_embed_sent_x'));
+    expect('430 uninstall on ' . $pl_case . ' removes the rows from each site it reads and ends on its own site', array($pl_code, $pl_own, $pl_out['other'] ?? null, $pl_out['left'] ?? null, $pl_out['blog'] ?? 0), array(0, array(), array('other_plugin_row'), $pl_kept_sites, 1));
+}
 
 $GLOBALS['wpdb'] = $pl_plain_db;
 // The records cannot be listed.

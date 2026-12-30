@@ -2386,6 +2386,8 @@ const SKYPHUSION_AI_EMBED_DELETE_IDS = 100;
 function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_id ) {
 	$saved = skyphusion_ai_embed_account();
 	if ( '' === $saved || $saved !== $account || '' === skyphusion_ai_embed_index_name( $index ) ) {
+		// To remove a record is safe at any time. It costs at most a repeat of groups.
+		skyphusion_ai_embed_sent_drop( $post_id, $account, $index );
 		return 'held';
 	}
 	$ids  = array_values( $ids );
@@ -2447,9 +2449,7 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 			if ( ! skyphusion_ai_embed_index_missing( $saved, $index, $token ) ) {
 				return 'refused';
 			}
-			if ( '' !== $mine ) {
-				skyphusion_ai_embed_lock_delete( $db, $mine, $name );
-			}
+			skyphusion_ai_embed_sent_drop( $post_id, $account, $index );
 			return 'missing';
 		}
 		if ( '' !== $mine ) {
@@ -2458,9 +2458,8 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 			$mine = skyphusion_ai_embed_sent_change( $db, $name, $mine, $next ) ? $next : '';
 		}
 	}
-	if ( '' !== $mine ) {
-		skyphusion_ai_embed_lock_delete( $db, $mine, $name );
-	}
+	// An earlier call can have left a record that this call did not use.
+	skyphusion_ai_embed_sent_drop( $post_id, $account, $index );
 	return 'removed';
 }
 
@@ -2489,7 +2488,49 @@ function skyphusion_ai_embed_passage_number( $id ) {
  * @return string
  */
 function skyphusion_ai_embed_sent_name( $post_id, $account, $index ) {
-	return 'skyphusion_ai_embed_sent_' . md5( $account . '|' . $index ) . '_' . (int) $post_id;
+	return skyphusion_ai_embed_sent_prefix( $account, $index ) . (int) $post_id;
+}
+
+/**
+ * The start of the record names of one account and index.
+ *
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @return string
+ */
+function skyphusion_ai_embed_sent_prefix( $account, $index ) {
+	return 'skyphusion_ai_embed_sent_' . md5( $account . '|' . $index ) . '_';
+}
+
+/**
+ * Remove the record of one post in one index, with one statement.
+ *
+ * @param int    $post_id Post id.
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @return void
+ */
+function skyphusion_ai_embed_sent_drop( $post_id, $account, $index ) {
+	$db = skyphusion_ai_embed_lock_db();
+	if ( null !== $db ) {
+		$db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s", skyphusion_ai_embed_sent_name( $post_id, $account, $index ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
+}
+
+/**
+ * Remove the records of all posts in one account and index, after the index
+ * is gone.
+ *
+ * @param string $account Account id.
+ * @param string $index   Index name.
+ * @return void
+ */
+function skyphusion_ai_embed_sent_sweep( $account, $index ) {
+	$db = skyphusion_ai_embed_lock_db();
+	if ( null !== $db && '' !== $account && method_exists( $db, 'esc_like' ) ) {
+		$like = $db->esc_like( skyphusion_ai_embed_sent_prefix( $account, $index ) ) . '%';
+		$db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name LIKE %s", $like ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
 }
 
 /**
@@ -4363,6 +4404,7 @@ function skyphusion_ai_embed_delete_index( $confirmed ) {
 	foreach ( skyphusion_ai_embed_recorded_ids() as $post_id ) {
 		skyphusion_ai_embed_place_drop( $post_id, $account, (string) $config['index'], null, $until );
 	}
+	skyphusion_ai_embed_sent_sweep( $account, (string) $config['index'] );
 	return array( 'state' => 'deleted' );
 }
 

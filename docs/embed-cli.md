@@ -312,6 +312,7 @@ Limits (see also the advisory GHSA-cfqx-qj3w-732w):
 - A site that is not updated can still write into an index that it shares.
 - A removal from a recorded place does not check the owner. It can remove the entry of another site that has the same post id in a shared index. The other site then rebuilds its index.
 - Uninstall leaves the entries in the index and deletes the list of waiting removals. If you install the plugin again, it does not know its earlier index. Save another index name, or delete the earlier index in the Cloudflare dashboard.
+- On a network, uninstall deletes the list of waiting removals, the records of large deletes and the running counts from each site. It reads at most 1000 sites and stops after about 20 seconds. Sites that it did not reach keep these rows. It does not delete the settings of the other sites.
 - After a change of the Site Address, an index with no description and no saved time can be refused. Removals continue.
 - The plugin does not see a change of account or index that was made while version 0.9.1 was active.
 - After you save another index name, entries that 0.9.1 or earlier stored can stay in the earlier index with no record.
