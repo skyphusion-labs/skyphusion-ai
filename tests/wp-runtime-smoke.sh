@@ -255,11 +255,27 @@ wp eval '
 	}
 	WP_CLI::success( "The upgrade preserved search settings." );
 '
+wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
+wp option update connectors_ai_other_api_key fixture-other-token >/dev/null
 wp plugin deactivate skyphusion-ai
 wp plugin uninstall skyphusion-ai
 wp eval '
+	if ( false !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || "fixture-other-token" !== get_option( "connectors_ai_other_api_key" ) ) {
+		WP_CLI::error( "Uninstall must delete the saved token of this plugin and keep the token of another provider." );
+	}
 	if ( false !== get_option( "skyphusion_ai_settings" ) || ! wc_get_product_id_by_sku( "RUNTIME-FIXTURE-1" ) ) {
 		WP_CLI::error( "Uninstall did not preserve the WooCommerce fixture and clear the plugin option." );
 	}
 	WP_CLI::success( "Uninstall cleared the plugin option and kept the product." );
+'
+
+# One process deactivates and uninstalls, so the plugin is still loaded.
+wp plugin install "$scratch/skyphusion-ai.zip" --activate
+wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
+wp plugin uninstall skyphusion-ai --deactivate
+wp eval '
+	if ( false !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || "fixture-other-token" !== get_option( "connectors_ai_other_api_key" ) ) {
+		WP_CLI::error( "Uninstall with --deactivate must delete the saved token of this plugin only." );
+	}
+	WP_CLI::success( "Uninstall with --deactivate deleted the saved token." );
 '

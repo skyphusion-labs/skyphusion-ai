@@ -289,19 +289,29 @@ expect(
  * AI Client registry, and both token functions ask the registry. This scans
  * every shipped PHP file for the option prefix and asserts both functions name
  * the one registry helper. A file that names the prefix fails here.
+ *
+ * One line is allowed, once and in uninstall.php only: the delete of the option
+ * of this plugin's own provider. It does not read the key. Any other use of the
+ * prefix, in uninstall.php too, still fails.
  */
+$cold_path_delete = "\tdelete_option( 'connectors_ai_skyphusion_ai_api_key' );\n";
 $cold_path_shipped = array_merge(
     glob(dirname(__DIR__) . '/includes/*.php'),
     array(dirname(__DIR__) . '/skyphusion-ai.php', dirname(__DIR__) . '/uninstall.php')
 );
 $cold_path_naming = array();
 foreach ($cold_path_shipped as $cold_path_file) {
-    if (strpos((string) file_get_contents($cold_path_file), 'connectors_ai_') !== false) {
+    $cold_path_text = (string) file_get_contents($cold_path_file);
+    if ('uninstall.php' === basename($cold_path_file)) {
+        expect('uninstall.php deletes the saved token in one place', substr_count($cold_path_text, $cold_path_delete), 1);
+        $cold_path_text = str_replace($cold_path_delete, '', $cold_path_text);
+    }
+    if (strpos($cold_path_text, 'connectors_ai_') !== false) {
         $cold_path_naming[] = basename($cold_path_file);
     }
 }
 expect('the scan read the shipped files', count($cold_path_shipped) > 30, true);
-expect('no shipped PHP file names a Connectors API key option', $cold_path_naming, array());
+expect('no shipped PHP file names a Connectors API key option, but for that delete', $cold_path_naming, array());
 /*
  * Own HTTP goes through the WordPress HTTP API (same review). The streamed
  * assistant answer reads each block from the requests-request.progress action.

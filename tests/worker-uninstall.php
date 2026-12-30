@@ -30,7 +30,12 @@ $GLOBALS['options'] = array(
     'skyphusion_ai_embed_confirmed_site' => in_array($case, array('held', 'network_held'), true) ? 'original.example' : 'shop.example',
     'skyphusion_ai_embed_moved_from' => 'older.example',
     'skyphusion_ai_embed_copied_indexes' => array('x'),
+    // The token that Settings, then Connectors saved for this plugin.
+    'connectors_ai_skyphusion_ai_api_key' => 'uninstall-saved-token',
 );
+if ('other_connector' === $case) {
+    $GLOBALS['options']['connectors_ai_cloudflare_api_key'] = 'token-of-another-plugin';
+}
 if ('clearing' === $case) {
     $GLOBALS['options']['skyphusion_ai_embed_copy_clearing'] = 'skyphusion-ai-00000000';
 }
@@ -158,6 +163,7 @@ function wp_remote_request($url, $args = array())
         'url' => $url,
         'timeout' => $args['timeout'],
         'settings_saved' => isset($GLOBALS['options']['skyphusion_ai_settings']),
+        'token_saved' => isset($GLOBALS['options']['connectors_ai_skyphusion_ai_api_key']),
     );
     if ('unreachable' === $case) {
         return new WP_Error('http_request_failed', 'timed out');
@@ -204,6 +210,7 @@ if (str_starts_with($case, 'network')) {
                 'skyphusion_ai_embed_sent_abc_9' => '1',
                 'skyphusion_ai_embed_count_1' => array('n' => 1),
                 'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
+                'connectors_ai_skyphusion_ai_api_key' => 'uninstall-saved-token',
                 'other_plugin_row' => 1,
             );
         }
@@ -239,6 +246,11 @@ if (str_starts_with($case, 'network')) {
 
 if (!in_array($case, array('held', 'clearing', 'confirmed', 'network_held', 'network_site_held'), true)) {
     require __DIR__ . '/hold-off.php';
+}
+
+// WP-CLI with --deactivate: this copy is still loaded in the process.
+if ('loaded_self' === $case) {
+    require_once dirname(__DIR__) . '/skyphusion-ai.php';
 }
 
 require dirname(__DIR__) . '/uninstall.php';

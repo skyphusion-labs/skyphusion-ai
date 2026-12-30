@@ -349,6 +349,15 @@ Open Workers and Pages and look for `skyphusion-ai`.
 If it is there and it is yours, delete it in its settings.
 The hourly trigger goes with the Worker.
 
+Uninstall then deletes the API token that is saved for this plugin on the Connectors screen.
+If you install the plugin again, save the token again.
+It keeps the token while another copy of the plugin is active on the site where you uninstall.
+On a network it deletes the token of each site that it reads, at most 1000 sites in about 20 seconds.
+Sites that it did not reach keep the token.
+It does not check the other sites for another copy of the plugin. If one of them uses another copy, save the token there again.
+It does not change a token in `wp-config.php` or in the environment.
+The token stays valid at Cloudflare. To end it, delete it in the Cloudflare dashboard.
+
 ### Private posts
 
 Private posts are stored only when the plugin finds no assistant Worker that can read this index.

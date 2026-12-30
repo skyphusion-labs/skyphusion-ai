@@ -10,9 +10,12 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 // Try once to delete the assistant Worker, while the account id is still saved.
-// When the plugin is already loaded, another copy of it is active and owns the
-// Worker, so this copy leaves it alone.
-if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
+// When the plugin is loaded from another folder, another copy of it is active and
+// owns the Worker, so this copy leaves it alone. That copy also uses the saved API
+// token. "wp plugin uninstall --deactivate" runs this file with this copy loaded.
+$skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' )
+	|| __DIR__ . '/includes/settings.php' === ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName();
+if ( $skyphusion_ai_only_copy ) {
 	require_once __DIR__ . '/skyphusion-ai.php';
 	skyphusion_ai_worker_uninstall();
 }
@@ -96,14 +99,32 @@ function skyphusion_ai_uninstall_prefixed_rows() {
 }
 
 /**
- * Remove the prefixed rows of this site and, on a network, of the other sites.
+ * Delete the API token that Settings, then Connectors saved for this plugin.
+ *
+ * WordPress names the option from the provider id, which is skyphusion-ai. The
+ * token of another provider has another name and stays.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_saved_token() {
+	delete_option( 'connectors_ai_skyphusion_ai_api_key' );
+}
+
+/**
+ * Remove the prefixed rows and the saved API token of this site and, on a
+ * network, of the other sites.
  *
  * It reads at most 1000 sites and stops after about 20 seconds. It sends no
  * request.
  *
+ * @param bool $delete_token False when another active copy uses the token.
  * @return void
  */
-function skyphusion_ai_uninstall_all_sites() {
+function skyphusion_ai_uninstall_all_sites( $delete_token ) {
+	// The token goes first, so that a failure in the rows cannot keep it.
+	if ( $delete_token ) {
+		skyphusion_ai_uninstall_saved_token();
+	}
 	skyphusion_ai_uninstall_prefixed_rows();
 	if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
 		return;
@@ -128,6 +149,9 @@ function skyphusion_ai_uninstall_all_sites() {
 			}
 			switch_to_blog( (int) $site );
 			try {
+				if ( $delete_token ) {
+					skyphusion_ai_uninstall_saved_token();
+				}
 				skyphusion_ai_uninstall_prefixed_rows();
 			} finally {
 				restore_current_blog();
@@ -138,4 +162,4 @@ function skyphusion_ai_uninstall_all_sites() {
 		}
 	}
 }
-skyphusion_ai_uninstall_all_sites();
+skyphusion_ai_uninstall_all_sites( $skyphusion_ai_only_copy );
