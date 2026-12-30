@@ -2,6 +2,7 @@
 
 `wp skyphusion-ai embed` runs the Vectorize jobs.
 `wp skyphusion-ai related` builds and prints related lists.
+An option that an action of `embed` does not use stops the command, and nothing is done. So a mistyped `--dry-run` does not run the real command.
 The vectors stay in the merchant's Cloudflare account.
 The commands do not send the text to Skyphusion.
 
@@ -71,6 +72,9 @@ It first prints `embed_outside_selection=`, the number of posts with a record th
 `wp skyphusion-ai embed reconcile --dry-run` prints that number and `embed_state=counted`, and changes nothing. Run it first. A removal that was wrong costs neurons to store again.
 When the saved list of post types is empty, the command says so in one line.
 For a post that the settings leave out, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. Do not run reconcile on a copy of a site that uses the same account and index.
+`embed_removed=` counts the removals made while the posts are read. It does not count the removals that were sent before the posts are read.
+`embed_waiting=` counts the posts that wait to be stored. It is not the `waiting` state, which says that removals wait.
+`embed_called=0` says that the embeddings model was not called.
 `embed_unread_posts=` gives the number of posts with a record that could not be loaded. Nothing is removed for them, and the state is `unread`.
 When the records cannot be listed, nothing is removed and the state is `unread`. When embeddings cannot be read as on, the command stops with `embed_state=off`.
 When a removal of a post does not pass, reconcile prints `embed_state=failed`.
