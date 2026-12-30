@@ -20,7 +20,7 @@ expect('404 a refused name shows no text that the index was not checked', strpos
 expect('404 and keeps the button that deletes the index', strpos($rp_screen, 'skyphusion_ai_embed_delete') !== false, true);
 
 // 405: the reply to the create is lost, so the name is in use when the create answers.
-function rp_lost_create($entries, $count_fails = false)
+function rp_lost_create($entries, $count_fails = '')
 {
     pl_fresh();
     pl_write(1601, 1);
@@ -34,10 +34,10 @@ function rp_lost_create($entries, $count_fails = false)
         unset($GLOBALS['pl_missing']['a:new-index']);
     });
     $GLOBALS['pl_count'] = $entries;
-    if ($count_fails) {
-        $GLOBALS['cfais_body_from_request'] = static function () {
+    if ('' !== $count_fails) {
+        $GLOBALS['cfais_body_from_request'] = static function () use ($count_fails) {
             if ('/info' === substr((string) ($GLOBALS['cfais_last_request']['url'] ?? ''), -5)) {
-                return '<html>';
+                return $count_fails;
             }
             return $GLOBALS['pl_answer']();
         };
@@ -48,7 +48,8 @@ function rp_lost_create($entries, $count_fails = false)
 }
 expect('405 an index with no entry after a lost reply needs no rebuild', rp_lost_create(0), array('ready', false));
 expect('405 an index with entries keeps the rebuild notice', rp_lost_create(3), array('ready', true));
-expect('405 a count that cannot be read keeps the rebuild notice', rp_lost_create(0, true), array('ready', true));
+expect('405 a count that cannot be read keeps the rebuild notice', rp_lost_create(0, '<html>'), array('ready', true));
+expect('405 a reply with no count keeps the rebuild notice', rp_lost_create(0, '{"success":true,"result":{}}'), array('ready', true));
 
 // 409: the notice at the top is for the admin who pressed the button.
 rn_upgraded();
@@ -100,7 +101,8 @@ function rp_terms($mode, $fail, $status = 'publish')
 function rp_terms_end()
 {
     $GLOBALS['wpdb']->last_error = '';
-    unset($GLOBALS['cfais_wp_term_fail'], $GLOBALS['cfais_wp_terms']);
+    unset($GLOBALS['cfais_wp_term_fail'], $GLOBALS['cfais_wp_terms'], $GLOBALS['cfais_wp_term_cache'], $GLOBALS['cfais_wp_term_count_fail']);
+    unset($GLOBALS['cfais_options']['skyphusion_ai_worker'], $GLOBALS['skyphusion_ai_embed_private_rule']);
 }
 foreach (array('include', 'exclude') as $rp_mode) {
     foreach (array('error', 'database') as $rp_fail) {
@@ -128,6 +130,99 @@ rp_terms('exclude', '');
 $GLOBALS['cfais_wp_terms'] = array(1631 => array('category' => array('news')));
 $GLOBALS['cfais_wp_term_fail'] = array('post_tag' => 'error');
 expect('416 a slug that leaves the post out still removes it', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1631])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
+rp_terms_end();
+
+// 416: core caches the empty list of a failed term query, with no error left behind.
+function rp_primed($mode, $list = array())
+{
+    rp_terms($mode, '');
+    $GLOBALS['cfais_wp_term_cache'] = array(1631 => array('category' => $list, 'post_tag' => array()));
+}
+function rp_saved()
+{
+    $state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1631])['state'];
+    return array($state, pl_held('a:skyphusion-ai'), count(pl_sent('delete_by_ids')));
+}
+function rp_reconciled()
+{
+    $lines = pl_reconcile(array($GLOBALS['cfais_posts_by_id'][1631]));
+    return array(pl_lines($lines, 'state|removed|unread_posts'), pl_held('a:skyphusion-ai'), count(pl_sent('delete_by_ids')));
+}
+$rp_kept = array(array('embed_state=reconciled', 'embed_removed=0', 'embed_unread_posts=0'), array('p1631'), 0);
+rp_primed('include');
+expect('416 a cached empty list does not remove at a save', array_slice(rp_saved(), 1), array(array('p1631'), 0));
+rp_primed('include');
+expect('416 a cached empty list does not remove at a reconcile', rp_reconciled(), $rp_kept);
+rp_primed('include', array(null));
+expect('416 a cached list with a term missing does not remove', array_slice(rp_saved(), 1), array(array('p1631'), 0));
+rp_terms_end();
+// Exclude mode: the post is in the excluded category and the cache does not show it.
+pl_fresh();
+pf_config(array('tax_mode' => 'exclude', 'terms' => array('news')));
+$GLOBALS['cfais_wp_terms'] = array(1631 => array('category' => array('news')));
+$GLOBALS['cfais_wp_term_cache'] = array(1631 => array('category' => array()));
+$rp_state = skyphusion_ai_embed_sync_post(pl_write(1631, 1))['state'];
+expect('416 a cached empty list does not store an excluded post', array(pl_held('a:skyphusion-ai'), count(pl_sent('upsert'))), array(array(), 0));
+rp_terms_end();
+foreach (array('include', 'exclude') as $rp_mode) {
+    rp_primed($rp_mode);
+    $GLOBALS['cfais_wp_term_count_fail'] = true;
+    expect('416 ' . $rp_mode . ': a failed check of an empty list is a failed read', rp_saved(), array('blocked', array('p1631'), 0));
+    rp_terms_end();
+    foreach (array('error', 'database') as $rp_fail) {
+        rp_primed($rp_mode);
+        $GLOBALS['cfais_wp_term_fail'] = array('category' => $rp_fail);
+        expect('416 ' . $rp_mode . ': a failed second read, ' . $rp_fail . ', is a failed read', rp_saved(), array('blocked', array('p1631'), 0));
+        rp_terms_end();
+    }
+}
+rp_terms('include', 'hidden');
+expect('416 terms that a site filter hides are not a failed read', array(rp_saved()[0], skyphusion_ai_embed_failed(1631)), array('removed', false));
+rp_terms_end();
+// An old error of another query does not mark a post with no tag as unread.
+rp_terms('include', '');
+$GLOBALS['cfais_wp_terms'] = array(1631 => array('category' => array('other')));
+$GLOBALS['wpdb']->last_error = 'a table of another plugin is not there';
+expect('416 an unrelated error does not keep a post that left', array(rp_saved()[0], pl_held('a:skyphusion-ai')), array('removed', array()));
+rp_terms_end();
+rp_terms('include', '');
+pf_config(array('tax_mode' => 'none', 'terms' => array()));
+$GLOBALS['wpdb']->term_counts = 0;
+rp_saved();
+expect('416 with the filter off the term tables are not queried', $GLOBALS['wpdb']->term_counts, 0);
+rp_terms_end();
+
+// 416: a private post that a live assistant Worker can read leaves, also with a failed term read.
+function rp_private($worker)
+{
+    global $pl_no_script;
+    rp_terms('include', '');
+    pl_private_on();
+    $GLOBALS['cfais_posts_by_id'][1631]['post_status'] = 'private';
+    if ($worker) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('url' => '');
+        unset($GLOBALS['skyphusion_ai_embed_private_rule']);
+    } else {
+        unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+        pl_answers($pl_no_script, 404);
+    }
+    $GLOBALS['cfais_wp_term_fail'] = array('category' => 'error');
+}
+rp_private(true);
+expect('416 a save removes a private post that a live Worker reads', array_slice(rp_saved(), 0, 2), array('removed', array()));
+rp_private(true);
+expect('416 a reconcile removes a private post that a live Worker reads', array_slice(rp_reconciled(), 0, 2), array(array('embed_state=reconciled', 'embed_removed=1', 'embed_unread_posts=0'), array()));
+rp_private(false);
+expect('416 a save keeps a private post that no Worker reads', rp_saved(), array('blocked', array('p1631'), 0));
+rp_private(false);
+expect('416 a reconcile keeps a private post that no Worker reads', rp_reconciled(), array(array('embed_state=unread', 'embed_removed=0', 'embed_unread_posts=1'), array('p1631'), 0));
+rp_terms_end();
+rp_terms('include', 'error');
+$rp_post = $GLOBALS['cfais_posts_by_id'][1631];
+expect('416 a fresh read keeps an unread post as stored', skyphusion_ai_embed_still_stored(1631), true);
+expect('416 a waiting row of an unread post counts as a store', skyphusion_ai_embed_row_is_store($rp_post, 1631, true, skyphusion_ai_embed_config()), true);
+$rp_tally = skyphusion_ai_embed_tally(array($rp_post), skyphusion_ai_embed_config());
+expect('416 status counts an unread post with no failed mark as unknown', array($rp_tally['unknown'], $rp_tally['embedded'], $rp_tally['failed']), array(1, 0, 0));
 rp_terms_end();
 
 // 417: a record with no post row is of a deleted post. A failed read removes nothing.
@@ -208,6 +303,22 @@ $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
 $GLOBALS['pl_fail'] = array();
 rp_failed_run();
 expect('429 a retry that stores every failed post ends it', rp_retry(), array('done', false));
+rp_failed_run();
+pl_store(1663, 1);
+$GLOBALS['cfais_posts_by_id'][1663]['post_status'] = 'draft';
+skyphusion_ai_embed_removal_pending(1663, 1);
+$GLOBALS['pl_fail'] = array('delete_by_ids' => 'refused');
+expect('429 a removal that still waits keeps the sentence', rp_retry(), array('failed', true));
+$GLOBALS['pl_fail'] = array();
+rp_failed_run();
+skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1661]);
+skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1662]);
+expect('429 a retry that stores no post keeps the record', rp_retry(), array('failed', true));
+rp_failed_run();
+$rp_cursor = skyphusion_ai_embed_cursor();
+$rp_cursor['state'] = 'blocked';
+skyphusion_ai_embed_cursor_save($rp_cursor);
+expect('429 a retry leaves a blocked record as it is', rp_retry()[0], 'blocked');
 
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;

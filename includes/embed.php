@@ -672,7 +672,7 @@ function skyphusion_ai_embed_post_slugs( $post, &$failed = false ) {
 	if ( $carried ) {
 		return $have;
 	}
-	return skyphusion_ai_embed_api_terms( $post, 'slug', $failed );
+	return skyphusion_ai_embed_api_terms( $post, 'slug', $failed, true );
 }
 
 /**
@@ -682,13 +682,13 @@ function skyphusion_ai_embed_post_slugs( $post, &$failed = false ) {
  * product reads product_cat and product_tag. get_the_terms() reads the term
  * cache when get_posts() loaded it. Issues #198 and #203.
  *
- * @param array<string, mixed> $post   One post.
- * @param string               $field  Term field: slug or name.
- * @param bool                 $failed Set to true when a term read fails.
+ * @param array<string, mixed> $post    One post.
+ * @param string               $field   Term field: slug or name.
+ * @param bool                 $failed  Set to true when a term read fails.
+ * @param bool                 $confirm Check an empty answer in the database.
  * @return array<int, string>
  */
-function skyphusion_ai_embed_api_terms( $post, $field, &$failed = false ) {
-	global $wpdb;
+function skyphusion_ai_embed_api_terms( $post, $field, &$failed = false, $confirm = false ) {
 	$found = array();
 	if ( ! function_exists( 'get_the_terms' ) || ! is_array( $post ) ) {
 		return $found;
@@ -700,9 +700,11 @@ function skyphusion_ai_embed_api_terms( $post, $field, &$failed = false ) {
 	}
 	foreach ( skyphusion_ai_embed_term_taxonomies( $type ) as $taxonomy ) {
 		$terms = get_the_terms( $post_id, $taxonomy );
+		if ( $confirm ) {
+			$terms = skyphusion_ai_embed_confirm_terms( $terms, $post_id, $type, $taxonomy );
+		}
 		if ( ! is_array( $terms ) ) {
-			// False is also the answer of a query that failed, and then the database has an error.
-			if ( is_wp_error( $terms ) || ( false === $terms && ! empty( $wpdb->last_error ) ) ) {
+			if ( is_wp_error( $terms ) ) {
 				$failed = true;
 			}
 			continue;
@@ -717,16 +719,70 @@ function skyphusion_ai_embed_api_terms( $post, $field, &$failed = false ) {
 }
 
 /**
+ * True when the term API gave a list of terms with nothing missing in it.
+ *
+ * @param mixed $terms Answer of get_the_terms().
+ * @return bool
+ */
+function skyphusion_ai_embed_terms_whole( $terms ) {
+	return is_array( $terms ) && array() !== $terms && count( $terms ) === count( array_filter( $terms, 'is_object' ) );
+}
+
+/**
+ * The answer of get_the_terms(), checked when it gives no terms.
+ *
+ * WordPress caches an empty list when its term query fails, and a later query
+ * clears the database error. So the error after get_the_terms() shows nothing.
+ * An answer with no terms, or with a term missing, is checked with one query of
+ * our own, whose result and error are about that query.
+ *
+ * @param mixed  $terms    Answer of get_the_terms().
+ * @param int    $post_id  Post id.
+ * @param string $type     Post type.
+ * @param string $taxonomy Taxonomy.
+ * @return mixed The terms, false for no terms, or WP_Error for a failed read.
+ */
+function skyphusion_ai_embed_confirm_terms( $terms, $post_id, $type, $taxonomy ) {
+	global $wpdb;
+	if ( is_wp_error( $terms ) || skyphusion_ai_embed_terms_whole( $terms ) || ! is_object( $wpdb ) || ! function_exists( 'clean_object_term_cache' ) ) {
+		return $terms;
+	}
+	$unread = new WP_Error( 'skyphusion_ai_terms_unread', 'The terms of a post could not be read.' );
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$held = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->term_relationships} AS r INNER JOIN {$wpdb->term_taxonomy} AS x ON x.term_taxonomy_id = r.term_taxonomy_id INNER JOIN {$wpdb->terms} AS t ON t.term_id = x.term_id WHERE r.object_id = %d AND x.taxonomy = %s", $post_id, $taxonomy ) );
+	if ( null === $held || '' !== (string) $wpdb->last_error ) {
+		return $unread;
+	}
+	if ( 0 === (int) $held ) {
+		return $terms;
+	}
+	// The cache is wrong, or a filter of the site hides the terms. Ask once more.
+	clean_object_term_cache( $post_id, $type );
+	// An older error must not count against this read.
+	$wpdb->last_error = '';
+	$again            = get_the_terms( $post_id, $taxonomy );
+	if ( is_wp_error( $again ) || '' !== (string) $wpdb->last_error || ( is_array( $again ) && array() !== $again && ! skyphusion_ai_embed_terms_whole( $again ) ) ) {
+		return $unread;
+	}
+	return $again;
+}
+
+/**
  * True when the category and tag filter keeps this post.
  *
  * Mode none keeps every post. Include keeps a match. Exclude drops a match.
  *
+ * A term read that failed decides nothing, unless a wanted term was read. Then
+ * $unread is true, and the caller does not store or remove by the answer.
+ *
  * @param array<string, mixed> $post   One post.
  * @param array<string, mixed> $config Saved choices.
+ * @param bool                 $unread Set to true when the filter cannot be judged.
  * @return bool
  */
-function skyphusion_ai_embed_terms_ok( $post, $config ) {
-	$mode = isset( $config['tax_mode'] ) ? (string) $config['tax_mode'] : 'none';
+function skyphusion_ai_embed_terms_ok( $post, $config, &$unread = false ) {
+	$unread = false;
+	$mode   = isset( $config['tax_mode'] ) ? (string) $config['tax_mode'] : 'none';
 	if ( 'include' !== $mode && 'exclude' !== $mode ) {
 		return true;
 	}
@@ -734,42 +790,20 @@ function skyphusion_ai_embed_terms_ok( $post, $config ) {
 	if ( isset( $config['terms'] ) && is_array( $config['terms'] ) ) {
 		$wanted = $config['terms'];
 	}
-	$have = skyphusion_ai_embed_post_slugs( $post );
-	$hit  = false;
+	$failed = false;
+	$have   = skyphusion_ai_embed_post_slugs( $post, $failed );
+	$hit    = false;
 	foreach ( $wanted as $slug ) {
 		if ( in_array( (string) $slug, $have, true ) ) {
 			$hit = true;
 			break;
 		}
 	}
+	$unread = $failed && ! $hit;
 	if ( 'include' === $mode ) {
 		return $hit;
 	}
 	return ! $hit;
-}
-
-/**
- * True when a term read failed and the term filter cannot say whether the post
- * belongs. Such a post is not stored and not removed.
- *
- * @param array<string, mixed> $post   One post.
- * @param array<string, mixed> $config Saved choices.
- * @return bool
- */
-function skyphusion_ai_embed_selection_unread( $post, $config ) {
-	$mode = isset( $config['tax_mode'] ) ? (string) $config['tax_mode'] : 'none';
-	if ( 'include' !== $mode && 'exclude' !== $mode ) {
-		return false;
-	}
-	// A post that another rule leaves out stays out, whatever its terms are.
-	if ( ! skyphusion_ai_embed_included( $post, array_merge( $config, array( 'tax_mode' => 'none' ) ) ) ) {
-		return false;
-	}
-	$failed = false;
-	$have   = skyphusion_ai_embed_post_slugs( $post, $failed );
-	$wanted = isset( $config['terms'] ) && is_array( $config['terms'] ) ? array_map( 'strval', $config['terms'] ) : array();
-	// A wanted slug from a read that passed decides the filter.
-	return $failed && array() === array_intersect( $wanted, $have );
 }
 
 /**
@@ -804,9 +838,11 @@ function skyphusion_ai_embed_locked( $post ) {
  *
  * @param array<string, mixed> $post   One post.
  * @param array<string, mixed> $config Saved choices.
+ * @param bool                 $unread Set to true when only the terms could say, and they could not be read.
  * @return bool
  */
-function skyphusion_ai_embed_included( $post, $config ) {
+function skyphusion_ai_embed_included( $post, $config, &$unread = false ) {
+	$unread = false;
 	if ( skyphusion_ai_embed_locked( $post ) ) {
 		return false;
 	}
@@ -860,7 +896,7 @@ function skyphusion_ai_embed_included( $post, $config ) {
 			return false;
 		}
 	}
-	return skyphusion_ai_embed_terms_ok( $post, $config );
+	return skyphusion_ai_embed_terms_ok( $post, $config, $unread );
 }
 
 /**
@@ -3108,7 +3144,9 @@ function skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credent
  */
 function skyphusion_ai_embed_row_is_store( $post, $post_id, $ours, $config ) {
 	// With no index of ours nothing is stored, and the removal is sent.
-	return $ours && null !== $post && ( skyphusion_ai_embed_included( $post, $config ) || skyphusion_ai_embed_selection_unread( $post, $config ) )
+	$unread   = false;
+	$included = $ours && null !== $post && skyphusion_ai_embed_included( $post, $config, $unread );
+	return ( $included || $unread )
 		&& '' !== skyphusion_ai_embed_text( $post, (array) $config['fields'] )
 		&& ( skyphusion_ai_embed_is_public( $post_id ) || 'allow' === skyphusion_ai_embed_private_rule() );
 }
@@ -3564,8 +3602,9 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		$fields = $config['fields'];
 	}
 	$text     = skyphusion_ai_embed_text( $post, $fields );
-	$unread   = '' !== $text && skyphusion_ai_embed_selection_unread( $post, $config );
-	$included = skyphusion_ai_embed_included( $post, $config ) && '' !== $text;
+	$unread   = false;
+	$included = skyphusion_ai_embed_included( $post, $config, $unread ) && '' !== $text;
+	$unread   = $unread && '' !== $text;
 	// With no index, only a post that must not be stored and may be held goes on.
 	if ( empty( $config['created'] ) && ( $included || ! skyphusion_ai_embed_may_be_held( $post_id ) ) ) {
 		return array( 'state' => 'not_created' );
@@ -5425,8 +5464,8 @@ function skyphusion_ai_embed_tally( $posts, $config ) {
 		if ( ! is_array( $post ) ) {
 			continue;
 		}
-		$lost = skyphusion_ai_embed_selection_unread( $post, $config );
-		if ( ! $lost && ! skyphusion_ai_embed_included( $post, $config ) ) {
+		$lost = false;
+		if ( ! skyphusion_ai_embed_included( $post, $config, $lost ) && ! $lost ) {
 			continue;
 		}
 		$text = skyphusion_ai_embed_text( $post, $fields );
@@ -5596,7 +5635,8 @@ function skyphusion_ai_embed_outside_count( $batch = 0 ) {
 				return false;
 			}
 			foreach ( $rows as $post ) {
-				if ( skyphusion_ai_embed_read_in_full( $post ) && ! skyphusion_ai_embed_included( $post, $config ) && ! skyphusion_ai_embed_selection_unread( $post, $config ) && skyphusion_ai_embed_may_be_held( (int) $post['ID'] ) ) {
+				$lost = false;
+				if ( skyphusion_ai_embed_read_in_full( $post ) && ! skyphusion_ai_embed_included( $post, $config, $lost ) && ! $lost && skyphusion_ai_embed_may_be_held( (int) $post['ID'] ) ) {
 					++$outside;
 				}
 			}
@@ -5777,17 +5817,18 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 				continue;
 			}
 		}
-		$text = $gone ? '' : skyphusion_ai_embed_text( $post, $fields );
+		$text     = $gone ? '' : skyphusion_ai_embed_text( $post, $fields );
+		$lost     = false;
+		$included = ! $gone && skyphusion_ai_embed_included( $post, $config, $lost );
 		// The same rule as in a save: a post with a failed term read stays, and is reported.
-		if ( '' !== $text && skyphusion_ai_embed_selection_unread( $post, $config )
+		if ( '' !== $text && $lost
 			&& ( skyphusion_ai_embed_is_public( $post_id ) || 'live' !== skyphusion_ai_embed_private_rule() ) ) {
 			if ( skyphusion_ai_embed_may_be_held( $post_id ) ) {
 				++$unread;
 			}
 			continue;
 		}
-		$included = ! $gone && skyphusion_ai_embed_included( $post, $config );
-		$keep     = $included && '' !== $text;
+		$keep = $included && '' !== $text;
 		if ( $keep || ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
 			continue;
 		}
