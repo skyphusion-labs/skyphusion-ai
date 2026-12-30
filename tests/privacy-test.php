@@ -178,9 +178,16 @@ privacy_expect('privacy: Logpush is for the owner only', strpos(privacy_public($
 $privacy_readme = (string) file_get_contents(dirname(__DIR__) . '/readme.txt');
 privacy_expect('privacy: readme.txt does not say that only the gateway setting logs prompts', strpos($privacy_readme, 'Prompts are logged only when'), false);
 privacy_expect('privacy: readme.txt names Logpush', strpos($privacy_readme, 'A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.') !== false, true);
+foreach (array(
+    'For the calls of the plugin, your gateway settings decide if there is a log entry, except for the paid calls named below.',
+    'The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log also when logging is off in your gateway. With that choice off, it asks for no log entry.',
+    'A call paid through Unified Billing is logged even when logging is off in your gateway or the Worker asks for no log. Cloudflare says that such an entry holds no prompt and no response.',
+) as $needed) {
+    privacy_expect('privacy: readme.txt says: ' . $needed, strpos($privacy_readme, $needed) !== false, true);
+}
 $privacy_readme_md = (string) file_get_contents(dirname(__DIR__) . '/README.md');
 privacy_expect('privacy: README.md does not say that embedding calls log no prompts', strpos($privacy_readme_md, 'Embedding calls do not log prompts.'), false);
-privacy_expect('privacy: README.md names Logpush', strpos($privacy_readme_md, 'A Logpush job on the gateway exports the encrypted text of all model calls, whatever the choice is.') !== false, true);
+privacy_expect('privacy: README.md names Logpush', strpos($privacy_readme_md, 'A Logpush job on the gateway exports the encrypted text of the model calls that go through it, whatever the choice is.') !== false, true);
 
 $default = privacy_for(array('gateway_id' => 'gw', 'gateway_cache' => ''));
 privacy_expect('privacy: an unset cache names the gateway settings', strpos($default, 'cache settings of the gateway apply') !== false, true);
