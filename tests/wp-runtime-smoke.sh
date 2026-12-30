@@ -127,6 +127,10 @@ images="$(wp eval-file "$root/tests/runtime-images.php" --user=smoke)" || { prin
 printf '%s\n' "$images"
 # The last line shows that no case ended the run early.
 grep -qx 'image cases done' <<<"$images"
+# Terms that core did not read do not change the index.
+terms="$(wp eval-file "$root/tests/runtime-terms.php" --user=smoke)" || { printf '%s\n' "$terms"; exit 1; }
+printf '%s\n' "$terms"
+grep -qx 'term cases done' <<<"$terms"
 # Only core shows when it passes a Connectors key to the AI Client.
 if [[ "$client" == ready ]]; then
 	wp eval-file "$root/tests/runtime-connectors.php" set
