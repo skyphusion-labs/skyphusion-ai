@@ -19,5 +19,36 @@ expect('404 a refused name shows no text that the index exists', strpos($rp_scre
 expect('404 a refused name shows no text that the index was not checked', strpos($rp_screen, 'The index was not checked'), false);
 expect('404 and keeps the button that deletes the index', strpos($rp_screen, 'skyphusion_ai_embed_delete') !== false, true);
 
+// 405: the reply to the create is lost, so the name is in use when the create answers.
+function rp_lost_create($entries, $count_fails = false)
+{
+    pl_fresh();
+    pl_write(1601, 1);
+    pl_index_name('new-index');
+    $config = get_option(skyphusion_ai_embed_option_name(), array());
+    update_option(skyphusion_ai_embed_option_name(), array_merge($config, array('created' => 0, 'account' => '')), false);
+    delete_option(skyphusion_ai_embed_schema_option());
+    $GLOBALS['pl_missing'] = array('a:new-index' => true);
+    // The index is there when the create arrives.
+    $GLOBALS['pl_on'] = array('POST a:' => static function () {
+        unset($GLOBALS['pl_missing']['a:new-index']);
+    });
+    $GLOBALS['pl_count'] = $entries;
+    if ($count_fails) {
+        $GLOBALS['cfais_body_from_request'] = static function () {
+            if ('/info' === substr((string) ($GLOBALS['cfais_last_request']['url'] ?? ''), -5)) {
+                return '<html>';
+            }
+            return $GLOBALS['pl_answer']();
+        };
+    }
+    $state = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config())['state'];
+    $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+    return array($state, skyphusion_ai_embed_schema_behind());
+}
+expect('405 an index with no entry after a lost reply needs no rebuild', rp_lost_create(0), array('ready', false));
+expect('405 an index with entries keeps the rebuild notice', rp_lost_create(3), array('ready', true));
+expect('405 a count that cannot be read keeps the rebuild notice', rp_lost_create(0, true), array('ready', true));
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;

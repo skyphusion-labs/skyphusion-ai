@@ -1683,6 +1683,7 @@ function skyphusion_ai_embed_ensure( $config ) {
 	}
 	$taken = false;
 	$made  = false;
+	$empty = false;
 	$proof = skyphusion_ai_embed_index_proof( $account, $index, $model, $token, true );
 	// Each store asks for its own proof, so a read that fails does not end a pass.
 	if ( 'unread' === $proof && skyphusion_ai_embed_index_confirmed( $config ) ) {
@@ -1724,6 +1725,12 @@ function skyphusion_ai_embed_ensure( $config ) {
 		}
 		// Another request, or another site, can make the index first.
 		$proof = $made ? 'ours' : skyphusion_ai_embed_index_proof( $account, $index, $model, $token, true );
+		// The reply to a create can be lost. No read can show that this call made the index, but
+		// an index with no entry holds no older entry. A count that cannot be read keeps the notice.
+		if ( ! $created && ! $made && 'ours' === $proof ) {
+			$info  = skyphusion_ai_vectorize_request( 'GET', skyphusion_ai_vectorize_url( $account, $index, 'info' ), $token, '', 'application/json' );
+			$empty = ! is_wp_error( $info ) && isset( $info['result']['vectorCount'] ) && 0 === (int) $info['result']['vectorCount'];
+		}
 	}
 	if ( 'ours' !== $proof ) {
 		return array(
@@ -1745,7 +1752,7 @@ function skyphusion_ai_embed_ensure( $config ) {
 		update_option( 'skyphusion_ai_embed_note_due', '0', true );
 	}
 	// An index that was there before may hold older entries, so the rebuild notice shows.
-	if ( ! $created && ! $made && function_exists( 'delete_option' ) ) {
+	if ( ! $created && ! $made && ! $empty && function_exists( 'delete_option' ) ) {
 		delete_option( skyphusion_ai_embed_schema_option() );
 	}
 	if ( ! $created ) {
@@ -1755,7 +1762,7 @@ function skyphusion_ai_embed_ensure( $config ) {
 	}
 	update_option( skyphusion_ai_embed_option_name(), $config, false );
 	// A change of account is not a rebuild, so only a first create marks the schema.
-	if ( ! $created && $made ) {
+	if ( ! $created && ( $made || $empty ) ) {
 		skyphusion_ai_embed_schema_mark();
 	}
 	return array( 'state' => 'ready' );
