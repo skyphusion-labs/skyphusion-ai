@@ -116,5 +116,39 @@ pl_delete_during_upsert(1091, $mv_long_count, 'new-index');
 $GLOBALS['pl_missing'] = array();
 mv_run();
 $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
-expect('408 a delete that starts during a move is cut by the move', array(100 < $mv_long_count, $GLOBALS['pl_inside'] ?? '', isset($GLOBALS['cfais_options'][skyphusion_ai_embed_sent_name(1091, str_repeat('a', 32), 'new-index')])), array(true, 'refused', false));
+expect('408 a delete that starts during a move is cut by the move', array(100 < $mv_long_count, $GLOBALS['pl_inside'] ?? '', substr((string) ($GLOBALS['cfais_options'][skyphusion_ai_embed_sent_name(1091, str_repeat('a', 32), 'new-index')] ?? ''), 17)), array(true, 'refused', $mv_long_count . ':' . $mv_long_count));
+foreach (array(array('pl_fail_read'), array('pl_fail_read', 'pl_no_delete')) as $mv_faults) {
+    mv_fresh();
+    $GLOBALS['wpdb'] = new Pl_Record_Db();
+    $GLOBALS['cfais_posts_by_id'][1091] = $mv_long;
+    skyphusion_ai_embed_sync_post($mv_long);
+    pl_delete_during_upsert(1091, $mv_long_count, 'new-index', $mv_faults);
+    mv_run();
+    $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+    $GLOBALS['pl_no_delete'] = false;
+    $mv_left = isset($GLOBALS['cfais_options'][skyphusion_ai_embed_sent_name(1091, str_repeat('a', 32), 'new-index')]);
+    $mv_hash = skyphusion_ai_embed_place_hash(1091, str_repeat('a', 32), 'new-index');
+    if (1 === count($mv_faults)) {
+        expect('408 a record that a move cannot read is removed', array($mv_left, '' === $mv_hash), array(false, false));
+    } else {
+        expect('408 a move that cannot remove that record gives the target no hash', array($mv_left, $mv_hash), array(true, ''));
+    }
+}
+// The first call of a move cuts the record before the request, which may be the last thing it does.
+mv_fresh();
+$GLOBALS['wpdb'] = new Pl_Record_Db();
+$GLOBALS['cfais_posts_by_id'][1091] = $mv_long;
+skyphusion_ai_embed_sync_post($mv_long);
+$mv_sent_long = skyphusion_ai_embed_sent_name(1091, str_repeat('a', 32), 'new-index');
+update_option($mv_sent_long, '0123456789abcdef:600:1');
+unset($GLOBALS['mv_at_upsert']);
+$GLOBALS['cfais_body_from_request'] = static function () use ($mv_sent_long) {
+    if ('/upsert' === substr((string) $GLOBALS['cfais_last_request']['url'], -7)) {
+        $GLOBALS['mv_at_upsert'] = substr((string) ($GLOBALS['cfais_options'][$mv_sent_long] ?? ''), 17);
+    }
+    return $GLOBALS['pl_answer']();
+};
+mv_run();
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('408 the record is cut before the request of a move', $GLOBALS['mv_at_upsert'] ?? 'not sent', '600:' . $mv_long_count);
 $GLOBALS['wpdb'] = $mv_plain_db;

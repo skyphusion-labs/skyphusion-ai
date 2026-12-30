@@ -2488,42 +2488,34 @@ function skyphusion_ai_embed_sent_uncache( $name ) {
  * A store writes the passages under a count, before and after its request.
  *
  * A record of a large delete keeps only the passages that the store does not
- * write. The new value stops a delete in progress from recording more. With no
- * record there is nothing to do: a delete records only in a value that it made.
+ * write. The new value stops a delete in progress from recording more. A count
+ * above "top" makes a value that counts as none. After a read or a change that
+ * failed, the record is removed, and the next delete sends all.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id.
  * @param string $index   Index name.
  * @param int    $count   Passages that the store writes.
- * @return void
+ * @return bool False when a record can be left that is not true. The store then keeps no hash.
  */
 function skyphusion_ai_embed_sent_stored( $post_id, $account, $index, $count ) {
 	$db = skyphusion_ai_embed_lock_db();
 	if ( null === $db ) {
-		return;
+		return true;
 	}
 	$name = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
-	$old  = '';
-	for ( $try = 0; $try < 5; $try++ ) {
-		$old = skyphusion_ai_embed_lock_row( $name );
-		if ( '' === $old ) {
-			return;
-		}
-		$read = skyphusion_ai_embed_sent_parse( $old );
-		$from = null === $read ? 0 : max( $read['from'], (int) $count );
-		if ( null === $read || $from >= $read['top'] ) {
-			if ( 1 === skyphusion_ai_embed_lock_delete( $db, $old, $name ) ) {
-				skyphusion_ai_embed_sent_uncache( $name );
-				return;
-			}
-		} elseif ( skyphusion_ai_embed_sent_change( $db, $name, $old, skyphusion_ai_embed_sent_value( $read['top'], $from ) ) ) {
-			return;
-		}
+	// The statement gives one row also with no record. So null is a failed read.
+	$old = $db->get_var( $db->prepare( "SELECT COALESCE((SELECT option_value FROM {$db->options} WHERE option_name = %s), '-')", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	if ( '-' === $old ) {
+		return true;
 	}
-	// The record changes all the time. With no record, the next delete sends all.
-	if ( function_exists( 'delete_option' ) ) {
-		delete_option( $name );
+	$read = skyphusion_ai_embed_sent_parse( (string) $old );
+	if ( null !== $read && skyphusion_ai_embed_sent_change( $db, $name, $old, skyphusion_ai_embed_sent_value( $read['top'], max( $read['from'], (int) $count ) ) ) ) {
+		return true;
 	}
+	$removed = false !== $db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	skyphusion_ai_embed_sent_uncache( $name );
+	return $removed;
 }
 
 /**
@@ -3636,15 +3628,14 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	}
 	$old       = skyphusion_ai_embed_place_count( $post_id, $account, $current );
 	$new_count = count( $passages );
-	skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count );
 	// The place is recorded first. The reply can be lost after Cloudflare applied the write.
-	if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $current, $new_count ) ) {
+	if ( ! skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count ) || ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $current, $new_count ) ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
 		return array( 'state' => 'blocked' );
 	}
 	$made  = skyphusion_ai_embed_made_at( $account, $current );
 	$saved = skyphusion_ai_embed_upsert_lines( $config, $credentials, $lines );
-	skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count );
+	$cut   = skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count );
 	// The post can be hidden or deleted while the store is on the way.
 	$still = skyphusion_ai_embed_still_stored( $post_id, isset( $post['post_parent'] ) ? (int) $post['post_parent'] : 0 );
 	if ( is_wp_error( $saved ) ) {
@@ -3665,7 +3656,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	}
 	// Until the extra passages are deleted, this place may hold the higher count.
 	// With another index of this name by now, the place has no hash and the text is stored again.
-	$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
+	$held = $cut && skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
 	// Every passage of the post holds the same site key.
 	$site = isset( $metadata['site'] ) ? (string) $metadata['site'] : '';
 	skyphusion_ai_embed_place_accepted( $post_id, $account, $current, max( $old, $new_count ), $held, false, false, $site );
@@ -3691,7 +3682,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 		if ( ! skyphusion_ai_embed_still_stored( $post_id, isset( $post['post_parent'] ) ? (int) $post['post_parent'] : 0 ) ) {
 			return skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $current, $old, false );
 		}
-		$held = skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
+		$held = $cut && skyphusion_ai_embed_made_at( $account, $current ) === $made ? $hash : '';
 		skyphusion_ai_embed_place_accepted( $post_id, $account, $current, $new_count, $held, false, false, $site );
 		// Old text of a public post is not hidden, so a deploy need not wait for it.
 		if ( ! skyphusion_ai_embed_is_public( $post_id ) ) {
@@ -6010,8 +6001,7 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 		$count = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, $account, (string) $config['index'] ) );
 
 		$stores[ $post_id ] = $count;
-		skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $count );
-		if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $target, $count ) ) {
+		if ( ! skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $count ) || ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $target, $count ) ) {
 			$lines = array_diff_key( $lines, $at_lines );
 			unset( $copied[ $post_id ] );
 		}
@@ -6027,7 +6017,10 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	$write = skyphusion_ai_embed_upsert_lines( array( 'index' => $target ), $credentials, $lines );
 	// A post can be hidden or deleted while the copy is on the way.
 	foreach ( array_keys( $copied ) as $post_id ) {
-		skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $stores[ $post_id ] );
+		// With a record that can be left, the target gets no hash.
+		if ( ! skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $stores[ $post_id ] ) ) {
+			$short[ $post_id ] = true;
+		}
 		if ( ! skyphusion_ai_embed_still_stored( $post_id, 0, $target ) ) {
 			$held      = skyphusion_ai_embed_place_count( $post_id, $account, $target );
 			$unreached = is_wp_error( $write ) && skyphusion_ai_embed_unreached( $write );
