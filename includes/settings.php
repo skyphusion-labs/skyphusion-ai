@@ -548,7 +548,7 @@ function skyphusion_ai_field_gateway_id() {
 		'<input type="text" class="regular-text code" name="skyphusion_ai_settings[gateway_id]" value="%s" maxlength="64" spellcheck="false" autocomplete="off" />',
 		esc_attr( $settings['gateway_id'] )
 	);
-	echo '<p class="description">' . wp_kses( __( 'Optional. A slug such as <code>store</code>. Blank sends Workers AI calls to api.cloudflare.com with no gateway. With a gateway, chat calls go to gateway.ai.cloudflare.com, and other model calls go to api.cloudflare.com and name the gateway.', 'skyphusion-ai' ), array( 'code' => array() ) ) . '</p>';
+	echo '<p class="description">' . wp_kses( __( 'Optional. A slug such as <code>store</code>. Blank sends Workers AI calls to api.cloudflare.com with no gateway. With a gateway, chat calls go to the AI Gateway host, and other model calls go to api.cloudflare.com and name the gateway.', 'skyphusion-ai' ), array( 'code' => array() ) ) . '</p>';
 }
 
 /**

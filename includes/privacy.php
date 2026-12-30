@@ -78,7 +78,7 @@ function skyphusion_ai_privacy_text() {
 			$text[] = esc_html__( 'A route that the site owner set in Cloudflare chooses the model. That route can send your question to another AI provider.', 'skyphusion-ai' );
 		}
 
-		$notes[] = esc_html__( 'This text does not cover the model calls that this website makes itself. With a gateway id, chat calls go to gateway.ai.cloudflare.com. Embedding, text tool, image and speech calls go to api.cloudflare.com and name the gateway.', 'skyphusion-ai' );
+		$notes[] = esc_html__( 'This text does not cover the model calls that this website makes itself. With a gateway id, chat calls go to the host of Cloudflare AI Gateway. Embedding, text tool, image and speech calls go to api.cloudflare.com and name the gateway.', 'skyphusion-ai' );
 		$notes[] = esc_html__( 'Check the log and cache settings of your gateway in the Cloudflare dashboard.', 'skyphusion-ai' );
 		$notes[] = esc_html__( 'Check if your gateway has a Logpush job. It exports the encrypted requests and responses, also when log collection is off. With no Logpush job, you can remove the sentences about the export.', 'skyphusion-ai' );
 	}
