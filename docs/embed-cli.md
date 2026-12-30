@@ -262,6 +262,7 @@ Give one of two answers, on the screen Settings, then Skyphusion AI, or with WP-
 
 - Use this only when the old address is no longer a separate live site. If the old site is still live, this answer lets this site remove and replace its entries.
 - The records stay, and the waiting removals are sent. Then rebuild the index, and deploy the Worker again.
+- A live Worker still names the old address, so `wp skyphusion-ai worker deploy` alone refuses. On the settings screen, deploy, then select the replace button under the message. With WP-CLI, run `wp skyphusion-ai worker deploy --replace='shop.example'`. The value is the old address exactly as the refusal shows it, with no `http://` or `https://`, such as `shop.example` or `example.com/blog`.
 - If the answer was wrong, open the settings screen, or run the command for a copy. What the site sent before that is not undone.
 
 If the real site is on hold and a hidden post must leave the answers now, turn off the assistant and AI search, or remove the Worker in the Cloudflare dashboard.
