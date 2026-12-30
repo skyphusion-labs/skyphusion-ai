@@ -130,5 +130,28 @@ $GLOBALS['cfais_wp_term_fail'] = array('post_tag' => 'error');
 expect('416 a slug that leaves the post out still removes it', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1631])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
 rp_terms_end();
 
+// 417: a record with no post row is of a deleted post. A failed read removes nothing.
+function rp_gone()
+{
+    pl_fresh();
+    pl_store(1641, 2);
+    unset($GLOBALS['cfais_posts_by_id'][1641]);
+    $GLOBALS['pl_log'] = array();
+}
+$rp_names = 'state|removed|unread_posts';
+rp_gone();
+$GLOBALS['wpdb']->row_fails = true;
+$rp_lines = pl_reconcile();
+expect('417 a failed read of the post row removes nothing', array(pl_lines($rp_lines, $rp_names), count(pl_held('a:skyphusion-ai')), count(pl_sent('delete_by_ids'))), array(array('embed_state=unread', 'embed_removed=0', 'embed_unread_posts=1'), 2, 0));
+$GLOBALS['wpdb']->row_fails = false;
+$rp_lines = pl_reconcile();
+expect('417 a record with no post row is removed', array(pl_lines($rp_lines, $rp_names), pl_held('a:skyphusion-ai')), array(array('embed_state=reconciled', 'embed_removed=1', 'embed_unread_posts=0'), array()));
+expect('417 and the next run has nothing left', pl_lines(pl_reconcile(), $rp_names), array('embed_state=reconciled', 'embed_removed=0', 'embed_unread_posts=0'));
+// A row that is there and cannot be loaded stays unread.
+pl_fresh();
+pl_store(1642, 1);
+$GLOBALS['cfais_posts_by_id'][1642] = null;
+expect('417 a post that cannot be loaded is unread and stays', array(pl_lines(pl_reconcile(), $rp_names), pl_held('a:skyphusion-ai')), array(array('embed_state=unread', 'embed_removed=0', 'embed_unread_posts=1'), array('p1642')));
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;

@@ -5609,6 +5609,24 @@ function skyphusion_ai_embed_outside_count( $batch = 0 ) {
 }
 
 /**
+ * True when a query that worked found no row for this post. A read that failed
+ * is false, so it removes nothing.
+ *
+ * @param int $post_id Post id.
+ * @return bool
+ */
+function skyphusion_ai_embed_post_gone( $post_id ) {
+	global $wpdb;
+	if ( 1 > $post_id || ! is_object( $wpdb ) ) {
+		return false;
+	}
+	// A count always gives a row when it works, so null is a failed query.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$found = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID = %d", $post_id ) );
+	return null !== $found && '' === (string) $wpdb->last_error && 0 === (int) $found;
+}
+
+/**
  * Reconcile the selection and each post with a record, one batch at a time.
  *
  * @param int $batch Batch size, or zero for the saved size.
@@ -5746,14 +5764,20 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 			continue;
 		}
 		$post_id = isset( $post['ID'] ) ? (int) $post['ID'] : 0;
-		// A post is judged only after a full read.
+		// A post is judged only after a full read. A record with no post row is of a
+		// deleted post, and its entries are removed.
+		$gone = false;
 		if ( ! skyphusion_ai_embed_read_in_full( $post ) ) {
-			if ( skyphusion_ai_embed_may_be_held( $post_id ) ) {
-				++$unread;
+			if ( ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
+				continue;
 			}
-			continue;
+			$gone = skyphusion_ai_embed_post_gone( $post_id );
+			if ( ! $gone ) {
+				++$unread;
+				continue;
+			}
 		}
-		$text = skyphusion_ai_embed_text( $post, $fields );
+		$text = $gone ? '' : skyphusion_ai_embed_text( $post, $fields );
 		// The same rule as in a save: a post with a failed term read stays, and is reported.
 		if ( '' !== $text && skyphusion_ai_embed_selection_unread( $post, $config )
 			&& ( skyphusion_ai_embed_is_public( $post_id ) || 'live' !== skyphusion_ai_embed_private_rule() ) ) {
@@ -5762,7 +5786,7 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 			}
 			continue;
 		}
-		$included = skyphusion_ai_embed_included( $post, $config );
+		$included = ! $gone && skyphusion_ai_embed_included( $post, $config );
 		$keep     = $included && '' !== $text;
 		if ( $keep || ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
 			continue;

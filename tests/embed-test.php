@@ -230,6 +230,17 @@ class Cfais_Meta_Db
     {
         return $text;
     }
+    /** The query for the row of one post fails. */
+    public $row_fails = false;
+    /** The count of rows with one post id. A key that holds null is a row that cannot be loaded. */
+    public function get_var($query)
+    {
+        if (strpos($query, 'SELECT COUNT(*) FROM wp_posts') !== 0) {
+            return null;
+        }
+        $this->last_error = $this->row_fails ? 'the post is not known' : '';
+        return $this->row_fails ? null : (string) (int) array_key_exists((int) $this->args[0], (array) ($GLOBALS['cfais_posts_by_id'] ?? array()));
+    }
     /** The waiting removals, with an id that stays the same for each name. */
     public function get_results($query)
     {
