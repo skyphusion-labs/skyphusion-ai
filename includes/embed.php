@@ -5582,7 +5582,14 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
 	$source            = skyphusion_ai_embed_reconcile_source();
 	// With no list of the records, a post cannot be judged, so nothing is removed.
 	if ( null === $source ) {
-		$sum['state'] = 'unread';
+		// Nothing was read, so no count of it is 0. The removals that this command sent
+		// before and that were refused are counted.
+		$sent              = isset( $GLOBALS['skyphusion_ai_embed_refused'] ) ? (array) $GLOBALS['skyphusion_ai_embed_refused'] : array();
+		$sum['state']      = 'unread';
+		$sum['failed']     = array() === $sent ? null : count( $sent );
+		$sum['waiting']    = null;
+		$sum['other_site'] = null;
+		$sum['unread']     = null;
 		return $sum;
 	}
 	$walk = skyphusion_ai_embed_each_batch(
@@ -6381,11 +6388,11 @@ function skyphusion_ai_embed_cli_reconcile( $assoc_args ) {
 	$result = skyphusion_ai_embed_reconcile_all( $batch );
 	WP_CLI::log( 'embed_state=' . $result['state'] );
 	WP_CLI::log( 'embed_removed=' . (string) $result['removed'] );
-	WP_CLI::log( 'embed_failed_in_reconcile=' . (string) $result['failed'] );
+	WP_CLI::log( 'embed_failed_in_reconcile=' . (string) ( $result['failed'] ?? 'unread' ) );
 	WP_CLI::log( 'embed_removals_waiting=' . (string) ( $result['removals_waiting'] ?? 'unread' ) );
-	WP_CLI::log( 'embed_kept_other_site=' . (string) ( $result['other_site'] ?? 0 ) );
-	WP_CLI::log( 'embed_unread_posts=' . (string) ( $result['unread'] ?? 0 ) );
-	WP_CLI::log( 'embed_waiting=' . (string) $result['waiting'] );
+	WP_CLI::log( 'embed_kept_other_site=' . (string) ( $result['other_site'] ?? 'unread' ) );
+	WP_CLI::log( 'embed_unread_posts=' . (string) ( $result['unread'] ?? 'unread' ) );
+	WP_CLI::log( 'embed_waiting=' . (string) ( $result['waiting'] ?? 'unread' ) );
 	WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
 	WP_CLI::log( 'embed_called=0' );
 }

@@ -234,7 +234,8 @@ class Cfais_Meta_Db
     public function get_results($query)
     {
         ++$this->lists;
-        $this->last_error = 'the order is not known' === $this->last_error ? '' : $this->last_error;
+        // As core: a new query drops the error of the one before.
+        $this->last_error = in_array($this->last_error, array('the order is not known', 'the records are not known'), true) ? '' : $this->last_error;
         $names = $this->get_col($query);
         $ids = array_intersect_key($GLOBALS['cfais_option_ids'] ?? array(), array_flip($names));
         foreach ($names as $name) {

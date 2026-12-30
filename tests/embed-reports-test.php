@@ -68,5 +68,22 @@ pl_made('a:skyphusion-ai', skyphusion_ai_embed_mark());
 rn_press('skyphusion_ai_embed_handle_run');
 expect('409 the rebuild notice comes back when the name is accepted', array(skyphusion_ai_embed_name_refused(), strpos(pl_screen(), 'skyphusion-ai-embed-schema') !== false), array('', true));
 
+// 413: with no list of the records, no count is 0 that was not counted.
+function rp_unlisted($refused)
+{
+    pl_fresh();
+    pl_store(1621, 1);
+    $GLOBALS['cfais_posts_by_id'][1621] = null;
+    skyphusion_ai_embed_removal_pending(1621, 1);
+    $GLOBALS['pl_fail'] = $refused ? array('delete_by_ids' => 'refused') : array();
+    $GLOBALS['wpdb']->held_fails = true;
+    $lines = pl_reconcile();
+    $GLOBALS['wpdb']->held_fails = false;
+    $GLOBALS['pl_fail'] = array();
+    return pl_lines($lines, 'state|failed_in_reconcile|removals_waiting|unread_posts|waiting|kept_other_site');
+}
+expect('413 the refused removal is counted', rp_unlisted(true), array('embed_state=unread', 'embed_failed_in_reconcile=1', 'embed_removals_waiting=unread', 'embed_kept_other_site=unread', 'embed_unread_posts=unread', 'embed_waiting=unread'));
+expect('413 a count that was not made is unread', rp_unlisted(false), array('embed_state=unread', 'embed_failed_in_reconcile=unread', 'embed_removals_waiting=unread', 'embed_kept_other_site=unread', 'embed_unread_posts=unread', 'embed_waiting=unread'));
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;
