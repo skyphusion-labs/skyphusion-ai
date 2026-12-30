@@ -6202,7 +6202,8 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	}
 	return array(
 		'state'     => 'copied',
-		'moved'     => count( $lines ),
+		// The entries of a post that was taken back are not in the target.
+		'moved'     => array_sum( array_map( 'count', $copied ) ),
 		'skipped'   => $skipped,
 		'not_found' => $not_found,
 	);

@@ -153,5 +153,21 @@ pl_store(1642, 1);
 $GLOBALS['cfais_posts_by_id'][1642] = null;
 expect('417 a post that cannot be loaded is unread and stays', array(pl_lines(pl_reconcile(), $rp_names), pl_held('a:skyphusion-ai')), array(array('embed_state=unread', 'embed_removed=0', 'embed_unread_posts=1'), array('p1642')));
 
+// 418: a post that is hidden during a move is not counted as moved.
+mv_fresh();
+pl_store(1651, 2);
+pl_store(1652, 3);
+$GLOBALS['cfais_body_from_request'] = static function () {
+    if ('/upsert' === substr((string) ($GLOBALS['cfais_last_request']['url'] ?? ''), -7)) {
+        $GLOBALS['cfais_posts_by_id'][1651]['post_status'] = 'draft';
+    }
+    return $GLOBALS['pl_answer']();
+};
+$rp_moved = mv_run();
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+$rp_held = pl_held('a:new-index');
+sort($rp_held);
+expect('418 moved counts only what is in the target', array(array_values(preg_grep('/^embed_moved=/', $rp_moved)), $rp_held), array(array('embed_moved=3'), array('p1652', 'p1652-1', 'p1652-2')));
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;
