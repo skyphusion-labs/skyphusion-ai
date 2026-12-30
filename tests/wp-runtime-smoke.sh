@@ -59,7 +59,15 @@ fetch_pinned() {
 		echo "No pinned sha256 for $3. Add it to pinned_sha256 in tests/wp-runtime-smoke.sh." >&2
 		exit 2
 	fi
-	fetch "$1" "$2"
+	# A connection that fails once must not fail the job. curl retries that only
+	# with --retry-all-errors. Local page reads use fetch() and do not get this:
+	# a retry there could hide a fault in the plugin.
+	curl --fail --silent --show-error --location --max-time 90 \
+		--retry 5 --retry-all-errors --retry-delay 5 --retry-max-time 180 "$1" -o "$2" || {
+		local status=$?
+		echo "Download failed for $3 from $1 (curl exit $status)." >&2
+		exit "$status"
+	}
 	actual="$(sha256_of "$2")"
 	if [[ "$actual" != "$expected" ]]; then
 		echo "sha256 mismatch for $3: expected $expected, got $actual" >&2
