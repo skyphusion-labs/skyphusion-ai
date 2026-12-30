@@ -85,5 +85,50 @@ function rp_unlisted($refused)
 expect('413 the refused removal is counted', rp_unlisted(true), array('embed_state=unread', 'embed_failed_in_reconcile=1', 'embed_removals_waiting=unread', 'embed_kept_other_site=unread', 'embed_unread_posts=unread', 'embed_waiting=unread'));
 expect('413 a count that was not made is unread', rp_unlisted(false), array('embed_state=unread', 'embed_failed_in_reconcile=unread', 'embed_removals_waiting=unread', 'embed_kept_other_site=unread', 'embed_unread_posts=unread', 'embed_waiting=unread'));
 
+// 416: a failed term read is not "outside the selection".
+function rp_terms($mode, $fail, $status = 'publish')
+{
+    pl_fresh();
+    unset($GLOBALS['cfais_wp_term_fail']);
+    pf_config(array('tax_mode' => $mode, 'terms' => array('news')));
+    $GLOBALS['cfais_wp_terms'] = array(1631 => array('category' => 'include' === $mode ? array('news') : array('other')));
+    pl_store(1631, 1);
+    $GLOBALS['cfais_posts_by_id'][1631]['post_status'] = $status;
+    $GLOBALS['cfais_wp_term_fail'] = '' === $fail ? array() : array('category' => $fail);
+    $GLOBALS['pl_log'] = array();
+}
+function rp_terms_end()
+{
+    $GLOBALS['wpdb']->last_error = '';
+    unset($GLOBALS['cfais_wp_term_fail'], $GLOBALS['cfais_wp_terms']);
+}
+foreach (array('include', 'exclude') as $rp_mode) {
+    foreach (array('error', 'database') as $rp_fail) {
+        $rp_case = '416 ' . $rp_mode . ', ' . $rp_fail . ': ';
+        rp_terms($rp_mode, $rp_fail);
+        $rp_state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1631])['state'];
+        expect($rp_case . 'a save removes nothing and reports the post', array($rp_state, pl_held('a:skyphusion-ai'), skyphusion_ai_embed_failed(1631), count(pl_sent('delete_by_ids')), count(pl_sent('upsert'))), array('blocked', array('p1631'), true, 0, 0));
+        expect($rp_case . 'status counts it as failed', skyphusion_ai_embed_tally(array($GLOBALS['cfais_posts_by_id'][1631]), skyphusion_ai_embed_config())['failed'], 1);
+        rp_terms($rp_mode, $rp_fail);
+        $rp_lines = pl_reconcile(array($GLOBALS['cfais_posts_by_id'][1631]));
+        expect($rp_case . 'reconcile removes nothing and reports the post', array(pl_lines($rp_lines, 'outside_selection|state|removed|unread_posts'), pl_held('a:skyphusion-ai'), count(pl_sent('delete_by_ids'))), array(array('embed_outside_selection=0', 'embed_state=unread', 'embed_removed=0', 'embed_unread_posts=1'), array('p1631'), 0));
+        rp_terms($rp_mode, $rp_fail);
+        skyphusion_ai_embed_removal_pending(1631, 1);
+        skyphusion_ai_embed_retry_removals();
+        expect($rp_case . 'a waiting removal is not sent', array(pl_held('a:skyphusion-ai'), count(pl_sent('delete_by_ids'))), array(array('p1631'), 0));
+        rp_terms_end();
+    }
+}
+// The other rules do not read terms, so they still remove.
+rp_terms('include', 'error', 'draft');
+expect('416 a draft still leaves when the term read fails', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1631])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
+rp_terms_end();
+// A read that passed and gave the slug decides, also when the other read failed.
+rp_terms('exclude', '');
+$GLOBALS['cfais_wp_terms'] = array(1631 => array('category' => array('news')));
+$GLOBALS['cfais_wp_term_fail'] = array('post_tag' => 'error');
+expect('416 a slug that leaves the post out still removes it', array(skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1631])['state'], pl_held('a:skyphusion-ai')), array('removed', array()));
+rp_terms_end();
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;

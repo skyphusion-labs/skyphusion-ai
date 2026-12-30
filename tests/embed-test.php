@@ -832,6 +832,15 @@ if (!function_exists('get_the_terms')) {
     function get_the_terms($post_id, $taxonomy)
     {
         $GLOBALS['cfais_wp_term_calls'][] = $taxonomy;
+        // As core: WP_Error for a read that fails, or false with a database error.
+        $fail = $GLOBALS['cfais_wp_term_fail'][$taxonomy] ?? '';
+        if ('error' === $fail) {
+            return new WP_Error('db_query_error', 'The terms could not be read.');
+        }
+        if ('database' === $fail) {
+            $GLOBALS['wpdb']->last_error = 'the terms are not known';
+            return false;
+        }
         $rows = isset($GLOBALS['cfais_wp_terms'][(int) $post_id][$taxonomy]) ? $GLOBALS['cfais_wp_terms'][(int) $post_id][$taxonomy] : array();
         if (array() === $rows) {
             return false;

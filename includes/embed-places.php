@@ -544,7 +544,9 @@ function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = ''
 	}
 	$config = skyphusion_ai_embed_config();
 	$fields = isset( $config['fields'] ) && is_array( $config['fields'] ) ? $config['fields'] : array();
-	if ( ! skyphusion_ai_embed_included( $post, $config ) || '' === skyphusion_ai_embed_text( $post, $fields ) ) {
+
+	$selected = skyphusion_ai_embed_included( $post, $config ) || skyphusion_ai_embed_selection_unread( $post, $config );
+	if ( ! $selected || '' === skyphusion_ai_embed_text( $post, $fields ) ) {
 		return false;
 	}
 	if ( skyphusion_ai_embed_is_public( $post_id ) ) {
