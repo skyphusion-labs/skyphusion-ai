@@ -5452,7 +5452,8 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 		if ( $keep || ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
 			continue;
 		}
-		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials, null, ! $included );
+		// A post with no text keeps the place of another site too: one rule for each removal here.
+		$result = skyphusion_ai_embed_remove( $post_id, $config, $credentials, null, true );
 		if ( ! empty( $result['others'] ) ) {
 			++$other_site;
 		}

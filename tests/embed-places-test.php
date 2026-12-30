@@ -2199,6 +2199,21 @@ $GLOBALS['cfais_posts_by_id'][792]['post_type'] = 'page';
 $pl_lines = pl_reconcile();
 expect('345 N17 one delete, for the place of this site only', array(count(pl_sent('delete_by_ids')), count(pl_sent('old-index delete_by_ids')), pl_held('a:skyphusion-ai'), pl_places(791), pl_places(792)), array(1, 1, array('p791', 'p792'), array('a:skyphusion-ai:1'), array('a:skyphusion-ai:1')));
 expect('345 N17 the kept places are counted by post', pl_lines($pl_lines, 'removed|kept_other_site|state'), array('embed_state=reconciled', 'embed_removed=1', 'embed_kept_other_site=2'));
+// N17: a post in the selection with no text keeps the place of another site too.
+pl_fresh();
+pl_store(793, 1);
+$pl_meta = $GLOBALS['cfais_embed_meta'][793][skyphusion_ai_embed_places_key()][0];
+$GLOBALS['cfais_embed_meta'][793][skyphusion_ai_embed_places_key()] = array(array_merge($pl_meta, array('site' => 'other.example')), array_merge($pl_meta, array('index' => 'old-index', 'site' => skyphusion_ai_embed_site_key())));
+$GLOBALS['cfais_posts_by_id'][793] = array_merge($GLOBALS['cfais_posts_by_id'][793], array('post_title' => '', 'post_content' => '', 'post_excerpt' => ''));
+$pl_lines = pl_reconcile(array($GLOBALS['cfais_posts_by_id'][793]));
+expect('345 N17 a post with no text is removed for this site only', array(count(pl_sent('delete_by_ids')), count(pl_sent('old-index delete_by_ids')), pl_held('a:skyphusion-ai'), pl_places(793)), array(1, 1, array('p793'), array('a:skyphusion-ai:1')));
+expect('345 N17 and its kept place is counted', pl_lines($pl_lines, 'outside_selection|removed|kept_other_site|state'), array('embed_outside_selection=0', 'embed_state=reconciled', 'embed_removed=1', 'embed_kept_other_site=1'));
+// A save of a hidden post removes each place, as before.
+pl_fresh();
+pl_store(794, 1);
+$GLOBALS['cfais_embed_meta'][794][skyphusion_ai_embed_places_key()][0]['site'] = 'other.example';
+pl_hide(794);
+expect('345 N17 a save of a hidden post still removes the place of another site', array(pl_held('a:skyphusion-ai'), pl_places(794)), array(array(), array()));
 // N18: 50,000 records, and never more rows than one batch.
 pl_fresh();
 for ($pl_id = 1; $pl_id <= 50000; $pl_id++) {
