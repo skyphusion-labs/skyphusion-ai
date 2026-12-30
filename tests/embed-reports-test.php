@@ -50,5 +50,23 @@ expect('405 an index with no entry after a lost reply needs no rebuild', rp_lost
 expect('405 an index with entries keeps the rebuild notice', rp_lost_create(3), array('ready', true));
 expect('405 a count that cannot be read keeps the rebuild notice', rp_lost_create(0, true), array('ready', true));
 
+// 409: the notice at the top is for the admin who pressed the button.
+rn_upgraded();
+rn_press('skyphusion_ai_embed_handle_run');
+$GLOBALS['cfais_user_id'] = 8;
+expect('409 a second admin does not see the notice of the first', rn_top(), '');
+$GLOBALS['cfais_user_id'] = 7;
+expect('409 the first admin still sees it', strpos(rn_top(), 'Each site needs its own index name') !== false, true);
+
+// 409: an index of an older version still asks for a rebuild after the name is accepted.
+rn_upgraded();
+rn_press('skyphusion_ai_embed_handle_run');
+rn_top();
+expect('409 no rebuild notice next to the refused name', strpos(pl_screen(), 'skyphusion-ai-embed-schema'), false);
+// The name is free: the index under it is the one of this site.
+pl_made('a:skyphusion-ai', skyphusion_ai_embed_mark());
+rn_press('skyphusion_ai_embed_handle_run');
+expect('409 the rebuild notice comes back when the name is accepted', array(skyphusion_ai_embed_name_refused(), strpos(pl_screen(), 'skyphusion-ai-embed-schema') !== false), array('', true));
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;
