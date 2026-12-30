@@ -96,11 +96,25 @@ unset($GLOBALS['pl_index']['a:skyphusion-ai']['p1006']);
 $mv_out = mv_run(1);
 expect('a batch with no entry does not stop the move', array(in_array('embed_state=copied', $mv_out, true), in_array('embed_batches=2', $mv_out, true), in_array('embed_not_found=1', $mv_out, true), pl_held('a:new-index')), array(true, true, true, array('p1007')));
 
-// A move writes passages in the new index, so the record of a large delete there is renewed (issue 408).
+// A move writes passages in the new index, so the record of a large delete there is cut (issue 408).
+$mv_plain_db = $GLOBALS['wpdb'];
 mv_fresh();
+$GLOBALS['wpdb'] = new Pl_Record_Db();
 pl_store(1090, 1);
 $mv_sent = skyphusion_ai_embed_sent_name(1090, str_repeat('a', 32), 'new-index');
-update_option($mv_sent, array('stamp' => 'before', 'top' => 250, 'from' => 0), false);
+update_option($mv_sent, '0123456789abcdef:250:1');
 mv_run();
-$mv_record = get_option($mv_sent);
-expect('408 a move keeps only the passages that it did not write', array($mv_record['stamp'] !== 'before', $mv_record['from'] ?? null, $mv_record['top'] ?? null), array(true, 1, 250));
+expect('408 a move cuts the record of the passages that it writes', array(isset($GLOBALS['cfais_options'][$mv_sent]), substr((string) ($GLOBALS['cfais_options'][$mv_sent] ?? ''), 17)), array(true, '250:1'));
+expect('408 and gives it a new stamp', $GLOBALS['cfais_options'][$mv_sent] === '0123456789abcdef:250:1', false);
+mv_fresh();
+$GLOBALS['wpdb'] = new Pl_Record_Db();
+$mv_long = embed_post(1091, '', str_repeat('C ', 30000));
+$mv_long_count = count(skyphusion_ai_embed_passages(skyphusion_ai_embed_text($mv_long, array('title', 'content', 'excerpt'))));
+$GLOBALS['cfais_posts_by_id'][1091] = $mv_long;
+skyphusion_ai_embed_sync_post($mv_long);
+pl_delete_during_upsert(1091, $mv_long_count, 'new-index');
+$GLOBALS['pl_missing'] = array();
+mv_run();
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('408 a delete that starts during a move is cut by the move', array(100 < $mv_long_count, $GLOBALS['pl_inside'] ?? '', isset($GLOBALS['cfais_options'][skyphusion_ai_embed_sent_name(1091, str_repeat('a', 32), 'new-index')])), array(true, 'refused', false));
+$GLOBALS['wpdb'] = $mv_plain_db;

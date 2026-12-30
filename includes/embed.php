@@ -2308,6 +2308,10 @@ const SKYPHUSION_AI_EMBED_DELETE_IDS = 100;
  * stops the delete. A call also stops when its time is used, and always sends
  * one group. The record of the accepted groups lets the next call go on there.
  *
+ * The record is used only for a list of more than one group with no gap. Each
+ * call claims it with a new value, and changes it only while it holds that
+ * value. So a store or another delete stops the recording of this call.
+ *
  * @param array<int, string> $ids     Vector ids, made from the post id.
  * @param string             $account Recorded account id.
  * @param string             $index   Recorded index name.
@@ -2321,26 +2325,33 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 	if ( '' === $saved || $saved !== $account || '' === skyphusion_ai_embed_index_name( $index ) ) {
 		return 'held';
 	}
-	$ids    = array_values( $ids );
-	$large  = SKYPHUSION_AI_EMBED_DELETE_IDS < count( $ids );
-	$name   = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
-	$stamp  = '';
-	$top    = 0;
-	$passed = array();
-	if ( $large ) {
-		usort(
-			$ids,
-			static function ( $a, $b ) {
-				return skyphusion_ai_embed_passage_number( $b ) <=> skyphusion_ai_embed_passage_number( $a );
+	$ids  = array_values( $ids );
+	$name = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
+	$db   = skyphusion_ai_embed_lock_db();
+	$mine = '';
+	$top  = 0;
+	$from = 0;
+	if ( SKYPHUSION_AI_EMBED_DELETE_IDS < count( $ids ) ) {
+		$numbers = array_map( 'skyphusion_ai_embed_passage_number', $ids );
+		array_multisort( $numbers, SORT_DESC, $ids );
+		$top = $numbers[0] + 1;
+		// A list with a gap is sent in full. A record of it would cover the gap.
+		if ( null !== $db && count( $ids ) === $top - min( $numbers ) ) {
+			$old  = skyphusion_ai_embed_lock_row( $name );
+			$read = skyphusion_ai_embed_sent_parse( $old );
+			$from = null !== $read && $read['top'] === $top ? $read['from'] : $top;
+			$mine = skyphusion_ai_embed_sent_value( $top, $from );
+			if ( '' === $old ) {
+				$claimed = 1 === skyphusion_ai_embed_lock_insert( $db, $mine, $name );
+				skyphusion_ai_embed_sent_uncache( $name );
+			} else {
+				$claimed = skyphusion_ai_embed_sent_change( $db, $name, $old, $mine );
 			}
-		);
-		$passed = skyphusion_ai_embed_pending_read( $name );
-		$stamp  = (string) ( $passed['stamp'] ?? '' );
-		$top    = skyphusion_ai_embed_passage_number( $ids[0] ) + 1;
-		// The record is of the passages from "from" up to "top". Another list starts at its top.
-		if ( isset( $passed['top'], $passed['from'] ) && (int) $passed['top'] === $top ) {
-			$from = (int) $passed['from'];
-			$ids  = array_values(
+			if ( ! $claimed ) {
+				$mine = '';
+				$from = $top;
+			}
+			$left = array_values(
 				array_filter(
 					$ids,
 					static function ( $id ) use ( $from ) {
@@ -2348,6 +2359,10 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 					}
 				)
 			);
+			// With nothing left below the record, the whole list is sent. No call ends removed with no request.
+			if ( array() !== $left ) {
+				$ids = $left;
+			}
 		}
 	}
 	$url   = skyphusion_ai_vectorize_url( $saved, $index, 'delete_by_ids' );
@@ -2365,23 +2380,24 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 			if ( skyphusion_ai_embed_unreached( $result ) ) {
 				return 'unreached';
 			}
-			return skyphusion_ai_embed_index_missing( $saved, $index, $token ) ? 'missing' : 'refused';
+			if ( ! skyphusion_ai_embed_index_missing( $saved, $index, $token ) ) {
+				return 'refused';
+			}
+			if ( '' !== $mine ) {
+				skyphusion_ai_embed_lock_delete( $db, $mine, $name );
+				skyphusion_ai_embed_sent_uncache( $name );
+			}
+			return 'missing';
 		}
-		// A store since the start changed the stamp, and then nothing is recorded.
-		if ( $large && (string) ( skyphusion_ai_embed_pending_read( $name )['stamp'] ?? '' ) === $stamp ) {
-			update_option(
-				$name,
-				array(
-					'stamp' => $stamp,
-					'top'   => $top,
-					'from'  => skyphusion_ai_embed_passage_number( end( $group ) ),
-				),
-				false
-			);
+		if ( '' !== $mine ) {
+			$from = min( $from, skyphusion_ai_embed_passage_number( end( $group ) ) );
+			$next = skyphusion_ai_embed_sent_value( $top, $from );
+			$mine = skyphusion_ai_embed_sent_change( $db, $name, $mine, $next ) ? $next : '';
 		}
 	}
-	if ( $large && (string) ( skyphusion_ai_embed_pending_read( $name )['stamp'] ?? '' ) === $stamp ) {
-		delete_option( $name );
+	if ( '' !== $mine ) {
+		skyphusion_ai_embed_lock_delete( $db, $mine, $name );
+		skyphusion_ai_embed_sent_uncache( $name );
 	}
 	return 'removed';
 }
@@ -2400,6 +2416,10 @@ function skyphusion_ai_embed_passage_number( $id ) {
 /**
  * Option with the accepted groups of a large delete of one post in one index.
  *
+ * The value is a stamp, "top" and "from", joined by colons. It says that the
+ * passages from "from" up to, not with, "top" were accepted. It is read and
+ * written by direct queries only.
+ *
  * @param int    $post_id Post id.
  * @param string $account Account id.
  * @param string $index   Index name.
@@ -2410,33 +2430,100 @@ function skyphusion_ai_embed_sent_name( $post_id, $account, $index ) {
 }
 
 /**
+ * A new record value. The stamp makes each written value different.
+ *
+ * @param int $top  One more than the highest passage number.
+ * @param int $from Lowest accepted passage number, or "top" for none.
+ * @return string
+ */
+function skyphusion_ai_embed_sent_value( $top, $from ) {
+	return bin2hex( random_bytes( 8 ) ) . ':' . (int) $top . ':' . (int) $from;
+}
+
+/**
+ * The range of a record value. Null for a value that is not whole and in range.
+ *
+ * @param string $value Stored value.
+ * @return array{top: int, from: int}|null
+ */
+function skyphusion_ai_embed_sent_parse( $value ) {
+	if ( 1 !== preg_match( '/^[0-9a-f]{16}:([1-9][0-9]{0,4}):([1-9][0-9]{0,4})$/D', (string) $value, $found ) || (int) $found[2] > (int) $found[1] ) {
+		return null;
+	}
+	return array(
+		'top'  => (int) $found[1],
+		'from' => (int) $found[2],
+	);
+}
+
+/**
+ * Change a record only while it still holds the value that was read, in one statement.
+ *
+ * @param object $db    Database object.
+ * @param string $name  Option name.
+ * @param string $old   Value read before.
+ * @param string $value New value.
+ * @return bool True when this call changed it.
+ */
+function skyphusion_ai_embed_sent_change( $db, $name, $old, $value ) {
+	$changed = 1 === (int) $db->query( $db->prepare( "UPDATE {$db->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $name, $old ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	skyphusion_ai_embed_sent_uncache( $name );
+	return $changed;
+}
+
+/**
+ * Drop the cached copies of a record after a direct query.
+ *
+ * @param string $name Option name.
+ * @return void
+ */
+function skyphusion_ai_embed_sent_uncache( $name ) {
+	if ( function_exists( 'wp_cache_delete' ) ) {
+		wp_cache_delete( $name, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+	}
+}
+
+/**
  * A store writes the passages under a count, before and after its request.
  *
- * The record of a large delete keeps only the passages that the store does not
- * write. The new stamp stops a delete in progress from recording more.
+ * A record of a large delete keeps only the passages that the store does not
+ * write. The new value stops a delete in progress from recording more. With no
+ * record there is nothing to do: a delete records only in a value that it made.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id.
  * @param string $index   Index name.
  * @param int    $count   Passages that the store writes.
- * @param int    $held    Passages that the place held before.
  * @return void
  */
-function skyphusion_ai_embed_sent_stored( $post_id, $account, $index, $count, $held ) {
-	$name   = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
-	$passed = skyphusion_ai_embed_pending_read( $name );
-	if ( array() === $passed && SKYPHUSION_AI_EMBED_DELETE_IDS >= max( $count, $held ) ) {
+function skyphusion_ai_embed_sent_stored( $post_id, $account, $index, $count ) {
+	$db = skyphusion_ai_embed_lock_db();
+	if ( null === $db ) {
 		return;
 	}
-	$next = array( 'stamp' => uniqid( '', true ) );
-	if ( isset( $passed['top'], $passed['from'] ) ) {
-		$from = max( (int) $passed['from'], (int) $count );
-		if ( $from < (int) $passed['top'] ) {
-			$next['top']  = (int) $passed['top'];
-			$next['from'] = $from;
+	$name = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
+	$old  = '';
+	for ( $try = 0; $try < 5; $try++ ) {
+		$old = skyphusion_ai_embed_lock_row( $name );
+		if ( '' === $old ) {
+			return;
+		}
+		$read = skyphusion_ai_embed_sent_parse( $old );
+		$from = null === $read ? 0 : max( $read['from'], (int) $count );
+		if ( null === $read || $from >= $read['top'] ) {
+			if ( 1 === skyphusion_ai_embed_lock_delete( $db, $old, $name ) ) {
+				skyphusion_ai_embed_sent_uncache( $name );
+				return;
+			}
+		} elseif ( skyphusion_ai_embed_sent_change( $db, $name, $old, skyphusion_ai_embed_sent_value( $read['top'], $from ) ) ) {
+			return;
 		}
 	}
-	update_option( $name, $next, false );
+	// The record changes all the time. With no record, the next delete sends all.
+	if ( function_exists( 'delete_option' ) ) {
+		delete_option( $name );
+	}
 }
 
 /**
@@ -3549,7 +3636,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	}
 	$old       = skyphusion_ai_embed_place_count( $post_id, $account, $current );
 	$new_count = count( $passages );
-	skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count, $old );
+	skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count );
 	// The place is recorded first. The reply can be lost after Cloudflare applied the write.
 	if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $current, $new_count ) ) {
 		skyphusion_ai_embed_fail_set( $post_id, true );
@@ -3557,7 +3644,7 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	}
 	$made  = skyphusion_ai_embed_made_at( $account, $current );
 	$saved = skyphusion_ai_embed_upsert_lines( $config, $credentials, $lines );
-	skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count, $old );
+	skyphusion_ai_embed_sent_stored( $post_id, $account, $current, $new_count );
 	// The post can be hidden or deleted while the store is on the way.
 	$still = skyphusion_ai_embed_still_stored( $post_id, isset( $post['post_parent'] ) ? (int) $post['post_parent'] : 0 );
 	if ( is_wp_error( $saved ) ) {
@@ -5922,8 +6009,8 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	foreach ( $copied as $post_id => $at_lines ) {
 		$count = max( skyphusion_ai_embed_part_count( $post_id ), skyphusion_ai_embed_place_count( $post_id, $account, (string) $config['index'] ) );
 
-		$stores[ $post_id ] = array( $count, skyphusion_ai_embed_place_count( $post_id, $account, $target ) );
-		skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $stores[ $post_id ][0], $stores[ $post_id ][1] );
+		$stores[ $post_id ] = $count;
+		skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $count );
 		if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $target, $count ) ) {
 			$lines = array_diff_key( $lines, $at_lines );
 			unset( $copied[ $post_id ] );
@@ -5940,7 +6027,7 @@ function skyphusion_ai_embed_move_batch( $target, $posts, &$created ) {
 	$write = skyphusion_ai_embed_upsert_lines( array( 'index' => $target ), $credentials, $lines );
 	// A post can be hidden or deleted while the copy is on the way.
 	foreach ( array_keys( $copied ) as $post_id ) {
-		skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $stores[ $post_id ][0], $stores[ $post_id ][1] );
+		skyphusion_ai_embed_sent_stored( $post_id, $account, $target, $stores[ $post_id ] );
 		if ( ! skyphusion_ai_embed_still_stored( $post_id, 0, $target ) ) {
 			$held      = skyphusion_ai_embed_place_count( $post_id, $account, $target );
 			$unreached = is_wp_error( $write ) && skyphusion_ai_embed_unreached( $write );
