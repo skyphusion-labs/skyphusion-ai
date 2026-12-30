@@ -5879,7 +5879,8 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 	if ( isset( $args[0] ) ) {
 		$command = (string) $args[0];
 	}
-	$confirmed = isset( $assoc_args['yes'] );
+	// WP-CLI gives --no-yes as yes with the value false.
+	$confirmed = isset( $assoc_args['yes'] ) && skyphusion_ai_embed_cli_says_yes( $assoc_args['yes'] );
 	if ( '' === $command ) {
 		$command = $confirmed ? 'run' : 'estimate';
 	}
@@ -5891,6 +5892,19 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 			/* translators: 1: an action of the embed command, 2: an option name. */
 			WP_CLI::error( sprintf( __( 'embed %1$s does not take the option --%2$s. Nothing was done.', 'skyphusion-ai' ), $command, (string) reset( $other ) ) );
 			return;
+		}
+		// Only search takes words after the action. "reconcile dry-run" must not reconcile.
+		if ( 'search' !== $command && 1 < count( $args ) ) {
+			/* translators: 1: an action of the embed command, 2: a word after it. */
+			WP_CLI::error( sprintf( __( 'embed %1$s does not take the word %2$s. Nothing was done.', 'skyphusion-ai' ), $command, (string) $args[1] ) );
+			return;
+		}
+		// --no-dry-run could mean a real run, so it stops.
+		if ( array_key_exists( 'dry-run', $assoc_args ) ) {
+			if ( ! skyphusion_ai_embed_cli_says_yes( $assoc_args['dry-run'] ) ) {
+				WP_CLI::error( __( 'Use --dry-run with no value, or leave it out. Nothing was done.', 'skyphusion-ai' ) );
+				return;
+			}
 		}
 	}
 	if ( 'status' === $command ) {
@@ -5922,6 +5936,16 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 		return;
 	}
 	WP_CLI::log( 'embed_state=unknown' );
+}
+
+/**
+ * Whether the value of an option is a yes. Every other value is not.
+ *
+ * @param mixed $value True for a bare option, false for its --no- form, or the text after "=".
+ * @return bool
+ */
+function skyphusion_ai_embed_cli_says_yes( $value ) {
+	return true === $value || in_array( strtolower( trim( (string) $value ) ), array( '1', 'true', 'yes', 'on' ), true );
 }
 
 /**

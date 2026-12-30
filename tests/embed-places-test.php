@@ -2184,6 +2184,49 @@ $pl_used = array_values(array_unique(array_merge(...array_values(skyphusion_ai_e
 sort($pl_used);
 sort($pl_flags[1]);
 expect('412 the synopsis of embed names each option that an action uses', $pl_flags[1], $pl_used);
+// Issue 419: a word or a "no" form must not start the real command.
+/** Run embed on five left-out posts. Returns the calls, the lines and whether it stopped with a text. */
+function pl_embed($args, $flags = array())
+{
+    pl_left_out();
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_cli_log'] = array();
+    $GLOBALS['pl_log'] = array();
+    unset($GLOBALS['cfais_cli_error']);
+    skyphusion_ai_embed_cli($args, $flags);
+    return array($GLOBALS['cfais_calls'], $GLOBALS['cfais_cli_log'], isset($GLOBALS['cfais_cli_error']));
+}
+$pl_words = array(
+    'reconcile dry-run' => array('reconcile', 'dry-run'),
+    'run x' => array('run', 'x'),
+    'rebuild x' => array('rebuild', 'x'),
+    'retry x' => array('retry', 'x'),
+    'status x' => array('status', 'x'),
+    'estimate x' => array('estimate', 'x'),
+    'move new-index' => array('move', 'new-index'),
+    'purge x' => array('purge', 'x'),
+    'delete-index x' => array('delete-index', 'x'),
+);
+foreach ($pl_words as $pl_case => $pl_args) {
+    expect('419 an extra word stops with no call: ' . $pl_case, pl_embed($pl_args, 'delete-index x' === $pl_case ? array('yes' => true) : array()), array(0, array(), true));
+}
+foreach (array('--no-yes' => false, '--yes=false' => 'false', '--yes=0' => '0', '--yes=no' => 'no') as $pl_case => $pl_value) {
+    $pl_got = pl_embed(array('delete-index'), array('yes' => $pl_value));
+    expect('419 delete-index is not confirmed by ' . $pl_case, array($pl_got[0], in_array('embed_delete=blocked', $pl_got[1], true)), array(0, true));
+    $pl_got = pl_embed(array(), array('yes' => $pl_value));
+    expect('419 no action is an estimate with ' . $pl_case, array($pl_got[0], in_array('embed_called=0', $pl_got[1], true), preg_grep('/^embed_step=/', $pl_got[1])), array(0, true, array()));
+}
+foreach (array('--no-dry-run' => false, '--dry-run=false' => 'false', '--dry-run=0' => '0') as $pl_case => $pl_value) {
+    expect('419 reconcile stops with no call on ' . $pl_case, pl_embed(array('reconcile'), array('dry-run' => $pl_value)), array(0, array(), true));
+}
+$pl_got = pl_embed(array('reconcile'), array('dry-run' => 'true'));
+expect('419 --dry-run=true only counts', array($pl_got[0], in_array('embed_state=counted', $pl_got[1], true)), array(0, true));
+$pl_got = pl_embed(array('search', 'two', 'words'));
+expect('419 search keeps its words', $pl_got[2], false);
+// The control: a real yes does send a call, so the zero above means something.
+$pl_got = pl_embed(array('delete-index'), array('yes' => true));
+expect('419 a real yes sends calls', 0 < $pl_got[0], true);
+unset($GLOBALS['cfais_cli_error']);
 // The records cannot be listed.
 pl_left_out();
 $GLOBALS['wpdb']->held_fails = true;

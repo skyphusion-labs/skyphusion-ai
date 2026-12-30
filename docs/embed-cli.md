@@ -3,6 +3,9 @@
 `wp skyphusion-ai embed` runs the Vectorize jobs.
 `wp skyphusion-ai related` builds and prints related lists.
 An option that an action of `embed` does not use stops the command, and nothing is done. So a mistyped `--dry-run` does not run the real command.
+Only `search` takes words after the action. An extra word stops each other action, so `reconcile dry-run` does not run the real command.
+`--no-yes`, `--yes=false`, `--yes=0` and `--yes=no` are not a yes.
+`--no-dry-run` and `--dry-run=false` stop reconcile. Use `--dry-run` alone, or leave it out.
 The vectors stay in the merchant's Cloudflare account.
 The commands do not send the text to Skyphusion.
 
