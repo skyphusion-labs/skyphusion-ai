@@ -27,7 +27,7 @@ $GLOBALS['options'] = array(
     'skyphusion_ai_embed_site' => 'shop.example',
     'skyphusion_ai_embed_unremoved_5_abc' => array('count' => 1),
     // The hold (issue 426). The confirmed address is another one in the case "held" only.
-    'skyphusion_ai_embed_confirmed_site' => 'held' === $case ? 'original.example' : 'shop.example',
+    'skyphusion_ai_embed_confirmed_site' => in_array($case, array('held', 'network_held'), true) ? 'original.example' : 'shop.example',
     'skyphusion_ai_embed_moved_from' => 'older.example',
     'skyphusion_ai_embed_copied_indexes' => array('x'),
 );
@@ -208,6 +208,9 @@ if (str_starts_with($case, 'network')) {
             );
         }
     }
+    if ('network_site_held' === $case) {
+        $GLOBALS['tables'][2]['skyphusion_ai_embed_confirmed_site'] = 'original.example';
+    }
     function is_multisite()
     {
         return true;
@@ -234,7 +237,7 @@ if (str_starts_with($case, 'network')) {
     }
 }
 
-if (!in_array($case, array('held', 'clearing', 'confirmed'), true)) {
+if (!in_array($case, array('held', 'clearing', 'confirmed', 'network_held', 'network_site_held'), true)) {
     require __DIR__ . '/hold-off.php';
 }
 

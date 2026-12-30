@@ -626,7 +626,7 @@ function skyphusion_ai_embed_copy_options() {
  * @return array<int, string>
  */
 function skyphusion_ai_embed_copy_meta() {
-	return array( skyphusion_ai_embed_places_key(), skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key(), skyphusion_ai_embed_fail_key() );
+	return array( skyphusion_ai_embed_places_key(), skyphusion_ai_embed_hash_key(), skyphusion_ai_embed_part_key(), skyphusion_ai_embed_fail_key(), skyphusion_ai_embed_unsent_key() );
 }
 
 /**
@@ -647,7 +647,7 @@ function skyphusion_ai_embed_copy_clear_batch() {
 	if ( array() !== $rows ) {
 		return 0 < $deleted ? true : null;
 	}
-	$rows = skyphusion_ai_embed_hold_query( $wpdb->prepare( "SELECT meta_id, post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s, %s) LIMIT %d", array_merge( skyphusion_ai_embed_copy_meta(), array( SKYPHUSION_AI_EMBED_COPY_ROWS ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Four keys and one limit.
+	$rows = skyphusion_ai_embed_hold_query( $wpdb->prepare( "SELECT meta_id, post_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s, %s, %s) LIMIT %d", array_merge( skyphusion_ai_embed_copy_meta(), array( SKYPHUSION_AI_EMBED_COPY_ROWS ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Five keys and one limit.
 	if ( null === $rows ) {
 		return null;
 	}

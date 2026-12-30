@@ -80,7 +80,7 @@ class Ho_Db extends Pl_Record_Db
         }
         if (strpos($query, 'SELECT meta_id') === 0) {
             return array_slice(array_values(array_filter($this->rows_of_meta(), function ($row) {
-                return in_array($row->meta_key, array_slice($this->given, 0, 4), true);
+                return in_array($row->meta_key, array_slice($this->given, 0, -1), true);
             })), 0, end($this->given));
         }
         return parent::get_results($query);
@@ -130,6 +130,42 @@ function ho_moved($home = 'https://copy.example')
     ho_next_request();
     $GLOBALS['pl_log'] = array();
     $GLOBALS['cfais_calls'] = 0;
+}
+
+/** A create whose reply is lost. The index is there and is empty. */
+function ho_lost_create()
+{
+    pl_index_name('new-index');
+    $config = get_option(skyphusion_ai_embed_option_name(), array());
+    update_option(skyphusion_ai_embed_option_name(), array_merge($config, array('created' => 0, 'account' => '')), false);
+    delete_option(skyphusion_ai_embed_schema_option());
+    $GLOBALS['pl_missing'] = array('a:new-index' => true);
+    $GLOBALS['pl_on'] = array('POST a:' => static function () {
+        unset($GLOBALS['pl_missing']['a:new-index']);
+    });
+    $GLOBALS['pl_count'] = 0;
+    $state = skyphusion_ai_embed_ensure(skyphusion_ai_embed_config())['state'];
+    unset($GLOBALS['pl_missing'], $GLOBALS['pl_on'], $GLOBALS['pl_count']);
+    return $state;
+}
+
+/** Make a stored post hold this number of entries. */
+function ho_grow($id, $count)
+{
+    for ($part = 1; $part < $count; $part++) {
+        $GLOBALS['pl_index']['a:skyphusion-ai']['p' . $id . '-' . $part] = array('id' => 'p' . $id . '-' . $part, 'values' => array(0.25, 0.5));
+    }
+    $text = skyphusion_ai_embed_text($GLOBALS['cfais_posts_by_id'][$id], array('title', 'content', 'excerpt'));
+    skyphusion_ai_embed_place_accepted($id, str_repeat('a', 32), 'skyphusion-ai', $count, hash('sha256', $text));
+    skyphusion_ai_embed_part_set($id, $count);
+}
+
+/** The rows with this start in the option table. */
+function ho_rows($start)
+{
+    return array_filter($GLOBALS['cfais_options'], static function ($name) use ($start) {
+        return strpos($name, $start) === 0;
+    }, ARRAY_FILTER_USE_KEY);
 }
 
 function ho_waiting()
@@ -318,6 +354,21 @@ $ho_entries = static function () {
         skyphusion_ai_embed_after_delete(3);
     };
     $entries['reset'] = 'skyphusion_ai_reset_apply';
+    // Issue 417: a record with no post row.
+    $entries['reconcile of a post that is gone'] = static function () {
+        unset($GLOBALS['cfais_posts_by_id'][3]);
+        $GLOBALS['skyphusion_ai_embed_posts'] = array_values($GLOBALS['cfais_posts_by_id']);
+        $GLOBALS['wpdb']->ids = array_keys($GLOBALS['cfais_posts_by_id']);
+        skyphusion_ai_embed_reconcile_all();
+    };
+    // Issue 405: the reply to the create was lost, and the index has no entry.
+    $entries['ensure after a lost create'] = 'ho_lost_create';
+    // Issue 428: a removal in more than one group.
+    $entries['a large removal'] = static function () {
+        ho_grow(3, 250);
+        pl_hide(3);
+        skyphusion_ai_embed_on_removal_event();
+    };
     return $entries;
 };
 $ho_drive = static function ($held) use ($ho_entries) {
@@ -367,7 +418,7 @@ $GLOBALS['cfais_after_request'] = static function ($url, $args) use ($ho_after) 
     return $ho_after($url, $args);
 };
 $ho_open = $ho_drive(false);
-$ho_must = array('skyphusion_ai_embed_handle_run', 'skyphusion_ai_worker_handle_deploy', 'embed delete-index', 'embed move', 'worker cli_deploy', 'save', 'delete');
+$ho_must = array('reconcile of a post that is gone', 'ensure after a lost create', 'a large removal', 'skyphusion_ai_embed_handle_run', 'skyphusion_ai_worker_handle_deploy', 'embed delete-index', 'embed move', 'worker cli_deploy', 'save', 'delete');
 expect('N29 with no hold these entries send a change', array_values(array_diff($ho_must, $ho_open)), array());
 expect('N29 under a hold no entry sends a change', $ho_drive(true), array());
 $GLOBALS['cfais_after_request'] = $ho_after;
@@ -466,6 +517,95 @@ expect('N30 and it queues the removal event', isset($GLOBALS['step_cron'][skyphu
 $GLOBALS['pl_log'] = array();
 skyphusion_ai_embed_on_removal_event();
 expect('N30 then the event sends the two deletes', array(count(pl_sent('delete_by_ids')), ho_waiting()), array(2, array()));
+
+// N30. The paths of issues 404 to 435. Each one does nothing under a hold.
+ho_fresh();
+ho_moved();
+$ho_lost = ho_lost_create();
+expect('N30 the check of the index sends nothing and sets no schema mark', array($ho_lost, $GLOBALS['cfais_calls'], ho_rows('skyphusion_ai_embed_schema')), array('hold', 0, array()));
+
+ho_fresh();
+pl_store(1, 2);
+ho_moved();
+unset($GLOBALS['cfais_posts_by_id'][1]);
+$ho_before = $GLOBALS['cfais_embed_meta'][1];
+$GLOBALS['skyphusion_ai_embed_posts'] = array();
+$ho_ran = array(skyphusion_ai_embed_reconcile_all()['state'], ho_embed(array('reconcile'))[2]);
+expect('N30 a record with no post row stays, also at a reconcile', array($ho_ran, $GLOBALS['cfais_calls'], $GLOBALS['cfais_embed_meta'][1], ho_waiting()), array(array('hold', true), 0, $ho_before, array()));
+
+ho_fresh();
+pl_store(1, 1);
+$ho_cursor = array_merge(skyphusion_ai_embed_cursor(), array('state' => 'failed'));
+skyphusion_ai_embed_cursor_save($ho_cursor);
+ho_moved();
+$ho_ran = ho_embed(array('retry'));
+expect('N30 a retry sends nothing and does not end the failed run', array($ho_ran[0], $ho_ran[2], skyphusion_ai_embed_cursor()['state']), array(0, true, 'failed'));
+
+// A failed read of the terms does not say that the post must leave.
+$ho_terms = static function ($status, $fail) {
+    ho_fresh();
+    unset($GLOBALS['cfais_wp_term_fail']);
+    pf_config(array('tax_mode' => 'include', 'terms' => array('news')));
+    pl_private_on();
+    $GLOBALS['cfais_wp_terms'] = array(1 => array('category' => array('news')));
+    pl_store(1, 1);
+    ho_moved();
+    // With no Worker on record, the rule for private posts reads the Worker at Cloudflare.
+    unset($GLOBALS['skyphusion_ai_embed_private_rule']);
+    $GLOBALS['cfais_posts_by_id'][1]['post_status'] = $status;
+    $GLOBALS['cfais_wp_terms'] = array(1 => array('category' => $fail ? array('news') : array('other')));
+    $GLOBALS['cfais_wp_term_fail'] = $fail ? array('category' => 'error') : array();
+    $state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1]);
+    $found = array(!empty($state['held']), $GLOBALS['cfais_calls'], array_keys(ho_waiting()), skyphusion_ai_embed_failed(1));
+    rp_terms_end();
+    return $found;
+};
+expect('N30 a failed term read queues no removal and marks nothing', $ho_terms('publish', true), array(true, 0, array(), false));
+expect('N30 a failed term read of a private post sends no Worker read', $ho_terms('private', true), array(true, 0, array(), false));
+expect('N30 a draft waits, also with a failed term read', $ho_terms('draft', true), array(true, 0, array(1), false));
+expect('N30 a post that the terms leave out waits', $ho_terms('publish', false), array(true, 0, array(1), false));
+
+// The record of a large delete, and the waiting row next to it, stay.
+ho_fresh();
+pl_store(1, 1);
+ho_grow(1, 250);
+ho_moved();
+$ho_sent_name = skyphusion_ai_embed_sent_name(1, str_repeat('a', 32), 'skyphusion-ai');
+$ho_far_name = skyphusion_ai_embed_sent_name(1, str_repeat('b', 32), 'skyphusion-ai');
+$GLOBALS['cfais_options'][$ho_sent_name] = $GLOBALS['cfais_options'][$ho_far_name] = '0123456789abcdef:250:100:0';
+$ho_records = ho_rows('skyphusion_ai_embed_sent_');
+pl_hide(1);
+skyphusion_ai_embed_on_removal_event();
+skyphusion_ai_embed_delete_ids(array('p1'), str_repeat('b', 32), 'skyphusion-ai', 't', 1);
+skyphusion_ai_embed_delete_index(true);
+expect('N30 the records of a large delete stay, also for another account and at Delete index', array($GLOBALS['cfais_calls'], ho_waiting(), 2 === count($ho_records), ho_rows('skyphusion_ai_embed_sent_') === $ho_records), array(0, array(1 => 0), true, true));
+
+// The mark of a text that was never sent.
+ho_fresh();
+pl_write(1, 1);
+skyphusion_ai_embed_unsent_note(1);
+skyphusion_ai_embed_fail_set(1, true);
+ho_moved();
+$ho_marked = skyphusion_ai_embed_unsent(1);
+skyphusion_ai_embed_on_delete(1);
+pl_store(2, 1);
+expect('N30 a deleted post whose text was never sent does not wait, and a new post gets no mark', array($ho_marked, $GLOBALS['cfais_calls'], ho_waiting(), skyphusion_ai_embed_unsent(2)), array(true, 0, array(), false));
+
+// The saved position of a long read.
+ho_fresh();
+pl_long_legacy(1, 10000, array(9999));
+// The helper puts its own database in place.
+$GLOBALS['wpdb'] = new Ho_Db();
+ho_next_request();
+pl_hide(1);
+$ho_seek = pl_seek(1);
+$ho_record = array($GLOBALS['cfais_embed_meta'][1], ho_rows('skyphusion_ai_embed_unremoved_'));
+ho_moved();
+skyphusion_ai_embed_on_removal_event();
+expect('N30 a removal that reads in parts stays at its position', array($ho_seek, $GLOBALS['cfais_calls'], array($GLOBALS['cfais_embed_meta'][1], ho_rows('skyphusion_ai_embed_unremoved_')) === $ho_record), array(array(60, ''), 0, true));
+$ho_ended = ho_answer('copy');
+unset($GLOBALS['skyphusion_ai_embed_clock']);
+expect('N33 the copy forgets the position and its waiting row', array($ho_ended, array_filter($GLOBALS['cfais_embed_meta']), ho_waiting()), array('copied', array(), array()));
 
 // N31. The first confirmed address comes from saved data.
 $ho_start = static function ($prepare) {
@@ -574,6 +714,8 @@ expect('N32 no route, ajax action, filter or constant names the hold', $ho_surfa
 $ho_copy = static function ($posts) {
     ho_fresh();
     pl_store(1, 2);
+    // The mark of a text that was never sent is a record of the original too.
+    $GLOBALS['cfais_embed_meta'][1][skyphusion_ai_embed_unsent_key()] = '1';
     $row = $GLOBALS['cfais_embed_meta'][1];
     for ($id = 2; $id <= $posts; $id++) {
         $GLOBALS['cfais_embed_meta'][$id] = $row;

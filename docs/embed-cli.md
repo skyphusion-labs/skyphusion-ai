@@ -265,7 +265,9 @@ Give one of two answers, on the screen Settings, then Skyphusion AI, or with WP-
 - If the answer was wrong, open the settings screen, or run the command for a copy. What the site sent before that is not undone.
 
 If the real site is on hold and a hidden post must leave the answers now, turn off the assistant and AI search, or remove the Worker in the Cloudflare dashboard.
-When you uninstall the plugin during a hold, the Worker is not removed.
+When you uninstall the plugin during a hold, it changes nothing at Cloudflare. The Worker and the index entries stay.
+Uninstall also deletes the list of waiting removals. A post that you hid or deleted during the hold then stays in the old index, and no later try removes it. So give the answer first.
+If you install the plugin again, the records on the posts can start the hold again.
 
 Limits of the hold. It does not protect every copy:
 
@@ -340,7 +342,7 @@ Limits (see also the advisory GHSA-cfqx-qj3w-732w):
 - A site that is not updated can still write into an index that it shares.
 - A removal from a recorded place does not check the owner. It can remove the entry of another site that has the same post id in a shared index. The other site then rebuilds its index.
 - Uninstall leaves the entries in the index and deletes the list of waiting removals. If you install the plugin again, it does not know its earlier index. Save another index name, or delete the earlier index in the Cloudflare dashboard.
-- On a network, uninstall deletes the list of waiting removals, the records of large deletes and the running counts from each site. It reads at most 1000 sites and stops after about 20 seconds. Sites that it did not reach keep these rows. It does not delete the settings of the other sites.
+- On a network, uninstall deletes the list of waiting removals, the records of large deletes and the running counts from each site. It reads at most 1000 sites and stops after about 20 seconds. Sites that it did not reach keep these rows. It does not delete the settings of the other sites. It sends no request for the other sites, and this is the same for a site on hold.
 - After a change of the Site Address, an index with no description and no saved time can be refused. Removals continue.
 - The plugin does not see a change of account or index that was made while version 0.9.1 was active.
 - After you save another index name, entries that 0.9.1 or earlier stored can stay in the earlier index with no record.
