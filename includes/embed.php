@@ -2332,16 +2332,18 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 	$mine = '';
 	$top  = 0;
 	$from = 0;
+	$low  = 0;
 	if ( SKYPHUSION_AI_EMBED_DELETE_IDS < count( $ids ) ) {
 		$numbers = array_map( 'skyphusion_ai_embed_passage_number', $ids );
 		array_multisort( $numbers, SORT_DESC, $ids );
 		$top = $numbers[0] + 1;
+		$low = min( $numbers );
 		// A list with a gap is sent in full. A record of it would cover the gap.
-		if ( null !== $db && count( $ids ) === $top - min( $numbers ) ) {
+		if ( null !== $db && count( $ids ) === $top - $low ) {
 			$old  = skyphusion_ai_embed_lock_row( $name );
 			$read = skyphusion_ai_embed_sent_parse( $old );
 			$from = null !== $read && $read['top'] === $top ? $read['from'] : $top;
-			$mine = skyphusion_ai_embed_sent_value( $top, $from );
+			$mine = skyphusion_ai_embed_sent_value( $top, $from, $low );
 			if ( '' === $old ) {
 				$claimed = 1 === skyphusion_ai_embed_lock_insert( $db, $mine, $name );
 			} else {
@@ -2390,7 +2392,7 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 		}
 		if ( '' !== $mine ) {
 			$from = min( $from, skyphusion_ai_embed_passage_number( end( $group ) ) );
-			$next = skyphusion_ai_embed_sent_value( $top, $from );
+			$next = skyphusion_ai_embed_sent_value( $top, $from, $low );
 			$mine = skyphusion_ai_embed_sent_change( $db, $name, $mine, $next ) ? $next : '';
 		}
 	}
@@ -2414,9 +2416,10 @@ function skyphusion_ai_embed_passage_number( $id ) {
 /**
  * Option with the accepted groups of a large delete of one post in one index.
  *
- * The value is a stamp, "top" and "from", joined by colons. It says that the
- * passages from "from" up to, not with, "top" were accepted. It is read and
- * written by direct queries only.
+ * The value is a stamp, "top", "from" and "low", joined by colons. It says
+ * that the passages from "from" up to, not with, "top" were accepted, in a
+ * delete whose lowest passage was "low". It is read and written by direct
+ * queries only. A value of version 0.9.6 has no "low" and counts as none.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id.
@@ -2432,25 +2435,27 @@ function skyphusion_ai_embed_sent_name( $post_id, $account, $index ) {
  *
  * @param int $top  One more than the highest passage number.
  * @param int $from Lowest accepted passage number, or "top" for none.
+ * @param int $low  Lowest passage number of the delete.
  * @return string
  */
-function skyphusion_ai_embed_sent_value( $top, $from ) {
-	return bin2hex( random_bytes( 8 ) ) . ':' . (int) $top . ':' . (int) $from;
+function skyphusion_ai_embed_sent_value( $top, $from, $low ) {
+	return bin2hex( random_bytes( 8 ) ) . ':' . (int) $top . ':' . (int) $from . ':' . (int) $low;
 }
 
 /**
  * The range of a record value. Null for a value that is not whole and in range.
  *
  * @param string $value Stored value.
- * @return array{top: int, from: int}|null
+ * @return array{top: int, from: int, low: int}|null
  */
 function skyphusion_ai_embed_sent_parse( $value ) {
-	if ( 1 !== preg_match( '/^[0-9a-f]{16}:([1-9][0-9]{0,4}):([1-9][0-9]{0,4})$/D', (string) $value, $found ) || (int) $found[2] > (int) $found[1] ) {
+	if ( 1 !== preg_match( '/^[0-9a-f]{16}:([1-9][0-9]{0,4}):([1-9][0-9]{0,4}):(0|[1-9][0-9]{0,4})$/D', (string) $value, $found ) || (int) $found[2] > (int) $found[1] || (int) $found[3] > (int) $found[2] ) {
 		return null;
 	}
 	return array(
 		'top'  => (int) $found[1],
 		'from' => (int) $found[2],
+		'low'  => (int) $found[3],
 	);
 }
 
@@ -2471,10 +2476,11 @@ function skyphusion_ai_embed_sent_change( $db, $name, $old, $value ) {
 /**
  * A store writes the passages under a count, before and after its request.
  *
- * A record of a large delete keeps only the passages that the store does not
- * write. The new value stops a delete in progress from recording more. A count
- * above "top" makes a value that counts as none. After a read or a change that
- * failed, the record is removed, and the next delete sends all.
+ * The record of a large delete is removed by one statement that writes, with
+ * no read first. A late read replica cannot hide a record from it. The
+ * statement keeps one record only: that of a delete whose lowest passage is
+ * the count of this store, so the store writes none of its passages. That is
+ * the drop of old passages of the same text length, which then goes on.
  *
  * @param int    $post_id Post id.
  * @param string $account Account id.
@@ -2487,17 +2493,8 @@ function skyphusion_ai_embed_sent_stored( $post_id, $account, $index, $count ) {
 	if ( null === $db ) {
 		return true;
 	}
-	$name = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
-	// The statement gives one row also with no record. So null is a failed read.
-	$old = $db->get_var( $db->prepare( "SELECT COALESCE((SELECT option_value FROM {$db->options} WHERE option_name = %s), '-')", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	if ( '-' === $old ) {
-		return true;
-	}
-	$read = skyphusion_ai_embed_sent_parse( (string) $old );
-	if ( null !== $read && skyphusion_ai_embed_sent_change( $db, $name, $old, skyphusion_ai_embed_sent_value( $read['top'], max( $read['from'], (int) $count ) ) ) ) {
-		return true;
-	}
-	$removed = false !== $db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$name    = skyphusion_ai_embed_sent_name( $post_id, $account, $index );
+	$removed = false !== $db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s AND option_value NOT LIKE %s", $name, '%:' . (int) $count ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	return $removed;
 }
 
