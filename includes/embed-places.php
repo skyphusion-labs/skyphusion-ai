@@ -570,7 +570,7 @@ function skyphusion_ai_embed_still_stored( $post_id, $parent_id = 0, $index = ''
 function skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $index, $count, $unreached ) {
 	// With no saved place, a waiting removal names the place of this store.
 	if ( ! skyphusion_ai_embed_place_may_hold( $post_id, $account, $index, $count ) ) {
-		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count );
+		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, array(), '', true );
 	}
 	$removed = skyphusion_ai_embed_remove( $post_id, skyphusion_ai_embed_config(), $credentials );
 	// A store with no reply can still arrive after this delete, so one more removal waits.
@@ -597,17 +597,18 @@ function skyphusion_ai_embed_take_back( $post_id, $credentials, $account, $index
  */
 function skyphusion_ai_embed_take_back_target( $post_id, $credentials, $account, $index, $count, $unreached ) {
 	$places = skyphusion_ai_embed_places( $post_id );
+	$at     = skyphusion_ai_embed_place_at( $places, $account, $index );
+	$open   = skyphusion_ai_embed_store_open( $post_id, $account, $index, 0 > $at ? null : $places[ $at ] );
 	$result = skyphusion_ai_embed_delete_passages( $post_id, $count, $account, $index, $credentials['token'] );
 	$gone   = 'removed' === $result || 'missing' === $result;
 	if ( $gone ) {
 		skyphusion_ai_embed_removal_stamp();
 	}
 	if ( ! $gone || $unreached ) {
-		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count );
+		skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, array(), '', $open );
 		return;
 	}
-	skyphusion_ai_embed_removal_forget( skyphusion_ai_embed_pending_name( $post_id, $account, $index ) );
-	skyphusion_ai_embed_place_drop( $post_id, $account, $index, $places );
+	skyphusion_ai_embed_place_deleted( $post_id, $account, $index, $count, $places, 'removed' === $result && $open );
 }
 
 /**

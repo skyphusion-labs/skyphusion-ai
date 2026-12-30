@@ -72,9 +72,10 @@ function skyphusion_ai_uninstall_prefixed_rows() {
 
 	$rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WordPress has no API for enumerating these plugin-owned keys.
 		$wpdb->prepare(
-			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
+			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
 			$wpdb->esc_like( 'skyphusion_ai_embed_count_' ) . '%',
 			$wpdb->esc_like( 'skyphusion_ai_embed_unremoved_' ) . '%',
+			$wpdb->esc_like( 'skyphusion_ai_embed_sent_' ) . '%',
 			$wpdb->esc_like( '_transient_skyphusion_ai_' ) . '%',
 			$wpdb->esc_like( '_transient_timeout_skyphusion_ai_' ) . '%'
 		)

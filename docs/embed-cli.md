@@ -33,6 +33,7 @@ After two times that time, the try sends no new removal or store, but it sends a
 When the server ends a try early, the next try still goes on in the list. A store that the ended try did not do is done when the list comes round to it again.
 One try runs at a time. A try holds its lock for 240 seconds at most, so a try that the server ends does not hold back the next one.
 One delete that Cloudflare accepts ends a removal. When a store of the same post may still be on its way, the plugin sends one more delete at a later try, and the removal waits until then.
+Cloudflare deletes at most 100 entries for one request. So a long post is removed in groups, the last passages first. When the time of one try ends, the removal waits, and the next try goes on from there.
 A hidden or deleted post is removed, or waits, also when no index is set up.
 For some seconds after an index is made, Cloudflare can refuse a delete. The plugin does not wait then. The removal waits for a later try, and the settings screen counts it until then.
 A store that has fewer passages than before also deletes the extra passages. When that delete is refused, the post counts as failed, and a later try stores it again.

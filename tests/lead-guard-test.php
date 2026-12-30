@@ -201,6 +201,9 @@ if (!function_exists('wp_kses')) {
 if (!function_exists('wp_remote_retrieve_response_code')) {
     function wp_remote_retrieve_response_code($response)
     {
+        if (isset($response['cf_status'])) {
+            return $response['cf_status'];
+        }
         if (!empty($GLOBALS['cfais_statuses'])) {
             return array_shift($GLOBALS['cfais_statuses']);
         }
@@ -210,6 +213,9 @@ if (!function_exists('wp_remote_retrieve_response_code')) {
 if (!function_exists('wp_remote_retrieve_body')) {
     function wp_remote_retrieve_body($response)
     {
+        if (isset($response['cf_status'])) {
+            return (string) $response['body'];
+        }
         if (!empty($GLOBALS['cfais_body_from_request'])) {
             return (string) call_user_func($GLOBALS['cfais_body_from_request'], (string) $GLOBALS['cfais_last_request']['args']['body']);
         }
