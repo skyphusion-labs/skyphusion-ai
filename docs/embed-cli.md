@@ -212,6 +212,7 @@ The copy reads vectors by id and upserts them.
 One read has at most 20 ids. A post with more passages is read in groups.
 It does not call the embeddings model.
 It spends no neurons.
+`embed_moved=` counts index entries, not posts. A post with 25 passages counts as 25.
 A post can stop being allowed in the other index during the copy, for example when an assistant Worker reads that index. The move then removes it from the other index only. A post that may not be stored at all is removed from both.
 Do not start a move in the first minute after a run or a save. Cloudflare can take that long before a read shows a new entry. Wait two minutes.
 `embed_not_found=` counts the posts for which the index did not return all entries. The move copies the entries that it found and goes on.
