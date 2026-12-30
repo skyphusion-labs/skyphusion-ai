@@ -5882,6 +5882,16 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 	if ( '' === $command ) {
 		$command = $confirmed ? 'run' : 'estimate';
 	}
+	// A mistyped --dry-run must not run the real command.
+	$options = skyphusion_ai_embed_cli_options();
+	if ( isset( $options[ $command ] ) ) {
+		$other = array_diff( array_keys( $assoc_args ), $options[ $command ] );
+		if ( array() !== $other ) {
+			/* translators: 1: an action of the embed command, 2: an option name. */
+			WP_CLI::error( sprintf( __( 'embed %1$s does not take the option --%2$s. Nothing was done.', 'skyphusion-ai' ), $command, (string) reset( $other ) ) );
+			return;
+		}
+	}
 	if ( 'status' === $command ) {
 		skyphusion_ai_embed_cli_status( $assoc_args );
 		return;
@@ -5911,6 +5921,26 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 		return;
 	}
 	WP_CLI::log( 'embed_state=unknown' );
+}
+
+/**
+ * The options that each action of the embed command uses.
+ *
+ * @return array<string, array<int, string>>
+ */
+function skyphusion_ai_embed_cli_options() {
+	return array(
+		'status'       => array( 'batch', 'store' ),
+		'estimate'     => array( 'batch', 'yes' ),
+		'run'          => array( 'batch', 'yes' ),
+		'rebuild'      => array( 'batch' ),
+		'reconcile'    => array( 'batch', 'dry-run' ),
+		'retry'        => array( 'batch' ),
+		'search'       => array(),
+		'move'         => array( 'batch', 'index' ),
+		'purge'        => array(),
+		'delete-index' => array( 'yes' ),
+	);
 }
 
 /**

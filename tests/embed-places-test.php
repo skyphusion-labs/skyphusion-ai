@@ -2142,6 +2142,26 @@ expect('345 S2 no line for a list of types that is not empty', preg_grep('/list 
 update_option(skyphusion_ai_embed_option_name(), array_merge(get_option(skyphusion_ai_embed_option_name()), array('post_types' => array())), false);
 $pl_lines = pl_reconcile(array(), array('dry-run' => true));
 expect('345 S2 an empty list of post types is said', count(preg_grep('/list of post types is empty/', $pl_lines)), 1);
+// Issue 412: an option that the action does not use stops the command.
+pl_left_out();
+$GLOBALS['cfais_calls'] = 0;
+unset($GLOBALS['cfais_cli_error']);
+$pl_lines = pl_reconcile(array(), array('dryrun' => true));
+expect('412 a mistyped --dry-run makes no call and removes nothing', array($GLOBALS['cfais_calls'], pl_sent('delete_by_ids'), count(pl_held('a:skyphusion-ai')), $pl_lines), array(0, array(), 5, array()));
+expect('412 and the text names the action and the option', $GLOBALS['cfais_cli_error'] ?? '', 'embed reconcile does not take the option --dryrun. Nothing was done.');
+unset($GLOBALS['cfais_cli_error']);
+$GLOBALS['cfais_cli_log'] = array();
+skyphusion_ai_embed_cli(array('run'), array('dry-run' => true));
+expect('412 --dry-run with run makes no call', array($GLOBALS['cfais_calls'], $GLOBALS['cfais_cli_log'], isset($GLOBALS['cfais_cli_error'])), array(0, array(), true));
+unset($GLOBALS['cfais_cli_error']);
+$pl_synopsis = file_get_contents(dirname(__DIR__) . '/includes/cli.php');
+$pl_synopsis = substr($pl_synopsis, 0, strpos($pl_synopsis, 'public function embed('));
+$pl_synopsis = substr($pl_synopsis, strrpos($pl_synopsis, '/**'));
+preg_match_all('/\[--([a-z-]+)/', $pl_synopsis, $pl_flags);
+$pl_used = array_values(array_unique(array_merge(...array_values(skyphusion_ai_embed_cli_options()))));
+sort($pl_used);
+sort($pl_flags[1]);
+expect('412 the synopsis of embed names each option that an action uses', $pl_flags[1], $pl_used);
 // The records cannot be listed.
 pl_left_out();
 $GLOBALS['wpdb']->held_fails = true;

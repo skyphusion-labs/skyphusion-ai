@@ -280,6 +280,29 @@ class Skyphusion_AI_CLI {
 	 *
 	 * Without the yes flag the model is not called.
 	 *
+	 * ## OPTIONS
+	 *
+	 * [<action>]
+	 * : One of status, estimate, run, rebuild, reconcile, retry, search, move, purge, delete-index.
+	 *
+	 * [<words>...]
+	 * : The words of a search.
+	 *
+	 * [--yes]
+	 * : Confirm estimate, run or delete-index. With no action, run in place of estimate.
+	 *
+	 * [--batch=<number>]
+	 * : Posts in one step or batch, from 1 to 200.
+	 *
+	 * [--store]
+	 * : With status, also print the count of the index.
+	 *
+	 * [--dry-run]
+	 * : With reconcile, count only and remove nothing.
+	 *
+	 * [--index=<name>]
+	 * : With move, the index to copy into.
+	 *
 	 * @param array<int, string>    $args       Positional arguments.
 	 * @param array<string, string> $assoc_args Flags.
 	 * @return void
