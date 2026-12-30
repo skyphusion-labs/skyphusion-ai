@@ -256,6 +256,7 @@ Two sites on one Cloudflare account can save the same index name.
 So the plugin checks an index before it stores text there, uses an index that is there already, or deletes an index.
 It never makes this check before it removes an entry from a place that it recorded.
 A record from 0.9.1 or earlier can have no known place. For such a post, the plugin reads each recorded passage and does not delete one that names another site.
+One try has a time limit. A post with many passages can need more than one try. The plugin saves how far it read, and the next try goes on from there. Until the read ends, the removal waits and a new store of the post does not run. A failed read does not count as read.
 
 A new index gets a description that names this install. That index belongs to this site.
 An index with the description of another install does not.

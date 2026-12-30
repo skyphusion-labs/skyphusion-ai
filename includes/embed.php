@@ -2163,17 +2163,41 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 				unset( $places[ $at ] );
 				continue;
 			}
-			$held = array();
-			if ( ! in_array( $key, $place['absent'], true ) ) {
-				$held = skyphusion_ai_embed_ids_here( $post_id, $place['count'], $account, $index, $credentials['token'] );
-			}
 			$result = '';
-			if ( is_wp_error( $held ) ) {
-				$result    = 'failed';
-				$unreached = $unreached || skyphusion_ai_embed_unreached( $held );
-			} elseif ( array() !== $held ) {
-				$result = skyphusion_ai_embed_delete_ids( $held, $account, $index, $credentials['token'], $post_id );
+			$seek   = isset( $place['seek'] ) ? $place['seek'] : array();
+			if ( ! in_array( $key, $place['absent'], true ) ) {
+				$until = skyphusion_ai_embed_read_until();
+				do {
+					$here   = skyphusion_ai_embed_ids_here( $post_id, $place['count'], $account, $index, $credentials['token'], $seek, $until );
+					$result = '';
+					if ( array() !== $here['ids'] ) {
+						$result = skyphusion_ai_embed_delete_ids( $here['ids'], $account, $index, $credentials['token'], $post_id );
+						// The position stays, so the next try reads these ids again.
+						if ( 'removed' !== $result ) {
+							break;
+						}
+						$deleted       = true;
+						$place['hash'] = '';
+					}
+					$seek = $here['seek'];
+				} while ( ! $here['done'] && null === $here['error'] && $until > skyphusion_ai_embed_clock() );
+				// With the delete passed or not needed, the reads decide the state.
+				if ( '' === $result || 'removed' === $result ) {
+					if ( null !== $here['error'] ) {
+						$result    = 'failed';
+						$unreached = $unreached || skyphusion_ai_embed_unreached( $here['error'] );
+					} elseif ( ! $here['done'] ) {
+						$result = 'unfinished';
+					} else {
+						$result = $seek['found'] ? 'removed' : '';
+					}
+				}
 			}
+			unset( $place['seek'] );
+			if ( ! empty( $seek['next'] ) && '' !== $result && 'removed' !== $result && 'missing' !== $result ) {
+				$place['seek'] = $seek;
+			}
+			$places[ $at ] = $place;
 			// A removal with no clear answer may have been applied.
 			if ( 'refused' === $result || 'unreached' === $result || 'partial' === $result ) {
 				$place['hash'] = '';
@@ -2188,7 +2212,7 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 			}
 			if ( '' === $result ) {
 				$place['absent'] = array_values( array_unique( array_merge( $place['absent'], array( $key ) ) ) );
-				if ( ! skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name ) ) {
+				if ( ! skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name, null, array() ) ) {
 					$blocked = true;
 					continue;
 				}
@@ -2198,7 +2222,7 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 			}
 			$unreached = $unreached || 'unreached' === $result;
 			$blocked   = true;
-			skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name );
+			skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'], $name, null, isset( $place['seek'] ) ? $place['seek'] : array() );
 			continue;
 		}
 		$count   = max( $place['count'], skyphusion_ai_embed_pending_count( $post_id, $place['account'], $place['index'] ) );
@@ -2884,9 +2908,10 @@ function skyphusion_ai_embed_place_deleted( $post_id, $account, $index, $count, 
  * @param array<int, string> $absent  Places where a read did not find an unknown entry.
  * @param string             $name    Option name, or empty for the usual one.
  * @param bool|null          $open    True when a store can be open, or null to keep what the row says.
+ * @param array|null         $seek    Read position of an unknown entry, empty for none, or null to keep what the row says.
  * @return bool False when a read does not find the row with this count.
  */
-function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, $absent = array(), $name = '', $open = null ) {
+function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, $absent = array(), $name = '', $open = null, $seek = null ) {
 	if ( ! function_exists( 'update_option' ) ) {
 		return false;
 	}
@@ -2905,6 +2930,12 @@ function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, 
 	}
 	if ( isset( $old['tried'] ) ) {
 		$row['tried'] = (int) $old['tried'];
+	}
+	if ( null === $seek && isset( $old['seek'] ) ) {
+		$seek = $old['seek'];
+	}
+	if ( '' === $account && ! empty( $seek ) ) {
+		$row['seek'] = $seek;
 	}
 	if ( null === $open ? ! empty( $old['open'] ) : $open ) {
 		$row['open'] = true;
@@ -3518,6 +3549,7 @@ function skyphusion_ai_embed_made_at( $account, $index ) {
 function skyphusion_ai_embed_sync_post( $post ) {
 	$had = $GLOBALS['skyphusion_ai_embed_send_until'] ?? null;
 	$own = skyphusion_ai_embed_clock() + skyphusion_ai_embed_run_seconds();
+
 	$GLOBALS['skyphusion_ai_embed_send_until'] = null === $had ? $own : min( (float) $had, $own );
 	try {
 		return skyphusion_ai_embed_sync_within( $post );

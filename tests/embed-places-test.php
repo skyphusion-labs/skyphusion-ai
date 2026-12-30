@@ -2913,6 +2913,82 @@ pl_groups($pl_slow);
 expect('431 the next post in the same request gets its own limit', array(pl_hide(2), $GLOBALS['pl_sizes']), array('removed', array(100, 100, 50)));
 unset($GLOBALS['skyphusion_ai_embed_clock']);
 $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+// Issue 427 (N42): a 0.9.1 record of a long post is read in parts, each try from
+// where the one before stopped.
+/** Each read takes 4 seconds, so one save reads 3 times. */
+function pl_slow_reads()
+{
+    $GLOBALS['skyphusion_ai_embed_clock'] = static function () {
+        return 4.0 * count(pl_sent('get_by_ids'));
+    };
+}
+/** A 0.9.1 record of so many passages, with these entries in the index. */
+function pl_long_legacy($id, $count, $numbers)
+{
+    pl_fresh();
+    pl_legacy($id, '');
+    skyphusion_ai_embed_part_set($id, $count);
+    foreach ($numbers as $number) {
+        $name = 'p' . $id . (0 === $number ? '' : '-' . $number);
+        $GLOBALS['pl_index']['a:skyphusion-ai'][$name] = array('id' => $name, 'values' => array(0.25, 0.5));
+    }
+    pl_slow_reads();
+}
+function pl_seek($id)
+{
+    $places = skyphusion_ai_embed_places($id);
+    return array((int) ($places[0]['seek']['next'] ?? 0), (string) ($places[0]['account'] ?? 'none'));
+}
+
+pl_long_legacy(4270, 10000, array(9999));
+pl_hide(4270);
+$pl_first = pl_seek(4270);
+expect('427 one try stops at its time limit and keeps the place and the waiting row', array(count(pl_sent('get_by_ids')), $pl_first, count(skyphusion_ai_embed_pending_removals())), array(3, array(60, ''), 1));
+pl_hide(4270);
+expect('427 the next try goes on from there', array(pl_seek(4270)[0], pl_held('a:skyphusion-ai')), array(120, array('p4270-9999')));
+$pl_tries = 2;
+$pl_last = 120;
+$pl_up = true;
+while (array() !== skyphusion_ai_embed_pending_removals() && 300 > $pl_tries) {
+    skyphusion_ai_embed_retry_removals();
+    ++$pl_tries;
+    if (array() !== skyphusion_ai_embed_pending_removals()) {
+        $pl_up = $pl_up && pl_seek(4270)[0] > $pl_last;
+        $pl_last = pl_seek(4270)[0];
+    }
+}
+expect('427 the position goes up at each try, the work ends and the last passage is deleted', array($pl_up, 300 > $pl_tries, pl_held('a:skyphusion-ai'), pl_places(4270), count(skyphusion_ai_embed_pending_removals()), count(pl_sent('get_by_ids'))), array(true, true, array(), array(), 0, 500));
+
+pl_long_legacy(4271, 250, range(0, 249));
+pl_hide(4271);
+$pl_tries = 1;
+while (array() !== skyphusion_ai_embed_pending_removals() && 30 > $pl_tries) {
+    skyphusion_ai_embed_retry_removals();
+    ++$pl_tries;
+}
+expect('427 entries found before a stop are deleted, and none is left', array(30 > $pl_tries, pl_held('a:skyphusion-ai'), pl_places(4271)), array(true, array(), array()));
+
+pl_long_legacy(4272, 200, array());
+pl_hide(4272);
+$pl_at = pl_seek(4272)[0];
+$GLOBALS['pl_fail'] = array('get_by_ids' => 'refused');
+skyphusion_ai_embed_retry_removals();
+expect('427 a failed read is not finished: the position and the row stay', array($pl_at, pl_seek(4272)[0], count(skyphusion_ai_embed_pending_removals())), array(60, 60, 1));
+$GLOBALS['pl_fail'] = array();
+skyphusion_ai_embed_retry_removals();
+skyphusion_ai_embed_retry_removals();
+expect('427 with each id read and none found, the row says not in this index', array_map(static function ($row) { return count($row['absent']); }, skyphusion_ai_embed_pending_removals()), array(1));
+
+pl_long_legacy(4273, 200, array(150));
+$GLOBALS['cfais_posts_by_id'][4273]['post_content'] .= ' Newer text.';
+$pl_states = array();
+for ($pl_tries = 0; $pl_tries < 6 && 'embedded' !== end($pl_states); $pl_tries++) {
+    $pl_states[] = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][4273])['state'];
+}
+// The fourth try stores and has no time left for the old passages, so one more try drops them.
+expect('427 a store of a long 0.9.1 record also goes on where it stopped', array($pl_states, count(pl_sent('get_by_ids')), pl_held('a:skyphusion-ai'), pl_places(4273)), array(array('blocked', 'blocked', 'blocked', 'blocked', 'embedded'), 12, array('p4273'), array('a:skyphusion-ai:1')));
+unset($GLOBALS['skyphusion_ai_embed_clock']);
+
 $GLOBALS['wpdb'] = $pl_plain_db;
 // The records cannot be listed.
 pl_left_out();
