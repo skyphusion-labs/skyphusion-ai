@@ -169,6 +169,7 @@ if ('loaded' === $case) {
     }
 }
 
+require __DIR__ . '/hold-off.php';
 require dirname(__DIR__) . '/uninstall.php';
 
 $result = array(

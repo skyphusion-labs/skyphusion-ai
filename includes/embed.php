@@ -141,6 +141,9 @@ function skyphusion_ai_embed_schema_settle() {
  * @return bool False when a step is running and nothing was changed.
  */
 function skyphusion_ai_embed_rebuild_start( $batch = 0 ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return false;
+	}
 	$held = skyphusion_ai_embed_lock_take();
 	if ( '' === $held ) {
 		return false;
@@ -1131,6 +1134,9 @@ function skyphusion_ai_bridge_token_is( $token ) {
  * @return array<string, mixed>|WP_Error
  */
 function skyphusion_ai_worker_op( $name, $payload ) {
+	if ( skyphusion_ai_embed_hold_stops_op( $name, $payload ) ) {
+		return skyphusion_ai_embed_hold_error();
+	}
 	if ( 'aiEmbed' !== $name && 'vectorize' !== $name ) {
 		return new WP_Error( 'skyphusion_ai_embed_unreached', 'The site could not reach Cloudflare.' );
 	}
@@ -1615,6 +1621,9 @@ function skyphusion_ai_vectorize_not_ready( $status, $decoded ) {
  * @return array<string, mixed>|WP_Error
  */
 function skyphusion_ai_vectorize_request( $method, $url, $token, $body, $content_type ) {
+	if ( skyphusion_ai_embed_hold_stops( $method, $url ) ) {
+		return skyphusion_ai_embed_hold_error();
+	}
 	if ( skyphusion_ai_cf_bridge_on() ) {
 		$bridged = skyphusion_ai_vectorize_via_bridge( $method, $url, $token, $body, $content_type );
 		if ( null !== $bridged ) {
@@ -1664,6 +1673,9 @@ function skyphusion_ai_vectorize_request( $method, $url, $token, $body, $content
  * @return array{state: string}
  */
 function skyphusion_ai_embed_ensure( $config ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return array( 'state' => 'hold' );
+	}
 	$model = '@cf/baai/bge-large-en-v1.5';
 	if ( function_exists( 'skyphusion_ai_provider_embeddings_model' ) ) {
 		$model = skyphusion_ai_provider_embeddings_model();
@@ -1809,7 +1821,7 @@ function skyphusion_ai_embed_note_due() {
  * @return void
  */
 function skyphusion_ai_embed_take_account_note() {
-	if ( '1' !== (string) get_option( 'skyphusion_ai_embed_note_due', '0' ) ) {
+	if ( '1' !== (string) get_option( 'skyphusion_ai_embed_note_due', '0' ) || skyphusion_ai_embed_site_hold() ) {
 		return;
 	}
 	$config = skyphusion_ai_embed_config();
@@ -2322,6 +2334,9 @@ const SKYPHUSION_AI_EMBED_DELETE_IDS = 100;
  *                partial (the time is used and groups are left), or held (not sent).
  */
 function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_id ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return 'held';
+	}
 	$saved = skyphusion_ai_embed_account();
 	if ( '' === $saved || $saved !== $account || '' === skyphusion_ai_embed_index_name( $index ) ) {
 		return 'held';
@@ -2742,6 +2757,9 @@ function skyphusion_ai_embed_removals_due() {
  * @return void
  */
 function skyphusion_ai_embed_removal_ensure() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	if ( ! function_exists( 'wp_next_scheduled' ) || wp_next_scheduled( skyphusion_ai_embed_removal_hook() ) ) {
 		return;
 	}
@@ -3207,6 +3225,9 @@ function skyphusion_ai_embed_removals_split( $rows ) {
  * @return int Posts that the run stored.
  */
 function skyphusion_ai_embed_retry_removals( $seconds = null ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return 0;
+	}
 	// One removal run at a time, so two events do not send one removal twice.
 	$lock = skyphusion_ai_embed_removal_lock_name();
 	$held = skyphusion_ai_embed_lock_take( $lock );
@@ -3530,6 +3551,9 @@ function skyphusion_ai_embed_sync_post( $post ) {
 	// With no index, only a post that must not be stored and may be held goes on.
 	if ( empty( $config['created'] ) && ( $included || ! skyphusion_ai_embed_may_be_held( $post_id ) ) ) {
 		return array( 'state' => 'not_created' );
+	}
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_sync( $post_id, $included );
 	}
 	// A stored post that an assistant Worker could now read is removed, not kept.
 	if ( $included && ! skyphusion_ai_embed_is_public( $post_id ) && skyphusion_ai_embed_may_be_held( $post_id ) && 'live' === skyphusion_ai_embed_private_rule() ) {
@@ -4198,6 +4222,12 @@ function skyphusion_ai_embed_unhash( $post_id, $account, $index, $at_seen = null
  * @return array{state: string}
  */
 function skyphusion_ai_embed_delete_index( $confirmed ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return array(
+			'state'  => 'blocked',
+			'reason' => 'hold',
+		);
+	}
 	if ( ! $confirmed ) {
 		return array( 'state' => 'blocked' );
 	}
@@ -4664,6 +4694,9 @@ function skyphusion_ai_embed_worker_refusal() {
  * @return string
  */
 function skyphusion_ai_embed_remove_hidden( $config ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_text();
+	}
 	$failed = __( 'The Worker was not deployed. The plugin could not remove hidden posts from the index, or could not check for them. Deploy again after the Cloudflare account and the index work.', 'skyphusion-ai' );
 	$hidden = skyphusion_ai_embed_hidden_ids();
 	if ( null === $hidden ) {
@@ -4706,6 +4739,9 @@ function skyphusion_ai_embed_remove_hidden( $config ) {
  * @return void
  */
 function skyphusion_ai_embed_remove_some_hidden( $config, $credentials ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	$left = 20;
 	foreach ( (array) skyphusion_ai_embed_hidden_ids( 200 ) as $id ) {
 		$rule = skyphusion_ai_embed_private_rule();
@@ -4738,6 +4774,11 @@ function skyphusion_ai_embed_apply( $posted ) {
 	$cursor = skyphusion_ai_embed_cursor();
 	$taken  = '' !== $cursor['reason'];
 	$told   = array();
+	if ( '' !== $index && $index !== $config['index'] && ( skyphusion_ai_embed_site_hold() || skyphusion_ai_embed_copied_index( skyphusion_ai_embed_account(), $index ) ) ) {
+		$told[]          = skyphusion_ai_embed_site_hold() ? skyphusion_ai_embed_hold_text() : skyphusion_ai_embed_copied_text();
+		$index           = $config['index'];
+		$posted['index'] = $index;
+	}
 	// A saved Worker reads the index by its name, so it is removed first.
 	if ( '' !== $index && $index !== $config['index'] && ( ! skyphusion_ai_embed_index_ours( $config ) || ( $taken && ! skyphusion_ai_embed_worker_in_use() ) ) ) {
 		// The new index is empty, so a run that stopped goes on from the first post.
@@ -5039,7 +5080,7 @@ function skyphusion_ai_embed_admin_allowed() {
  */
 function skyphusion_ai_embed_render_schema_notice( $estimate ) {
 	// A rebuild of an index with a refused name stores nothing.
-	if ( ! function_exists( 'esc_html' ) || ! skyphusion_ai_embed_schema_behind() || '' !== skyphusion_ai_embed_name_refused() ) {
+	if ( ! function_exists( 'esc_html' ) || skyphusion_ai_embed_site_hold() || ! skyphusion_ai_embed_schema_behind() || '' !== skyphusion_ai_embed_name_refused() ) {
 		return;
 	}
 	echo '<div class="notice notice-warning inline skyphusion-ai-embed-schema">';
@@ -5291,6 +5332,9 @@ function skyphusion_ai_embed_handle_run() {
 		return;
 	}
 	check_admin_referer( 'skyphusion_ai_embed_run' );
+	if ( skyphusion_ai_embed_hold_refused() ) {
+		return;
+	}
 	$result = skyphusion_ai_embed_step_now();
 	if ( isset( $result['state'] ) && 'busy' === $result['state'] ) {
 		skyphusion_ai_embed_busy_flag();
@@ -5309,6 +5353,9 @@ function skyphusion_ai_embed_handle_rebuild() {
 		return;
 	}
 	check_admin_referer( 'skyphusion_ai_embed_rebuild' );
+	if ( skyphusion_ai_embed_hold_refused() ) {
+		return;
+	}
 	if ( skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		if ( skyphusion_ai_embed_rebuild_start() ) {
 			skyphusion_ai_embed_refused_flag( skyphusion_ai_embed_step_now() );
@@ -5329,6 +5376,9 @@ function skyphusion_ai_embed_handle_delete() {
 		return;
 	}
 	check_admin_referer( 'skyphusion_ai_embed_delete' );
+	if ( skyphusion_ai_embed_hold_refused() ) {
+		return;
+	}
 	$confirmed = isset( $_POST['skyphusion_ai_embed_delete_confirm'] );
 	$result    = skyphusion_ai_embed_delete_index( $confirmed );
 	if ( 'not_ours' === ( $result['reason'] ?? '' ) ) {
@@ -5558,6 +5608,9 @@ function skyphusion_ai_embed_outside_count( $batch = 0 ) {
  * @return array<string, mixed>
  */
 function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_state( array( 'removed' => 0 ) );
+	}
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		return skyphusion_ai_embed_reconcile( array() );
 	}
@@ -5625,6 +5678,9 @@ function skyphusion_ai_embed_reconcile_all( $batch = 0 ) {
  * @return array{state: string, retried: int, batches?: int}
  */
 function skyphusion_ai_embed_retry_all( $batch = 0 ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_state( array( 'retried' => 0 ) );
+	}
 	if ( ! skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		return skyphusion_ai_embed_retry( array() );
 	}
@@ -5655,6 +5711,9 @@ function skyphusion_ai_embed_retry_all( $batch = 0 ) {
  * @return array<string, mixed>
  */
 function skyphusion_ai_embed_reconcile( $posts ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_state( array( 'removed' => 0 ) );
+	}
 	$config = skyphusion_ai_embed_config();
 	if ( ! skyphusion_ai_embed_on( $config ) ) {
 		return array(
@@ -5729,6 +5788,9 @@ function skyphusion_ai_embed_reconcile( $posts ) {
  * @return array{state: string, retried: int}
  */
 function skyphusion_ai_embed_retry( $posts ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_state( array( 'retried' => 0 ) );
+	}
 	$config = skyphusion_ai_embed_config();
 	if ( ! skyphusion_ai_embed_on( $config ) ) {
 		return array(
@@ -5792,6 +5854,9 @@ function skyphusion_ai_embed_store_count( $config ) {
  * @return array{state: string, moved: int}
  */
 function skyphusion_ai_embed_move( $destination, $posts ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_state( array( 'moved' => 0 ) );
+	}
 	$check = skyphusion_ai_embed_move_check( $destination );
 	if ( '' !== $check['state'] ) {
 		return array(
@@ -5815,6 +5880,9 @@ function skyphusion_ai_embed_move( $destination, $posts ) {
  * @return array{state: string, moved: int, batches?: int, skipped?: int, not_found?: int, reason?: string}
  */
 function skyphusion_ai_embed_move_all( $destination, $batch = 0 ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_state( array( 'moved' => 0 ) );
+	}
 	$check = skyphusion_ai_embed_move_check( $destination );
 	if ( '' !== $check['state'] ) {
 		return array(
@@ -6144,7 +6212,7 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 			return;
 		}
 		// Only search takes words after the action. "reconcile dry-run" must not reconcile.
-		if ( 'search' !== $command && 1 < count( $args ) ) {
+		if ( 'search' !== $command && 'site' !== $command && 1 < count( $args ) ) {
 			/* translators: 1: an action of the embed command, 2: a word after it. */
 			WP_CLI::error( sprintf( __( 'embed %1$s does not take the word %2$s. Nothing was done.', 'skyphusion-ai' ), $command, (string) $args[1] ) );
 			return;
@@ -6156,6 +6224,14 @@ function skyphusion_ai_embed_cli( $args, $assoc_args ) {
 				return;
 			}
 		}
+	}
+	if ( 'site' === $command ) {
+		skyphusion_ai_embed_hold_cli( $args, $assoc_args );
+		return;
+	}
+	$reads = in_array( $command, array( 'status', 'estimate', 'search' ), true ) || ( 'reconcile' === $command && isset( $assoc_args['dry-run'] ) );
+	if ( ! $reads && skyphusion_ai_embed_hold_cli_stops() ) {
+		return;
 	}
 	if ( 'status' === $command ) {
 		skyphusion_ai_embed_cli_status( $assoc_args );
@@ -6215,6 +6291,7 @@ function skyphusion_ai_embed_cli_options() {
 		'move'         => array( 'batch', 'index' ),
 		'purge'        => array(),
 		'delete-index' => array( 'yes' ),
+		'site'         => array( 'confirmed', 'now' ),
 	);
 }
 
@@ -6227,6 +6304,7 @@ function skyphusion_ai_embed_cli_options() {
 function skyphusion_ai_embed_cli_status( $assoc_args ) {
 	$config = skyphusion_ai_embed_config();
 	$tally  = skyphusion_ai_embed_tally_all( $config, skyphusion_ai_embed_cli_batch( $assoc_args ) );
+	skyphusion_ai_embed_hold_cli_state();
 	WP_CLI::log( 'embed_index=' . $config['index'] );
 	$created = (string) $config['created'];
 	if ( ! empty( $config['created'] ) && ! skyphusion_ai_embed_index_confirmed( $config ) ) {
@@ -6574,4 +6652,5 @@ require_once __DIR__ . '/embed-places.php';
 require_once __DIR__ . '/embed-proof.php';
 require_once __DIR__ . '/embed-step.php';
 require_once __DIR__ . '/embed-check.php';
+require_once __DIR__ . '/embed-hold.php';
 require_once __DIR__ . '/related.php';

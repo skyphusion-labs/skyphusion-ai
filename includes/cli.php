@@ -283,10 +283,10 @@ class Skyphusion_AI_CLI {
 	 * ## OPTIONS
 	 *
 	 * [<action>]
-	 * : One of status, estimate, run, rebuild, reconcile, retry, search, move, purge, delete-index.
+	 * : One of status, estimate, run, rebuild, reconcile, retry, search, move, purge, delete-index, site.
 	 *
 	 * [<words>...]
-	 * : The words of a search.
+	 * : The words of a search. With site, the answer: moved or copy.
 	 *
 	 * [--yes]
 	 * : Confirm delete-index. With no action, run in place of estimate.
@@ -302,6 +302,12 @@ class Skyphusion_AI_CLI {
 	 *
 	 * [--index=<name>]
 	 * : With move, the index to copy into.
+	 *
+	 * [--confirmed=<address>]
+	 * : With site, the confirmed address as status prints it.
+	 *
+	 * [--now=<address>]
+	 * : With site, the address of now as status prints it.
 	 *
 	 * @param array<int, string>    $args       Positional arguments.
 	 * @param array<string, string> $assoc_args Flags.

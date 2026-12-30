@@ -442,7 +442,7 @@ function skyphusion_ai_embed_hidden_ensure() {
 	if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_event' ) || empty( skyphusion_ai_embed_config()['created'] ) ) {
 		return;
 	}
-	if ( ! wp_next_scheduled( skyphusion_ai_embed_hidden_hook() ) ) {
+	if ( ! wp_next_scheduled( skyphusion_ai_embed_hidden_hook() ) && ! skyphusion_ai_embed_site_hold() ) {
 		wp_schedule_event( time() + 3600, 'daily', skyphusion_ai_embed_hidden_hook() );
 	}
 }
@@ -454,6 +454,9 @@ function skyphusion_ai_embed_hidden_ensure() {
  * @return void
  */
 function skyphusion_ai_embed_hidden_event() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return;
+	}
 	// A waiting removal has no place to find it by, so the private rule does not gate it.
 	skyphusion_ai_embed_retry_removals();
 	skyphusion_ai_embed_removal_ensure();

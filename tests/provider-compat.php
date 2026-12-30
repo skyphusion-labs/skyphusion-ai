@@ -69,12 +69,22 @@ namespace {
     {
         return true;
     }
+    // A site has a saved address, so the copy guard is not on (issue 426).
+    function get_option($name, $default = false)
+    {
+        return 'home' === $name ? 'https://shop.example' : $default;
+    }
+    function skyphusion_ai_worker_site_key($url)
+    {
+        return 'shop.example';
+    }
     function esc_html__($text)
     {
         return $text;
     }
 
     $root = dirname(__DIR__);
+    require __DIR__ . '/hold-off.php';
     require $root . '/includes/provider.php';
     // Only the one function is wanted from settings.php, which needs WordPress to load.
     preg_match('/^function skyphusion_ai_connectors_available\(\).*?^}/ms', (string) file_get_contents($root . '/includes/settings.php'), $found);

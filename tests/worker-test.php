@@ -1632,6 +1632,8 @@ $worker_readers = array_values(array_unique($worker_readers));
 sort($worker_readers);
 // The deploy saves the earlier value, the write reads itself back, and the screen warns.
 expect('no new code reads the pending flag', $worker_readers, array(
+    // It names the option to delete. It does not read it.
+    'embed-hold.php:skyphusion_ai_embed_copy_options:skyphusion_ai_worker_pending_name',
     'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
     'uninstall.php::skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',

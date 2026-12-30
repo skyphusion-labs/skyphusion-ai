@@ -656,6 +656,9 @@ function skyphusion_ai_worker_multipart( $script, $origin, $model, $index, $site
  * @return array<string, mixed>|WP_Error
  */
 function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, $timeout = 30, &$error_number = 0 ) {
+	if ( 'GET' !== $method && skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_error();
+	}
 	if ( '' === $url || '' === $token || ! function_exists( 'wp_remote_request' ) ) {
 		return new WP_Error( 'skyphusion_ai_worker', __( 'Add the Cloudflare account before deploying the Worker.', 'skyphusion-ai' ) );
 	}
@@ -711,6 +714,9 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, 
  * @return array{url: string}|WP_Error
  */
 function skyphusion_ai_worker_deploy( $replace = '' ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_error();
+	}
 	// Each deploy makes its own secret. Two at once can leave the site and the
 	// Worker with different ones, so only one runs.
 	if ( ! skyphusion_ai_worker_lock() ) {
@@ -966,6 +972,9 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
  * @return true|WP_Error
  */
 function skyphusion_ai_worker_remove( $timeout = 30 ) {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_error();
+	}
 	if ( ! skyphusion_ai_worker_lock() ) {
 		return skyphusion_ai_worker_lock_error();
 	}
@@ -1481,6 +1490,9 @@ function skyphusion_ai_worker_record_text() {
  * @return string|WP_Error What was forgotten, and what to do next.
  */
 function skyphusion_ai_worker_forget() {
+	if ( skyphusion_ai_embed_site_hold() ) {
+		return skyphusion_ai_embed_hold_error();
+	}
 	if ( ! skyphusion_ai_worker_lock() ) {
 		return skyphusion_ai_worker_lock_error();
 	}

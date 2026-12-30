@@ -361,6 +361,7 @@ if (!function_exists('is_post_publicly_viewable')) {
         return true;
     }
 }
+require __DIR__ . '/hold-off.php';
 require dirname(__DIR__) . '/includes/routes.php';
 require dirname(__DIR__) . '/includes/provider.php';
 // The site key of a stored entry uses the Worker file and the Site Address.

@@ -385,7 +385,8 @@ expect('and its removal stays in the list', array_column(skyphusion_ai_embed_pen
 expect('with no saved key an entry with no site is deleted', $pf_unknown(array(), ''), array('removed', 1, 0, array()));
 $pf_home = get_option('home', '');
 $GLOBALS['cfais_options']['home'] = '';
-expect('with no key of this site the delete is sent', $pf_unknown($pf_other, ''), array('removed', 1, 0, array()));
+$pf_no_key = $pf_unknown($pf_other, '');
+expect('with no key of this site the hold keeps the removal', array($pf_no_key[0], $pf_no_key[1], $pf_no_key[2], count($pf_no_key[3])), array('blocked', 0, 1, 1));
 $GLOBALS['cfais_options']['home'] = $pf_home;
 expect('with another saved key the delete is sent', $pf_unknown($pf_other, 'old.example'), array('removed', 1, 0, array()));
 expect('for an entry of ours the delete is sent', $pf_unknown(array('site' => $pf_key), $pf_key), array('removed', 1, 0, array()));

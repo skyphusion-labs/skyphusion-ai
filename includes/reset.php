@@ -266,6 +266,10 @@ function skyphusion_ai_reset_apply() {
  * @return array{options: int, transients: int, index: string, blocked: bool, busy: bool}
  */
 function skyphusion_ai_reset_clear() {
+	// The confirmed address is saved before the records that show it are cleared.
+	if ( function_exists( 'skyphusion_ai_embed_site_hold' ) ) {
+		skyphusion_ai_embed_site_hold();
+	}
 	$count = 0;
 	foreach ( skyphusion_ai_reset_option_names() as $name ) {
 		skyphusion_ai_reset_delete_option( $name );
