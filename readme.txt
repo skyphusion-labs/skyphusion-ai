@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.5
+Stable tag: 0.9.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -298,6 +298,25 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.6 =
+
+* A post with more than 100 stored passages is now removed from the search index when you hide or delete it. Cloudflare refuses a delete of more than 100 entries at once. So before this version such a post stayed in the index. The plugin now sends the delete in groups of 100.
+* After the update, a removal that Cloudflare refused before goes through in a later run. You do nothing, but it needs WP-Cron. A very long post can need more than one run. Until the last group is deleted, the settings screen counts the post as one that waits for removal.
+* Limit: if a save of a very long post is cut off while a delete of the same post is not complete, and the text is then made shorter, some old passages can stay in the index.
+* If the site uses the assistant Worker, deploy the Worker again to get the Worker change below. The old Worker stays in use until then.
+* Assistant Worker: when the text model call fails, or an answer stops before its end, a visitor gets a clear message.
+* Assistant Worker form: when the script of the page does not run, the question of a visitor does not go into the page address. This needs no new deploy. Clear your page cache.
+* The settings screen, the deploy notice and WP-CLI give a warning when the saved site address does not use https.
+* The texts for a Worker removal that Cloudflare did not confirm are more exact.
+* `wp skyphusion-ai embed reconcile` now also reads stored posts that the settings leave out, and removes their entries. It can remove more than before. Use `--dry-run` to see the counts first. It keeps, and counts, entries that are recorded for another site address.
+* `wp skyphusion-ai embed` stops with a message when an action gets an option or a word that it does not use, such as `rebuild --yes` or `purge --yes`. Check your scripts. See docs/embed-cli.md.
+* A post whose chosen fields hold only HTML comments, tags that show nothing, or dynamic blocks (such as a synced pattern or a query loop) now counts as a post with no text, when its title is empty or is not a chosen field. The next save or reconcile removes its old entry from the index.
+* The 10 second limit of a run also applies after a failed database query.
+* After Run or Rebuild, a refused index name shows at the top of the page, with a link to the field. The rebuild notice does not show next to it.
+* WP-CLI does not print "invalid synopsis part" warnings for the commands of the plugin.
+* The suggested privacy text and this readme say more exactly when AI Gateway can keep a log entry, and what a Logpush job exports. If you copied the text into your privacy policy, read the new one.
+* docs/embed-cli.md has a warning for a copied site, such as a staging site. A copy that uses the same Cloudflare account and index can remove entries of the original site, also when you do nothing. Read the warning before the first visit to the copy.
+
 = 0.9.5 =
 
 * After the update, the plugin checks the index that you use now one time, and stores posts that are missing. It starts about 10 minutes after the update and needs WP-Cron. A complete index costs no neurons. The check is not planned when embeddings are off or when the site uses the Workers for Platforms bridge.
@@ -540,6 +559,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 * Settings screen, WP-CLI command, search box, keyboard search, and optional chat button.
 
 == Upgrade Notice ==
+
+= 0.9.6 =
+Posts with more than 100 stored passages are now removed from the search index when you hide or delete them. Refused removals run again on their own. This needs WP-Cron. If the site uses the assistant Worker, deploy the Worker again.
 
 = 0.9.5 =
 The plugin checks your index one time after the update and stores missing posts again. This needs WP-Cron. If the site uses the assistant Worker, deploy the Worker again. The old Worker stays in use until then.
