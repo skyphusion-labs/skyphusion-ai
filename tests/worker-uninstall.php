@@ -248,6 +248,11 @@ if (!in_array($case, array('held', 'clearing', 'confirmed', 'network_held', 'net
     require __DIR__ . '/hold-off.php';
 }
 
+// WP-CLI with --deactivate: this copy is still loaded in the process.
+if ('loaded_self' === $case) {
+    require_once dirname(__DIR__) . '/skyphusion-ai.php';
+}
+
 require dirname(__DIR__) . '/uninstall.php';
 
 $result = array(

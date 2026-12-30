@@ -268,3 +268,14 @@ wp eval '
 	}
 	WP_CLI::success( "Uninstall cleared the plugin option and kept the product." );
 '
+
+# One process deactivates and uninstalls, so the plugin is still loaded.
+wp plugin install "$scratch/skyphusion-ai.zip" --activate
+wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
+wp plugin uninstall skyphusion-ai --deactivate
+wp eval '
+	if ( false !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || "fixture-other-token" !== get_option( "connectors_ai_other_api_key" ) ) {
+		WP_CLI::error( "Uninstall with --deactivate must delete the saved token of this plugin only." );
+	}
+	WP_CLI::success( "Uninstall with --deactivate deleted the saved token." );
+'

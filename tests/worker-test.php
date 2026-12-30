@@ -1149,6 +1149,9 @@ expect('uninstall removes the Worker before the settings', array_column($worker_
 expect('uninstall removes the Worker before the saved token', array_column($worker_ran['calls'], 'token_saved'), array(true, true));
 expect('uninstall still clears the options', $worker_ran['options'], array());
 expect('uninstall deletes the token that Connectors saved for this plugin', in_array('connectors_ai_skyphusion_ai_api_key', $worker_ran['options'], true), false);
+$worker_ran = $worker_uninstall_run('loaded_self');
+expect('uninstall with this copy still loaded removes the Worker', array_column($worker_ran['calls'], 'method'), array('GET', 'DELETE'));
+expect('uninstall with this copy still loaded clears the options and the token', $worker_ran['options'], array());
 $worker_ran = $worker_uninstall_run('other_connector');
 expect('uninstall keeps the token of another provider', $worker_ran['options'], array('connectors_ai_cloudflare_api_key'));
 expect('the removal is a WP-CLI command', in_array('skyphusion-ai worker remove', $worker_ran['commands'], true), true);

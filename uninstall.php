@@ -10,9 +10,11 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 // Try once to delete the assistant Worker, while the account id is still saved.
-// When the plugin is already loaded, another copy of it is active and owns the
-// Worker, so this copy leaves it alone. That copy also uses the saved API token.
-$skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' );
+// When the plugin is loaded from another folder, another copy of it is active and
+// owns the Worker, so this copy leaves it alone. That copy also uses the saved API
+// token. "wp plugin uninstall --deactivate" runs this file with this copy loaded.
+$skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' )
+	|| __DIR__ . '/includes/settings.php' === ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName();
 if ( $skyphusion_ai_only_copy ) {
 	require_once __DIR__ . '/skyphusion-ai.php';
 	skyphusion_ai_worker_uninstall();
