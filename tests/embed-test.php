@@ -48,6 +48,11 @@ if (!function_exists('wp_remote_request')) {
                 return $reply;
             }
         }
+        // Cloudflare takes at most 100 ids in one delete (issue 408). The places stand-in answers for itself.
+        if (empty($GLOBALS['cfais_body_from_request']) && '/delete_by_ids' === substr((string) $url, -14)
+            && 100 < count((array) (json_decode((string) $args['body'], true)['ids'] ?? array()))) {
+            return array('cf_status' => 400, 'body' => '{"success":false,"errors":[{"code":40007}]}');
+        }
         return array('url' => $url, 'args' => $args);
     }
 }

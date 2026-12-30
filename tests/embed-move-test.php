@@ -95,3 +95,12 @@ pl_store(1007, 1);
 unset($GLOBALS['pl_index']['a:skyphusion-ai']['p1006']);
 $mv_out = mv_run(1);
 expect('a batch with no entry does not stop the move', array(in_array('embed_state=copied', $mv_out, true), in_array('embed_batches=2', $mv_out, true), in_array('embed_not_found=1', $mv_out, true), pl_held('a:new-index')), array(true, true, true, array('p1007')));
+
+// A move writes passages in the new index, so the record of a large delete there is renewed (issue 408).
+mv_fresh();
+pl_store(1090, 1);
+$mv_sent = skyphusion_ai_embed_sent_name(1090, str_repeat('a', 32), 'new-index');
+update_option($mv_sent, array('stamp' => 'before', 'top' => 250, 'from' => 0), false);
+mv_run();
+$mv_record = get_option($mv_sent);
+expect('408 a move keeps only the passages that it did not write', array($mv_record['stamp'] !== 'before', $mv_record['from'] ?? null, $mv_record['top'] ?? null), array(true, 1, 250));
