@@ -102,7 +102,8 @@ Vectorize stays on the Vectorize binding.
 AI Search does not use this gateway id.
 Retry and timeout headers stay blank until you set them.
 Image and speech do not send those headers until you opt in.
-If the gateway itself refuses a call, calls of that kind go direct to Workers AI for one hour.
+If the gateway refuses a call with a refusal code, calls of that kind go direct to Workers AI for one hour.
+Chat calls also do this when the connection fails with no reply. A timeout does not.
 A direct call gets no log, cache, rate limit, guardrail or spend rule of the gateway.
 
 = Cloudflare Vectorize =

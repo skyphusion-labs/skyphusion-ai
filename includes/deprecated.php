@@ -1214,6 +1214,8 @@ if ( ! function_exists( 'cloudflare_ai_provider_post' ) ) {
 	/**
 	 * Compatibility wrapper for skyphusion_ai_provider_post().
 	 *
+	 * The same two addresses are accepted. Any other returns a WP_Error.
+	 *
 	 * @param mixed $model   Passed through.
 	 * @param mixed $url     Passed through.
 	 * @param mixed $payload Passed through.

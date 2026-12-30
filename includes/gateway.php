@@ -112,7 +112,7 @@ function skyphusion_ai_gateway_route() {
 		return '';
 	}
 	$route = (string) $settings['gateway_route'];
-	if ( 1 !== preg_match( '/^[A-Za-z0-9_-]{1,64}$/', $route ) ) {
+	if ( 1 !== preg_match( '/^[A-Za-z0-9_-]{1,64}$/D', $route ) ) {
 		return '';
 	}
 	return $route;
@@ -147,7 +147,7 @@ function skyphusion_ai_gateway_apply_route( $body, $route ) {
  * @return bool
  */
 function skyphusion_ai_gateway_used( $route ) {
-	return is_array( $route ) && ! empty( $route['gateway_id'] ) && isset( $route['kind'] );
+	return is_array( $route ) && isset( $route['gateway_id'], $route['kind'] ) && '' !== (string) $route['gateway_id'];
 }
 
 /**
@@ -227,6 +227,10 @@ function skyphusion_ai_gateway_down( $kind ) {
 		$code  = isset( $saved['code'] ) ? (int) $saved['code'] : 0;
 	} else {
 		$until = (int) $saved;
+	}
+	// No start saves an end more than one hour ahead. A later one is not a fallback.
+	if ( $until > time() + 3600 ) {
+		$until = 0;
 	}
 	return array(
 		'until' => max( 0, $until ),
@@ -321,7 +325,14 @@ function skyphusion_ai_gateway_refusal_code( $kind, $response ) {
 			continue;
 		}
 		foreach ( $decoded[ $field ] as $entry ) {
-			if ( is_array( $entry ) && isset( $entry['code'] ) && $starts[ $status ] === (int) $entry['code'] ) {
+			if ( ! is_array( $entry ) || ! isset( $entry['code'] ) ) {
+				continue;
+			}
+			$code = $entry['code'];
+			if ( is_string( $code ) && 1 === preg_match( '/^[0-9]+$/D', $code ) ) {
+				$code = (int) $code;
+			}
+			if ( $starts[ $status ] === $code ) {
 				return $starts[ $status ];
 			}
 		}
@@ -478,10 +489,10 @@ function skyphusion_ai_gateway_timed_out( $error ) {
 /**
  * Report a failed Workers AI response. A success does nothing.
  *
- * Only a refusal by the gateway itself starts a fallback. A rate limit, a
+ * A refusal code of the gateway starts a fallback. A rate limit, a
  * guardrail, a spend rule or a model error is the error of that one call.
  * With no reply, a run call starts nothing, because the direct call uses the
- * same host. A chat call starts the chat fallback.
+ * same host. A chat call starts the chat fallback, but not on a timeout.
  *
  * @param mixed  $route    Route of the call.
  * @param string $feature  Feature name.
@@ -496,9 +507,9 @@ function skyphusion_ai_gateway_note( $route, $feature, $response ) {
 		if ( 'chat' !== $route['kind'] ) {
 			return;
 		}
-		// A client-side timeout on a call that asked the gateway to retry is a slow
-		// answer, not a refusal. The hour on the direct API is for a refusal (#230).
-		if ( skyphusion_ai_gateway_timed_out( $response ) && array() !== skyphusion_ai_gateway_retry_headers( $route, $feature ) ) {
+		// A client-side timeout is a slow answer, not a refusal, with or without
+		// retry headers. The hour on the direct API is for a refusal (#230).
+		if ( skyphusion_ai_gateway_timed_out( $response ) ) {
 			return;
 		}
 		skyphusion_ai_gateway_mark( $route, $feature );
@@ -871,7 +882,7 @@ function skyphusion_ai_gateway_log_stored( $original, $posted ) {
  */
 function skyphusion_ai_gateway_route_stored( $original, $posted ) {
 	$previous = '';
-	if ( is_array( $original ) && isset( $original['gateway_route'] ) && 1 === preg_match( '/^[A-Za-z0-9_-]{1,64}$/', (string) $original['gateway_route'] ) ) {
+	if ( is_array( $original ) && isset( $original['gateway_route'] ) && 1 === preg_match( '/^[A-Za-z0-9_-]{1,64}$/D', (string) $original['gateway_route'] ) ) {
 		$previous = (string) $original['gateway_route'];
 	}
 	if ( ! is_array( $posted ) || ! array_key_exists( 'gateway_route', $posted ) ) {
@@ -881,7 +892,7 @@ function skyphusion_ai_gateway_route_stored( $original, $posted ) {
 	if ( '' === $typed ) {
 		return '';
 	}
-	if ( 1 !== preg_match( '/^[A-Za-z0-9_-]{1,64}$/', $typed ) ) {
+	if ( 1 !== preg_match( '/^[A-Za-z0-9_-]{1,64}$/D', $typed ) ) {
 		return $previous;
 	}
 	return $typed;
@@ -1006,7 +1017,7 @@ function skyphusion_ai_field_gateway_retry() {
 	}
 	echo ' /> ' . esc_html__( 'Also send these headers on image and speech calls.', 'skyphusion-ai' ) . '</label></p>';
 	echo '<p class="description">' . esc_html__( 'Image and speech stay off until you turn this on.', 'skyphusion-ai' ) . '</p>';
-	echo '<p class="description">' . esc_html__( 'If the gateway itself refuses a call, calls of that kind go direct to Workers AI for one hour.', 'skyphusion-ai' ) . '</p>';
+	echo '<p class="description">' . esc_html__( 'If the gateway refuses a call with a refusal code, calls of that kind go direct to Workers AI for one hour. Chat calls also do this when the connection fails with no reply. A timeout does not.', 'skyphusion-ai' ) . '</p>';
 }
 
 /**

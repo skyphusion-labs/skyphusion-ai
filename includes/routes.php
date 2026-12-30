@@ -105,6 +105,38 @@ function skyphusion_ai_provider_resolve_credentials( $api_key, $account_id ) {
 }
 
 /**
+ * Route of a post that was given a route or an address.
+ *
+ * An address is accepted in two cases. The current chat route of this site
+ * takes the headers of that route. An address under the Cloudflare account API
+ * is a direct call with no gateway header. Any other address is refused, so the
+ * token does not go to it.
+ *
+ * @param array|string $target     Route, or an address.
+ * @param string       $account_id Account id.
+ * @param string       $gateway_id Saved gateway id.
+ * @return array|WP_Error
+ */
+function skyphusion_ai_provider_post_route( $target, $account_id, $gateway_id ) {
+	if ( is_array( $target ) ) {
+		return $target;
+	}
+	$target = (string) $target;
+	$chat   = skyphusion_ai_provider_route( 'chat', $account_id, $gateway_id );
+	if ( '' !== $target && $chat['url'] === $target ) {
+		return $chat;
+	}
+	if ( 0 === strpos( $target, 'https://api.cloudflare.com/client/v4/accounts/' ) ) {
+		return array(
+			'url'        => $target,
+			'gateway_id' => '',
+			'kind'       => 'run',
+		);
+	}
+	return new WP_Error( 'skyphusion_ai_provider_address', __( 'That is not a Workers AI address of this site. Nothing was sent.', 'skyphusion-ai' ) );
+}
+
+/**
  * The route of one model call. Build it once for each call.
  *
  * The same value goes to the headers, the transport and the failure report.

@@ -1773,7 +1773,7 @@ function skyphusion_ai_assistant_stream_chunk( $chunk ) {
  * once at the end.
  *
  * @param array{url: string, headers: array<string, string>, body: string, model: string} $spec Request.
- * @return array{raw: string, status: int}
+ * @return array{raw: string, status: int, error?: WP_Error}
  */
 function skyphusion_ai_assistant_stream_relay( $spec ) {
 	$GLOBALS['skyphusion_ai_assistant_stream_raw']   = '';
@@ -1799,9 +1799,11 @@ function skyphusion_ai_assistant_stream_relay( $spec ) {
 	$carry    = (string) $GLOBALS['skyphusion_ai_assistant_stream_carry'];
 	unset( $GLOBALS['skyphusion_ai_assistant_stream_raw'], $GLOBALS['skyphusion_ai_assistant_stream_carry'] );
 	if ( is_wp_error( $response ) ) {
+		// The error says if the client gave up waiting. It is never shown.
 		return array(
 			'raw'    => $streamed,
 			'status' => 0,
+			'error'  => $response,
 		);
 	}
 	$status = (int) wp_remote_retrieve_response_code( $response );
@@ -1867,7 +1869,8 @@ function skyphusion_ai_assistant_stream_live( $prompt ) {
 	$status = (int) $relay['status'];
 	if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
 		if ( 0 === $status ) {
-			skyphusion_ai_gateway_note( $spec['route'], 'text', new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) ) );
+			$failed = isset( $relay['error'] ) ? $relay['error'] : new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) );
+			skyphusion_ai_gateway_note( $spec['route'], 'text', $failed );
 		} else {
 			skyphusion_ai_gateway_note(
 				$spec['route'],

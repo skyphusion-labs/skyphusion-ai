@@ -205,13 +205,16 @@ function skyphusion_ai_provider_model_metadata( array $entry ): ModelMetadata {
 /**
  * POST a JSON body. The bearer is the token half of the Connectors key.
  *
- * A caller outside this plugin can pass an address. That call is direct, unless
- * the address is the chat route of this site.
+ * A caller outside this plugin can pass an address. Only two addresses are
+ * accepted: the current chat route of this site, which takes its gateway
+ * headers, and an address under https://api.cloudflare.com/client/v4/accounts/,
+ * which is a direct call. Any other address returns a WP_Error and nothing is
+ * sent.
  *
  * @param AbstractApiBasedModel $model   Model.
  * @param array|string          $route   Route from skyphusion_ai_provider_route(), or an address.
  * @param array                 $payload Request body.
- * @return array{status: int, data: array<string, mixed>|null, body: string, content_type: string}
+ * @return array{status: int, data: array<string, mixed>|null, body: string, content_type: string}|WP_Error
  */
 function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $route, array $payload ) {
 	$url = is_array( $route ) ? (string) $route['url'] : (string) $route;
@@ -243,15 +246,9 @@ function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $route, arra
 		throw new RuntimeException( esc_html__( 'Cloudflare Workers AI is not connected. Add the account ID and the API token on Connectors.', 'skyphusion-ai' ) );
 	}
 
-	if ( ! is_array( $route ) ) {
-		$chat  = skyphusion_ai_provider_route( 'chat', $credentials['account_id'], skyphusion_ai_provider_gateway_from_settings() );
-		$route = $chat['url'] === $url
-			? $chat
-			: array(
-				'url'        => $url,
-				'gateway_id' => '',
-				'kind'       => 'run',
-			);
+	$route = skyphusion_ai_provider_post_route( $route, $credentials['account_id'], skyphusion_ai_provider_gateway_from_settings() );
+	if ( is_wp_error( $route ) ) {
+		return $route;
 	}
 	// The cheaper model at the cap changes the model in a run address.
 	$route['url'] = $url;

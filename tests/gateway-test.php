@@ -384,13 +384,13 @@ expect('a refused connection on a chat call still starts the chat hour', skyphus
 unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down']);
 unset($GLOBALS['cfais_stored']['gateway_timeout'], $GLOBALS['cfais_stored']['gateway_attempts'], $GLOBALS['cfais_stored']['gateway_delay'], $GLOBALS['cfais_stored']['gateway_backoff']);
 skyphusion_ai_gateway_note($cfais_gateway_chat, 'text', $cfais_timeout_error);
-expect('a chat timeout with no retry headers still starts the chat hour', skyphusion_ai_gateway_fallback_active('chat'), true);
+expect('a chat timeout with no retry headers does not start the chat hour', skyphusion_ai_gateway_fallback_active('chat'), false);
 unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down']);
 
 $cfais_retry_help = (string) file_get_contents(dirname(__DIR__) . '/includes/gateway.php');
 expect('the retry help says blank fields send no header', strpos($cfais_retry_help, 'Blank fields send no header.') !== false, true);
 expect('the retry help keeps image and speech off', strpos($cfais_retry_help, 'Image and speech stay off until you turn this on.') !== false, true);
-expect('the retry help keeps the one hour fallback', strpos($cfais_retry_help, 'If the gateway itself refuses a call, calls of that kind go direct to Workers AI for one hour.') !== false, true);
+expect('the retry help keeps the one hour fallback', strpos($cfais_retry_help, 'If the gateway refuses a call with a refusal code, calls of that kind go direct to Workers AI for one hour. Chat calls also do this when the connection fails with no reply. A timeout does not.') !== false, true);
 foreach ($cfais_retry_keys as $cfais_retry_key) {
     if (null === $cfais_retry_prev[$cfais_retry_key]) {
         unset($GLOBALS['cfais_stored'][$cfais_retry_key]);

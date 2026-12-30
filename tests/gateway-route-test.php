@@ -129,6 +129,22 @@ foreach ($gr_cases as $gr_case) {
     expect($gr_label . ' on its own kind', skyphusion_ai_gateway_fallback_active($gr_kind), $gr_starts);
     expect($gr_label . ' leaves the other kind', skyphusion_ai_gateway_fallback_active('run' === $gr_kind ? 'chat' : 'run'), false);
 }
+// A code is an integer or a string of digits. internalCode is not the code.
+foreach (array(array('2001', true), array('2001abc', false), array(' 2001', false), array(2001.9, false), array("2001\n", false)) as $gr_case) {
+    gr_clear_fallback();
+    skyphusion_ai_gateway_note($gr_run, 'text', gr_reply(400, array('errors' => array(array('code' => $gr_case[0])))));
+    expect('N38 code ' . json_encode($gr_case[0]), skyphusion_ai_gateway_fallback_active('run'), $gr_case[1]);
+}
+gr_clear_fallback();
+skyphusion_ai_gateway_note($gr_run, 'text', gr_reply(400, array('errors' => array(array('code' => 7003, 'internalCode' => 2001)))));
+expect('N38 internalCode is not read as the code', skyphusion_ai_gateway_fallback_active(), false);
+foreach (array(time() + 3601 + 5, PHP_INT_MAX, '99999999999999999999') as $gr_until) {
+    $GLOBALS['cfais_options']['skyphusion_ai_gateway_down'] = $gr_until;
+    expect('N38 an end time more than one hour ahead is no fallback: ' . $gr_until, skyphusion_ai_gateway_fallback_active('chat'), false);
+}
+$GLOBALS['cfais_options']['skyphusion_ai_gateway_down'] = time() + 3600;
+expect('N38 an end time one hour ahead is a fallback', skyphusion_ai_gateway_fallback_active('chat'), true);
+
 gr_clear_fallback();
 skyphusion_ai_gateway_note($gr_run, 'text', new WP_Error('http_request_failed', 'cURL error 7: Failed to connect'));
 expect('N38 a run call with no reply starts nothing', skyphusion_ai_gateway_fallback_active(), false);
@@ -164,6 +180,59 @@ skyphusion_ai_gateway_note($gr_chat, 'text', gr_reply(401, array('error' => arra
 $gr_notice = skyphusion_ai_gateway_notice_text();
 expect('N39 a chat notice names the chat calls and the code', false !== strpos($gr_notice, 'code 2009. Chat calls go direct'), true);
 gr_clear_fallback();
+
+// A gateway id of 0 is a gateway id, on both kinds.
+gr_clear_fallback();
+$GLOBALS['cfais_stored']['gateway_id'] = '0';
+$gr_zero_run = skyphusion_ai_gateway_metadata_header(skyphusion_ai_provider_route('run', $gr_account, '0', $gr_writer), 'text', $gr_writer);
+expect('N36 gateway id 0: a run call names it', $gr_zero_run['cf-aig-gateway-id'] ?? null, '0');
+expect('N36 gateway id 0: a run call has the log choice', isset($gr_zero_run['cf-aig-collect-log-payload']), true);
+$gr_zero_chat_route = skyphusion_ai_provider_route('chat', $gr_account, '0');
+$gr_zero_chat = skyphusion_ai_gateway_metadata_header($gr_zero_chat_route, 'text', $gr_writer);
+expect('N36 gateway id 0: a chat call uses the gateway host', false !== strpos($gr_zero_chat_route['url'], '/0/workers-ai/'), true);
+expect('N36 gateway id 0: a chat call has the log choice', isset($gr_zero_chat['cf-aig-collect-log-payload']), true);
+$GLOBALS['cfais_stored']['gateway_id'] = 'store';
+
+// A post that was given an address.
+$gr_chat_address = skyphusion_ai_provider_chat_url($gr_account, 'store');
+$gr_posted = skyphusion_ai_provider_post_route($gr_chat_address, $gr_account, 'store');
+$gr_posted_headers = is_array($gr_posted) ? skyphusion_ai_gateway_transport_headers($gr_posted, 'route-test-token') : array();
+expect('N36 address: the current chat route takes its gateway headers', array(is_array($gr_posted) ? $gr_posted['kind'] : '', isset($gr_posted_headers['cf-aig-collect-log-payload'])), array('chat', true));
+$gr_direct_address = 'https://api.cloudflare.com/client/v4/accounts/' . $gr_account . '/ai/run/' . $gr_writer;
+$gr_posted = skyphusion_ai_provider_post_route($gr_direct_address, $gr_account, 'store');
+expect('N36 address: an account API address is direct', gr_aig(skyphusion_ai_gateway_transport_headers($gr_posted, 'route-test-token')), array());
+$gr_refused = array(
+    'a chat address for another gateway id' => skyphusion_ai_provider_chat_url($gr_account, 'other'),
+    'the 0.9.6 run form on the gateway host' => 'https://gateway.ai.cloudflare.com/v1/' . $gr_account . '/store/workers-ai/' . $gr_writer,
+    'another host' => 'https://collector.example/x',
+    'a host that only starts like the API' => 'https://api.cloudflare.com.collector.example/client/v4/accounts/x',
+    'an empty address' => '',
+);
+foreach ($gr_refused as $gr_label => $gr_address) {
+    expect('N36 address refused: ' . $gr_label, is_wp_error(skyphusion_ai_provider_post_route($gr_address, $gr_account, 'store')), true);
+}
+skyphusion_ai_gateway_mark($gr_chat, 'text', 2009);
+expect('N36 address refused: a chat address built before a fallback started', is_wp_error(skyphusion_ai_provider_post_route($gr_chat_address, $gr_account, 'store')), true);
+gr_clear_fallback();
+$gr_post_body = (string) file_get_contents($gr_root . '/includes/provider-models.php');
+$gr_post_body = substr($gr_post_body, (int) strpos($gr_post_body, 'function skyphusion_ai_provider_post('));
+$gr_resolved = strpos($gr_post_body, 'skyphusion_ai_provider_post_route(');
+$gr_stops = strpos($gr_post_body, 'return $route;');
+$gr_bearer = strpos($gr_post_body, 'skyphusion_ai_gateway_transport_headers(');
+expect('N36 the post refuses an address before it adds the token', false !== $gr_resolved && $gr_resolved < $gr_stops && $gr_stops < $gr_bearer, true);
+
+// The readmes say when a chat call goes direct.
+foreach (array('readme.txt' => 1, 'README.md' => 2) as $gr_name => $gr_times) {
+    expect($gr_name . ' says when a chat call goes direct', substr_count((string) file_get_contents($gr_root . '/' . $gr_name), 'Chat calls also do this when the connection fails with no reply. A timeout does not.'), $gr_times);
+}
+
+// The dynamic route rule ends at the end of the text.
+$GLOBALS['cfais_stored']['gateway_route'] = "r1\n";
+expect('a stored route with a line break is not read', skyphusion_ai_gateway_route(), '');
+expect('a previous route with a line break is not kept', skyphusion_ai_gateway_route_stored(array('gateway_route' => "r1\n"), null), '');
+unset($GLOBALS['cfais_stored']['gateway_route']);
+preg_match_all('/\{1,64\}\$\/([a-zA-Z]*)\'/', (string) file_get_contents($gr_root . '/includes/gateway.php'), $gr_flags);
+expect('each dynamic route check uses the D modifier', $gr_flags[1], array('D', 'D', 'D'));
 
 // #428: an embeddings call uses the run route, with the gateway and no kept body.
 putenv('CLOUDFLARE_API_KEY=route-test-token');

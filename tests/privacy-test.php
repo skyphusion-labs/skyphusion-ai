@@ -172,6 +172,10 @@ privacy_expect('privacy: no gateway, no export sentence', strpos($plain, 'export
 privacy_for(array('gateway_id' => 'gw', 'gateway_collect' => 'false'));
 $privacy_whole = $GLOBALS['privacy_added'][0][1];
 privacy_expect('privacy: the owner note names the Logpush job', strpos($privacy_whole, 'Check if your gateway has a Logpush job.') !== false, true);
+privacy_expect('privacy: the owner note names the host of each call', strpos($privacy_whole, 'chat calls go to the host of Cloudflare AI Gateway. Embedding, text tool, image and speech calls go to api.cloudflare.com and name the gateway.') !== false, true);
+$privacy_zero = privacy_for(array('gateway_id' => '0', 'gateway_collect' => 'false'));
+privacy_expect('privacy: a gateway id of 0 is a gateway', strpos($privacy_zero, 'go through Cloudflare AI Gateway') !== false, true);
+privacy_for(array('gateway_id' => 'gw', 'gateway_collect' => 'false'));
 privacy_expect('privacy: Logpush is for the owner only', strpos(privacy_public($privacy_whole), 'Logpush'), false);
 
 // The readmes cover the plugin calls and the Worker calls.
