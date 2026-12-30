@@ -58,7 +58,7 @@ See [A removed page can stay in answers](worker.md#a-removed-page-can-stay-in-an
 `wp skyphusion-ai embed estimate` prints passages, neurons, days, and stored dimensions.
 It does not call the model.
 A post is split into passages of about 500 characters with a short overlap before Vectorize stores it.
-A post has no text when its chosen fields hold only HTML comments, tags that show nothing and white space. It is not stored. A later save or reconcile removes it from the index.
+A post has no text when its chosen fields hold only HTML comments, tags that show nothing and white space. It is not stored. A later save or reconcile removes it from the index. A dynamic block is saved as a comment only. So a post whose fields hold only dynamic blocks (a synced pattern, a query loop, a cart block) has no entry when the title is not in the chosen fields or is empty. An old entry of such a post goes at the next save or the next reconcile.
 
 `wp skyphusion-ai embed run` stores the posts that changed.
 Each stored entry holds the key of the Site Address, and the plugin saves that key with its record of the post.
