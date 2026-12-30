@@ -61,6 +61,9 @@ function skyphusion_ai_privacy_text() {
 		} else {
 			$text[] = esc_html__( 'The Worker asks AI Gateway not to collect a log of these calls.', 'skyphusion-ai' );
 		}
+		// A log choice does not stop a billing entry or a Logpush job.
+		$text[] = esc_html__( 'For some paid calls, Cloudflare can still keep a log entry when the Worker asked for none. That entry does not hold your question or the answer.', 'skyphusion-ai' );
+		$text[] = esc_html__( 'The site owner can also set Cloudflare to export AI Gateway logs. The export can hold your question, earlier questions and answers in an encrypted copy that the site owner can open, also for calls that the Worker asked AI Gateway not to log.', 'skyphusion-ai' );
 
 		$cache = isset( $saved['gateway_cache'] ) ? (string) $saved['gateway_cache'] : '';
 		if ( '3600' === $cache ) {
@@ -76,6 +79,7 @@ function skyphusion_ai_privacy_text() {
 		}
 
 		$notes[] = esc_html__( 'Check the log and cache settings of your gateway in the Cloudflare dashboard.', 'skyphusion-ai' );
+		$notes[] = esc_html__( 'Check if your gateway has a Logpush job. It exports the encrypted requests and responses, also when log collection is off. With no Logpush job, you can remove the sentences about the export.', 'skyphusion-ai' );
 	}
 
 	$text[] = esc_html__( 'If you are signed in and use member search, this website sends your search words to the same Worker.', 'skyphusion-ai' );

@@ -88,7 +88,7 @@ What is sent and when: the plugin sends a request only when a feature that you t
 
 What it is: an optional proxy for the same Workers AI calls. It can log, cache and limit those calls. Host: gateway.ai.cloudflare.com.
 
-What is sent and when: only when you save a gateway id. The same Workers AI requests then go to this host instead of api.cloudflare.com. Each request also sends a tag with the site, the feature, the model, the user id, and the tool. A visitor sends an empty user id. The tag does not contain the prompt. Prompts are logged only when you turn on logging in your gateway.
+What is sent and when: only when you save a gateway id. The same Workers AI requests then go to this host instead of api.cloudflare.com. Each request also sends a tag with the site, the feature, the model, the user id, and the tool. A visitor sends an empty user id. The tag does not contain the prompt. With Log prompts off, the plugin and the assistant Worker ask AI Gateway not to store the prompt or the response. With Log prompts on, AI Gateway can store them. For the calls of the plugin, your gateway settings still decide if there is a log entry. The assistant Worker asks for a log also when logging is off in your gateway, and it uses the choice from its last deploy. For embeddings, both always ask AI Gateway not to store the text. AI Gateway can still keep a log entry with no prompt and no response. Calls paid through Unified Billing are always logged that way. A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.
 
 These Workers AI calls use this gateway when you save a gateway id.
 The calls are the AI Client, the PHP assistant, embeddings, and backfill.

@@ -159,6 +159,29 @@ privacy_expect('privacy: log collection off does not say on', strpos($off, 'Log 
 privacy_expect('privacy: a skipped cache is said', strpos($off, 'not to use its cache') !== false, true);
 privacy_expect('privacy: a route names another provider', strpos($off, 'another AI provider') !== false, true);
 
+// Issues #402 and #407. A log choice does not stop a billing entry or a Logpush job.
+foreach (array('on' => $on, 'off' => $off) as $privacy_choice => $privacy_said) {
+    foreach (array(
+        'For some paid calls, Cloudflare can still keep a log entry when the Worker asked for none. That entry does not hold your question or the answer.',
+        'The site owner can also set Cloudflare to export AI Gateway logs. The export can hold your question, earlier questions and answers in an encrypted copy that the site owner can open, also for calls that the Worker asked AI Gateway not to log.',
+    ) as $needed) {
+        privacy_expect('privacy: log collection ' . $privacy_choice . ' says: ' . $needed, strpos($privacy_said, htmlspecialchars($needed, ENT_QUOTES, 'UTF-8')) !== false, true);
+    }
+}
+privacy_expect('privacy: no gateway, no export sentence', strpos($plain, 'export'), false);
+privacy_for(array('gateway_id' => 'gw', 'gateway_collect' => 'false'));
+$privacy_whole = $GLOBALS['privacy_added'][0][1];
+privacy_expect('privacy: the owner note names the Logpush job', strpos($privacy_whole, 'Check if your gateway has a Logpush job.') !== false, true);
+privacy_expect('privacy: Logpush is for the owner only', strpos(privacy_public($privacy_whole), 'Logpush'), false);
+
+// The readmes cover the plugin calls and the Worker calls.
+$privacy_readme = (string) file_get_contents(dirname(__DIR__) . '/readme.txt');
+privacy_expect('privacy: readme.txt does not say that only the gateway setting logs prompts', strpos($privacy_readme, 'Prompts are logged only when'), false);
+privacy_expect('privacy: readme.txt names Logpush', strpos($privacy_readme, 'A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.') !== false, true);
+$privacy_readme_md = (string) file_get_contents(dirname(__DIR__) . '/README.md');
+privacy_expect('privacy: README.md does not say that embedding calls log no prompts', strpos($privacy_readme_md, 'Embedding calls do not log prompts.'), false);
+privacy_expect('privacy: README.md names Logpush', strpos($privacy_readme_md, 'A Logpush job on the gateway exports the encrypted text of all model calls, whatever the choice is.') !== false, true);
+
 $default = privacy_for(array('gateway_id' => 'gw', 'gateway_cache' => ''));
 privacy_expect('privacy: an unset cache names the gateway settings', strpos($default, 'cache settings of the gateway apply') !== false, true);
 
