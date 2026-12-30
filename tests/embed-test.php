@@ -218,6 +218,11 @@ class Cfais_Meta_Db
     public $last_error = '';
     public $posts = 'wp_posts';
     public $options = 'wp_options';
+    public $terms = 'wp_terms';
+    public $term_taxonomy = 'wp_term_taxonomy';
+    public $term_relationships = 'wp_term_relationships';
+    /** The queries of the plugin for the term tables. */
+    public $term_counts = 0;
     public $ids = array();
     public $queries = array();
     private $args = array();
@@ -230,11 +235,29 @@ class Cfais_Meta_Db
     {
         return $text;
     }
+    /** The query for the row of one post fails. */
+    public $row_fails = false;
+    /** The count of rows with one post id. A key that holds null is a row that cannot be loaded. */
+    public function get_var($query)
+    {
+        if (strpos($query, 'SELECT COUNT(*) FROM wp_term_relationships') === 0) {
+            ++$this->term_counts;
+            $fails = !empty($GLOBALS['cfais_wp_term_count_fail']);
+            $this->last_error = $fails ? 'the terms are not known' : '';
+            return $fails ? null : (string) count($GLOBALS['cfais_wp_terms'][(int) $this->args[0]][$this->args[1]] ?? array());
+        }
+        if (strpos($query, 'SELECT COUNT(*) FROM wp_posts') !== 0) {
+            return null;
+        }
+        $this->last_error = $this->row_fails ? 'the post is not known' : '';
+        return $this->row_fails ? null : (string) (int) array_key_exists((int) $this->args[0], (array) ($GLOBALS['cfais_posts_by_id'] ?? array()));
+    }
     /** The waiting removals, with an id that stays the same for each name. */
     public function get_results($query)
     {
         ++$this->lists;
-        $this->last_error = 'the order is not known' === $this->last_error ? '' : $this->last_error;
+        // As core: a new query drops the error of the one before.
+        $this->last_error = in_array($this->last_error, array('the order is not known', 'the records are not known'), true) ? '' : $this->last_error;
         $names = $this->get_col($query);
         $ids = array_intersect_key($GLOBALS['cfais_option_ids'] ?? array(), array_flip($names));
         foreach ($names as $name) {
@@ -831,6 +854,25 @@ if (!function_exists('get_the_terms')) {
     function get_the_terms($post_id, $taxonomy)
     {
         $GLOBALS['cfais_wp_term_calls'][] = $taxonomy;
+        // A cached list is used as it is. Core also caches the empty list of a failed
+        // query, and a later query clears the database error.
+        if (isset($GLOBALS['cfais_wp_term_cache'][(int) $post_id][$taxonomy])) {
+            $cached = $GLOBALS['cfais_wp_term_cache'][(int) $post_id][$taxonomy];
+            return array() === $cached ? false : $cached;
+        }
+        // As core: WP_Error for a read that fails, or false with a database error.
+        $fail = $GLOBALS['cfais_wp_term_fail'][$taxonomy] ?? '';
+        if ('error' === $fail) {
+            return new WP_Error('db_query_error', 'The terms could not be read.');
+        }
+        // A filter of the site that hides the terms, with no failure.
+        if ('hidden' === $fail) {
+            return false;
+        }
+        if ('database' === $fail) {
+            $GLOBALS['wpdb']->last_error = 'the terms are not known';
+            return false;
+        }
         $rows = isset($GLOBALS['cfais_wp_terms'][(int) $post_id][$taxonomy]) ? $GLOBALS['cfais_wp_terms'][(int) $post_id][$taxonomy] : array();
         if (array() === $rows) {
             return false;
@@ -840,6 +882,14 @@ if (!function_exists('get_the_terms')) {
             $terms[] = (object) array('slug' => $slug, 'name' => ucfirst($slug), 'taxonomy' => $taxonomy);
         }
         return $terms;
+    }
+}
+if (!function_exists('clean_object_term_cache')) {
+    function clean_object_term_cache($object_ids, $object_type)
+    {
+        foreach ((array) $object_ids as $id) {
+            unset($GLOBALS['cfais_wp_term_cache'][(int) $id]);
+        }
     }
 }
 function embed_wp_post($id, $type, $title)

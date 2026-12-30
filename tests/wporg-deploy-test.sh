@@ -227,6 +227,14 @@ check "no svn call passes --password on a command line" "$(grep -v '^ *#' "$SCRI
 check "the script never turns tracing on" "$(grep -v '^ *#' "$SCRIPT" | grep -cE '^ *set -[a-z]*x')" "0"
 check "the password goes in on stdin" "$(grep -c -- '--password-from-stdin' "$SCRIPT")" "1"
 
+# 10. The deploy job retries the gitleaks download as ci.yml does (issue #422).
+retry_flags() {
+    grep -F 'curl -fsSL' "$ROOT/.github/workflows/$1" | grep -F 'gitleaks/releases/download' |
+        grep -oE -- '--(retry[a-z-]*|max-time)( [0-9]+)?' | tr '\n' ' '
+}
+check "ci.yml retries the gitleaks download" "$([[ -n "$(retry_flags ci.yml)" ]] && echo yes || echo no)" "yes"
+check "wporg-deploy.yml retries it the same way" "$(retry_flags wporg-deploy.yml)" "$(retry_flags ci.yml)"
+
 echo "$CHECKS checks, $FAILS failed"
 [[ "$FAILS" -eq 0 ]] || exit 1
 echo "all passed"
