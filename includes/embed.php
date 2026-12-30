@@ -4796,7 +4796,8 @@ function skyphusion_ai_embed_admin_allowed() {
  * @return void
  */
 function skyphusion_ai_embed_render_schema_notice( $estimate ) {
-	if ( ! function_exists( 'esc_html' ) || ! skyphusion_ai_embed_schema_behind() ) {
+	// A rebuild of an index with a refused name stores nothing.
+	if ( ! function_exists( 'esc_html' ) || ! skyphusion_ai_embed_schema_behind() || '' !== skyphusion_ai_embed_name_refused() ) {
 		return;
 	}
 	echo '<div class="notice notice-warning inline skyphusion-ai-embed-schema">';
@@ -4867,7 +4868,7 @@ function skyphusion_ai_embed_render() {
 		wp_nonce_field( 'skyphusion_ai_embed_save' );
 	}
 	echo '<p><label>' . esc_html__( 'Index name', 'skyphusion-ai' ) . ' ';
-	echo '<input type="text" name="skyphusion_ai_embed_index" value="' . esc_attr( (string) $config['index'] ) . '" /></label></p>';
+	echo '<input type="text" id="skyphusion-ai-embed-index" name="skyphusion_ai_embed_index" value="' . esc_attr( (string) $config['index'] ) . '" /></label></p>';
 	echo '<p><label><input type="checkbox" name="skyphusion_ai_related" value="1"';
 	if ( ! empty( $config['related'] ) ) {
 		echo ' checked="checked"';
@@ -5052,6 +5053,7 @@ function skyphusion_ai_embed_handle_run() {
 	if ( isset( $result['state'] ) && 'busy' === $result['state'] ) {
 		skyphusion_ai_embed_busy_flag();
 	}
+	skyphusion_ai_embed_refused_flag( $result );
 	skyphusion_ai_embed_redirect();
 }
 
@@ -5067,7 +5069,7 @@ function skyphusion_ai_embed_handle_rebuild() {
 	check_admin_referer( 'skyphusion_ai_embed_rebuild' );
 	if ( skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		if ( skyphusion_ai_embed_rebuild_start() ) {
-			skyphusion_ai_embed_step_now();
+			skyphusion_ai_embed_refused_flag( skyphusion_ai_embed_step_now() );
 		} else {
 			skyphusion_ai_embed_busy_flag();
 		}

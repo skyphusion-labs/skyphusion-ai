@@ -46,6 +46,14 @@ If the reply to a store is lost, the plugin records that the index may hold the 
 A later removal then deletes it.
 A move to another index stops at the start when the site stores through the Workers for Platforms bridge.
 
+Cloudflare Vectorize accepts a delete and applies it later.
+So a page can stay in answers for some minutes after it is a draft, private or deleted.
+The assistant Worker can still name its title in that time.
+In one run of a live test on 2026-12-29, on one test account, this took more than 5 minutes.
+No upper limit is known. One run does not give a usual time.
+If a page must not stay in answers of the Worker, remove the Worker. That stops its answers at once.
+See [A removed page can stay in answers](worker.md#a-removed-page-can-stay-in-answers).
+
 `wp skyphusion-ai embed estimate` prints passages, neurons, days, and stored dimensions.
 It does not call the model.
 A post is split into passages of about 500 characters with a short overlap before Vectorize stores it.

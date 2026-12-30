@@ -23,7 +23,14 @@ The embedding call and the rate limit still apply.
 When the Worker cannot search, for example when the index does not exist, it answers with status 503.
 The chat shows "The assistant cannot search this site now. Try again later."
 Member search then reports that it is not available. It does not report an empty list.
-The Worker sends both messages in English.
+When the text model call fails before the answer starts, the Worker answers with status 503.
+The chat shows "The assistant cannot answer now. Try again later."
+The Worker does not make the call again. The request still counts for the rate limit.
+When the answer stops after it started, the chat shows the part that came.
+It then shows "The assistant did not finish the answer. Try again later."
+The browser does not send that part as an earlier turn.
+The same applies when the model sends an error inside the answer, or sends no text.
+The chat shows these messages in English.
 A product answer shows the image, the SKU, the stock status, and the managed count.
 The answer links to the product.
 It does not add the product to the cart.
@@ -66,8 +73,22 @@ Cache follows the cache choice at deploy time.
 A cache value of 1 sets 3600 seconds.
 A cache value of 0 skips the cache.
 A missing choice adds no cache field.
-Text calls store the request body only when Log prompts is on.
-Embedding calls do not store the request body.
+With a saved gateway id, each call also sends a log choice, `collectLog`.
+For a text call, it is true only when Log prompts is on.
+For an embedding call, it is false.
+The choice replaces the log setting of the gateway for that call.
+With true, AI Gateway stores a log of the call. A log can hold the prompt and the response.
+With false, AI Gateway stores no log entry for the call, and so no request or response body.
+A Logpush job on the gateway is different. It exports logs whatever the log choice is.
+The export holds the encrypted request and response bodies, also when Log prompts is off.
+Cloudflare names two exceptions for the stored log.
+A request paid through Unified Billing or through Machine Payments (x402) is always logged.
+That log holds metadata and billing details, and no request or response body.
+A Workers AI call is paid that way when the gateway uses Unified billing for Workers AI.
+With no saved gateway id, the Worker sends no log choice.
+This follows the Cloudflare pages on [logging](https://developers.cloudflare.com/ai-gateway/observability/logging/)
+and on [Logpush](https://developers.cloudflare.com/ai-gateway/observability/logging/logpush/).
+It was not checked against a live gateway.
 A later gateway or model change does not update a live Worker.
 The settings screen says when that Worker is behind.
 Deploy the Worker again to send the new values.
@@ -219,6 +240,17 @@ Do not build `WP_HOME` from the Host header of the request.
 The Worker accepts the chat only from pages with the same scheme as your Site Address.
 If the Site Address starts with http, the chat works only on http pages.
 The deploy says this when it succeeds.
+The plugin reads the saved Site Address, which is the value that the deploy sends to the Worker.
+If that address does not use https, the settings screen and the deploy also show a warning.
+WP-CLI shows the same warning. The plugin warns only. It does not stop the deploy, so a local test site can go on.
+The hourly task sends the Worker secret to your site. On http, the secret is not encrypted on the way.
+A person who reads it can call the two task routes of your site, `backfill-next` and `backfill-save`.
+That person can read the next task.
+That person can save a short description or image alternative text on any post where that field is empty.
+That person can also call the page lookup of your Worker, which has no rate limit.
+A deploy that succeeds makes a new secret.
+Set the Site Address to the final https address of your site.
+A redirect can change the POST request of the hourly task.
 
 If the Site Address changes from http to https, the site stops using the Worker until you deploy again.
 A notice tells you to deploy.
@@ -247,15 +279,26 @@ The site then keeps the state from before that try.
 After each other failed reply, or no reply, the warning stays.
 The warning changes nothing else. A deploy and a removal still read the live Worker.
 
+## A removed page can stay in answers
+
+Cloudflare Vectorize accepts a delete and applies it later.
+So a page can stay in answers for some minutes after it is a draft, private or deleted.
+The assistant Worker can still name its title in that time.
+In one run of a live test on 2026-12-29, on one test account, this took more than 5 minutes.
+No upper limit is known. One run does not give a usual time.
+The Worker does not check the page with your site.
+If a page must not stay in its answers, remove the Worker. That stops its answers at once.
+The assistant on your site then answers, and it checks each post before it shows it.
+
 ## Upgrade and removal
 
 A plugin update, a reset or a changed setting does not change a live Worker.
 The old script and its values stay live until you deploy again or remove it.
 The site sends visitors and member search only to a Worker that this version, or a later one, deployed for the present Site Address.
 The settings screen says when the live Worker is behind.
-A Worker that version 0.9.2, 0.9.3 or 0.9.4 deployed stays in use after an update.
+A Worker that version 0.9.2 to 0.9.5 deployed stays in use after an update.
 The settings screen says that it is behind.
-It does not give the answers for a missing page or a missing index until you deploy again.
+It gets the changes of the Worker script only when you deploy again.
 
 To remove the Worker, select Remove the Worker on the settings screen.
 You can also run `wp skyphusion-ai worker remove`.
@@ -279,7 +322,10 @@ If the Worker is gone, the removal is done.
 If the Worker is still there, the message says so.
 If the plugin cannot check, the message says that the Worker may be deleted. The saved record stays.
 Then select Remove the Worker again.
-If Cloudflare refuses the delete, the message gives the error code only.
+If Cloudflare refuses the read or the delete, the message gives fixed text and the error code only.
+A message with no error code does not name one.
+If the reply to the delete is lost and the Worker on the account then serves another site, the plugin cannot tell if the delete worked.
+The message says so, and the saved record stays.
 The saved address is cleared only when Cloudflare confirms the removal, or says that there is no such Worker.
 The button works with no saved address, because an older version could reset the address and leave the Worker live.
 

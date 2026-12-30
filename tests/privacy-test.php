@@ -137,6 +137,10 @@ foreach (array(
     privacy_expect('privacy: the text says: ' . $needed, strpos($plain, $needed) !== false, true);
 }
 
+// Issue #328. The form sends nothing when the script does not run.
+privacy_expect('privacy: without the script the question is not sent', strpos($plain, 'If that script does not run, your question does not leave your browser.') !== false, true);
+privacy_expect('privacy: the text does not put the question in the page address', strpos($plain, 'page address'), false);
+
 // The browser script holds no store. The text says so.
 $edge = (string) file_get_contents(dirname(__DIR__) . '/assets/js/assistant-edge.js');
 privacy_expect('privacy: the browser script uses no cookie or storage', preg_match('/cookie|localStorage|sessionStorage|indexedDB/i', $edge), 0);

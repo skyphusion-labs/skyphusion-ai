@@ -43,7 +43,8 @@ add_filter(
 					'dimensions' => 1024,
 					'metric'     => 'cosine',
 				),
-				'description' => skyphusion_ai_embed_mark(),
+				// The upgrade step runs an old plugin that does not have the mark.
+				'description' => function_exists( 'skyphusion_ai_embed_mark' ) ? skyphusion_ai_embed_mark() : '',
 				'created_on'  => '2026-01-01T00:00:00.000000Z',
 			);
 		}

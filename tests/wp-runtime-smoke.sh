@@ -101,6 +101,11 @@ grep -qx 'network=0' <<<"$smoke"
 grep -qx "state=$client" <<<"$smoke"
 test "$(wp core version)" = "$wordpress"
 
+# WP-CLI can read the synopsis of every command of the plugin.
+synopsis="$(wp eval-file "$root/tests/runtime-cli-synopsis.php")" || { printf '%s\n' "$synopsis"; exit 1; }
+printf '%s\n' "$synopsis"
+grep -qx 'synopsis cases done' <<<"$synopsis"
+
 # Image events against a stand-in for Cloudflare. No request leaves the machine.
 mkdir -p "$site/wp-content/mu-plugins"
 cp "$root/tests/runtime-fake-cloudflare.php" "$site/wp-content/mu-plugins/"
