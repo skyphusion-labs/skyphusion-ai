@@ -151,4 +151,16 @@ $GLOBALS['cfais_body_from_request'] = static function () use ($mv_sent_long) {
 mv_run();
 $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
 expect('408 the record is cut before the request of a move', $GLOBALS['mv_at_upsert'] ?? 'not sent', '600:' . $mv_long_count);
+// The first call that cannot read or remove the record stops the move of that post.
+mv_fresh();
+$GLOBALS['wpdb'] = new Pl_Record_Db();
+$GLOBALS['cfais_posts_by_id'][1091] = $mv_long;
+skyphusion_ai_embed_sync_post($mv_long);
+update_option($mv_sent_long, '0123456789abcdef:600:1');
+$GLOBALS['pl_fail_read'] = true;
+$GLOBALS['pl_no_delete'] = true;
+$GLOBALS['pl_log'] = array();
+mv_run();
+$GLOBALS['pl_no_delete'] = false;
+expect('408 with a record that cannot be read or removed, a move sends nothing', array(pl_sent('upsert'), pl_held('a:new-index')), array(array(), array()));
 $GLOBALS['wpdb'] = $mv_plain_db;

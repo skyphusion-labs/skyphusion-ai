@@ -2202,9 +2202,10 @@ function skyphusion_ai_embed_remove( $post_id, $config, $credentials, $row = nul
 			continue;
 		}
 		$count   = max( $place['count'], skyphusion_ai_embed_pending_count( $post_id, $place['account'], $place['index'] ) );
+		$open    = skyphusion_ai_embed_store_open( $post_id, $place['account'], $place['index'], isset( $before[ $at ] ) ? $place : null );
 		$result  = skyphusion_ai_embed_delete_passages( $post_id, $count, $place['account'], $place['index'], $credentials['token'] );
-		$written = 'missing' !== $result && ( 'removed' !== $result || ( isset( $before[ $at ] ) && '' === $place['hash'] && empty( $place['emptied'] ) ) );
-		$waits   = $written && skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $count );
+		$written = 'missing' !== $result && ( 'removed' !== $result || $open );
+		$waits   = $written && skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $count, array(), '', 'removed' !== $result && $open );
 		if ( 'removed' === $result || 'missing' === $result ) {
 			$deleted = true;
 
@@ -2343,7 +2344,6 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 			$mine = skyphusion_ai_embed_sent_value( $top, $from );
 			if ( '' === $old ) {
 				$claimed = 1 === skyphusion_ai_embed_lock_insert( $db, $mine, $name );
-				skyphusion_ai_embed_sent_uncache( $name );
 			} else {
 				$claimed = skyphusion_ai_embed_sent_change( $db, $name, $old, $mine );
 			}
@@ -2385,7 +2385,6 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 			}
 			if ( '' !== $mine ) {
 				skyphusion_ai_embed_lock_delete( $db, $mine, $name );
-				skyphusion_ai_embed_sent_uncache( $name );
 			}
 			return 'missing';
 		}
@@ -2397,7 +2396,6 @@ function skyphusion_ai_embed_delete_ids( $ids, $account, $index, $token, $post_i
 	}
 	if ( '' !== $mine ) {
 		skyphusion_ai_embed_lock_delete( $db, $mine, $name );
-		skyphusion_ai_embed_sent_uncache( $name );
 	}
 	return 'removed';
 }
@@ -2467,21 +2465,7 @@ function skyphusion_ai_embed_sent_parse( $value ) {
  */
 function skyphusion_ai_embed_sent_change( $db, $name, $old, $value ) {
 	$changed = 1 === (int) $db->query( $db->prepare( "UPDATE {$db->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $name, $old ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	skyphusion_ai_embed_sent_uncache( $name );
 	return $changed;
-}
-
-/**
- * Drop the cached copies of a record after a direct query.
- *
- * @param string $name Option name.
- * @return void
- */
-function skyphusion_ai_embed_sent_uncache( $name ) {
-	if ( function_exists( 'wp_cache_delete' ) ) {
-		wp_cache_delete( $name, 'options' );
-		wp_cache_delete( 'notoptions', 'options' );
-	}
 }
 
 /**
@@ -2514,7 +2498,6 @@ function skyphusion_ai_embed_sent_stored( $post_id, $account, $index, $count ) {
 		return true;
 	}
 	$removed = false !== $db->query( $db->prepare( "DELETE FROM {$db->options} WHERE option_name = %s", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	skyphusion_ai_embed_sent_uncache( $name );
 	return $removed;
 }
 
@@ -2844,9 +2827,54 @@ function skyphusion_ai_embed_removal_pending( $post_id, $count ) {
 		if ( '' === $place['account'] ) {
 			skyphusion_ai_embed_pending_write( $post_id, '', $index, $place['count'], $place['absent'] );
 		} else {
-			skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $place['count'] );
+			$open = skyphusion_ai_embed_store_open( $post_id, $place['account'], $place['index'], $place );
+			skyphusion_ai_embed_pending_write( $post_id, $place['account'], $place['index'], $place['count'], array(), '', $open );
 		}
 	}
+}
+
+/**
+ * True when a store of a place can still be open, or can have left a record of
+ * a large delete that is not true. A delete that passes is then not the last
+ * one. That is a place with no hash that no removal emptied, or a waiting row
+ * that says so, also after its place is gone.
+ *
+ * @param int                       $post_id Post id.
+ * @param string                    $account Account id.
+ * @param string                    $index   Index name.
+ * @param array<string, mixed>|null $place   Place on record, or null with none.
+ * @return bool
+ */
+function skyphusion_ai_embed_store_open( $post_id, $account, $index, $place ) {
+	$row = skyphusion_ai_embed_pending_read( skyphusion_ai_embed_pending_name( $post_id, $account, $index ) );
+	return ! empty( $row['open'] ) || ( null !== $place && '' === $place['hash'] && empty( $place['emptied'] ) );
+}
+
+/**
+ * Forget a place whose delete passed, outside the removal of a whole post.
+ *
+ * With a store that can be open, the waiting row stays for one more delete of
+ * all the passages. When that row is not saved, the place stays too.
+ *
+ * @param int                              $post_id Post id.
+ * @param string                           $account Account id.
+ * @param string                           $index   Index name.
+ * @param int                              $count   Passage count of the delete.
+ * @param array<int, array<string, mixed>> $places  Places read before the delete.
+ * @param bool                             $again   True to delete once more.
+ * @param string                           $name    Option name of the row, or empty for the usual one.
+ * @return void
+ */
+function skyphusion_ai_embed_place_deleted( $post_id, $account, $index, $count, $places, $again, $name = '' ) {
+	if ( '' === $name ) {
+		$name = skyphusion_ai_embed_pending_name( $post_id, $account, $index );
+	}
+	if ( ! $again ) {
+		skyphusion_ai_embed_removal_forget( $name );
+	} elseif ( ! skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, array(), $name, false ) ) {
+		return;
+	}
+	skyphusion_ai_embed_place_drop( $post_id, $account, $index, $places );
 }
 
 /**
@@ -2858,9 +2886,10 @@ function skyphusion_ai_embed_removal_pending( $post_id, $count ) {
  * @param int                $count   Passage count.
  * @param array<int, string> $absent  Places where a read did not find an unknown entry.
  * @param string             $name    Option name, or empty for the usual one.
+ * @param bool|null          $open    True when a store can be open, or null to keep what the row says.
  * @return bool False when a read does not find the row with this count.
  */
-function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, $absent = array(), $name = '' ) {
+function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, $absent = array(), $name = '', $open = null ) {
 	if ( ! function_exists( 'update_option' ) ) {
 		return false;
 	}
@@ -2879,6 +2908,9 @@ function skyphusion_ai_embed_pending_write( $post_id, $account, $index, $count, 
 	}
 	if ( isset( $old['tried'] ) ) {
 		$row['tried'] = (int) $old['tried'];
+	}
+	if ( null === $open ? ! empty( $old['open'] ) : $open ) {
+		$row['open'] = true;
 	}
 	update_option( $name, $row, false );
 	skyphusion_ai_embed_removal_changed();
@@ -3009,12 +3041,20 @@ function skyphusion_ai_embed_removal_send( $row, $here, $ours, $config, $credent
 		wp_cache_delete( $row['post_id'], 'post_meta' );
 	}
 	$places = skyphusion_ai_embed_places( $row['post_id'] );
-	$result = skyphusion_ai_embed_delete_passages( $row['post_id'], $row['count'], $row['account'], $row['index'], $credentials['token'] );
+	$at     = skyphusion_ai_embed_place_at( $places, $row['account'], $row['index'] );
+	$open   = skyphusion_ai_embed_store_open( $row['post_id'], $row['account'], $row['index'], 0 > $at ? null : $places[ $at ] );
+	$count  = max( $row['count'], skyphusion_ai_embed_place_count( $row['post_id'], $row['account'], $row['index'] ) );
+	$result = skyphusion_ai_embed_delete_passages( $row['post_id'], $count, $row['account'], $row['index'], $credentials['token'] );
 	if ( 'removed' === $result || 'missing' === $result ) {
-		skyphusion_ai_embed_removal_forget( $row['name'] );
-		skyphusion_ai_embed_place_drop( $row['post_id'], $row['account'], $row['index'], $places );
-	} elseif ( 'held' !== $result ) {
-		$GLOBALS['skyphusion_ai_embed_refused'][ $row['post_id'] ] = true;
+		skyphusion_ai_embed_place_deleted( $row['post_id'], $row['account'], $row['index'], $count, $places, 'removed' === $result && $open, $row['name'] );
+	} else {
+		// The place can be gone at the next try, so the row keeps this fact.
+		if ( $open ) {
+			skyphusion_ai_embed_pending_write( $row['post_id'], $row['account'], $row['index'], $count, array(), $row['name'], true );
+		}
+		if ( 'held' !== $result ) {
+			$GLOBALS['skyphusion_ai_embed_refused'][ $row['post_id'] ] = true;
+		}
 	}
 	return 'unreached' !== $result;
 }

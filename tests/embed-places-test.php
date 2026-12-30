@@ -926,6 +926,9 @@ skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][
 $GLOBALS['pl_fail'] = array();
 $GLOBALS['pl_index']['a:new-index']['p70'] = array('id' => 'p70');
 skyphusion_ai_embed_retry_removals();
+// The store of the move can be open, so the removal stays for one more delete (issue 408).
+expect('408 the removal of that target stays once more', count(skyphusion_ai_embed_pending_removals()), 1);
+skyphusion_ai_embed_retry_removals();
 expect('N19 a target with no reply is deleted again', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), skyphusion_ai_embed_pending_removals()), array(array(), array('p70'), array()));
 // A delete that Cloudflare rate limits leaves the entry.
 pl_fresh();
@@ -1104,6 +1107,9 @@ skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][
 $GLOBALS['pl_fail'] = array();
 $pl_rows = skyphusion_ai_embed_pending_removals();
 expect('N19 a refused delete of the target waits for the target only', array(count($pl_rows), $pl_rows[0]['index'] ?? '', pl_places(102)), array(1, 'new-index', array('a:new-index:1', 'a:skyphusion-ai:1')));
+skyphusion_ai_embed_retry_removals();
+// The store of the move can be open, so the removal stays for one more delete (issue 408).
+expect('408 the removal of that target stays once more', count(skyphusion_ai_embed_pending_removals()), 1);
 skyphusion_ai_embed_retry_removals();
 expect('N19 and the retry empties the target', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), pl_places(102), skyphusion_ai_embed_pending_removals()), array(array(), array('p102'), array('a:skyphusion-ai:1'), array()));
 // With a current index that the plugin cannot check, the post leaves each place.
@@ -2642,6 +2648,205 @@ skyphusion_ai_embed_removal_ensure();
 $pl_queued = isset($GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()]);
 skyphusion_ai_embed_retry_removals();
 expect('408 a removal that 0.9.5 could not send goes through after the update', array($pl_queued, count($GLOBALS['pl_sizes']), max($GLOBALS['pl_sizes']), pl_left(), pl_places(1), skyphusion_ai_embed_pending_removals()), array(true, 11, 100, 0, array(), array()));
+// M2 of the review: after both record statements of a store fail, the record is not true.
+/** Run $during while the next upsert is on the way. Its delete stops at the second group, and both record statements then fail. */
+function pl_stale_record_store($during)
+{
+    $done = false;
+    $GLOBALS['cfais_body_from_request'] = static function () use ($during, &$done) {
+        $request = $GLOBALS['cfais_last_request'];
+        if (!$done && '/upsert' === substr((string) $request['url'], -7)) {
+            $done = true;
+            $reply = $GLOBALS['pl_answer'];
+            pl_refuse_at(2);
+            $during();
+            $GLOBALS['cfais_body_from_request'] = $reply;
+            $GLOBALS['cfais_last_request'] = $request;
+            $GLOBALS['pl_fail_read'] = true;
+            $GLOBALS['pl_no_delete'] = true;
+        }
+        return $GLOBALS['pl_answer']();
+    };
+}
+function pl_stale_record_done()
+{
+    $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+    $GLOBALS['pl_no_delete'] = false;
+    $GLOBALS['pl_fail_read'] = false;
+}
+/** Retry until no removal waits. The number of runs, at most 30. */
+function pl_runs()
+{
+    $runs = 0;
+    while (array() !== skyphusion_ai_embed_pending_removals() && 30 > $runs) {
+        skyphusion_ai_embed_retry_removals();
+        ++$runs;
+    }
+    return $runs;
+}
+function pl_ids_in($place)
+{
+    return count($GLOBALS['pl_index'][$place] ?? array());
+}
+$pl_long = embed_post(1, '', str_repeat('C ', 100000));
+$pl_long_count = count(skyphusion_ai_embed_passages(skyphusion_ai_embed_text($pl_long, array('title', 'content', 'excerpt'))));
+// The waiting removal of an index that is not in use.
+pl_large($pl_long_count);
+$GLOBALS['cfais_posts_by_id'][1] = $pl_long;
+pl_delete_during_upsert(1, $pl_long_count, 'skyphusion-ai', array('pl_fail_read', 'pl_no_delete'));
+skyphusion_ai_embed_sync_post($pl_long);
+pl_stale_record_done();
+pl_refuse_at(1);
+pl_hide(1);
+pl_index_name('other-index');
+pl_groups();
+skyphusion_ai_embed_retry_removals();
+expect('408 M2 a removal of an index not in use stays once more', array(0 < pl_left(), count(skyphusion_ai_embed_pending_removals()), pl_places(1)), array(true, 1, array()));
+expect('408 M2 and the next run removes all of it', array(pl_runs(), pl_left(), skyphusion_ai_embed_pending_removals()), array(1, 0, array()));
+// The take-back of the target of a move.
+pl_large($pl_long_count);
+$GLOBALS['cfais_posts_by_id'][1] = $pl_long;
+skyphusion_ai_embed_sync_post($pl_long);
+pl_private_on();
+pl_answers(pl_worker_reply('https://other.example', array('new-index')));
+pl_delete_during_upsert(1, $pl_long_count, 'new-index', array('pl_fail_read', 'pl_no_delete'));
+pl_hidden_during(1);
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($pl_long), $pl_created);
+pl_stale_record_done();
+pl_groups();
+expect('408 M2 a take-back of a move target keeps the removal', array(0 < pl_ids_in('a:new-index'), count(skyphusion_ai_embed_pending_removals()), pl_places(1)), array(true, 1, array('a:skyphusion-ai:' . $pl_long_count)));
+expect('408 M2 and the next run empties the target', array(pl_runs(), pl_ids_in('a:new-index'), pl_left(), skyphusion_ai_embed_pending_removals()), array(1, 0, $pl_long_count, array()));
+// The post is deleted for good while the store is on the way, so its places are gone.
+pl_large($pl_long_count);
+$GLOBALS['cfais_posts_by_id'][1] = $pl_long;
+pl_stale_record_store(static function () {
+    skyphusion_ai_embed_on_delete(1);
+    unset($GLOBALS['cfais_posts_by_id'][1], $GLOBALS['cfais_embed_meta'][1]);
+});
+skyphusion_ai_embed_sync_post($pl_long);
+pl_stale_record_done();
+pl_groups();
+$pl_stayed = pl_left();
+$pl_ran = pl_runs();
+expect('408 M2 a post deleted for good during a store is removed in full', array($pl_stayed, $pl_ran, pl_left(), skyphusion_ai_embed_pending_removals()), array(100, 1, 0, array()));
+// A shorter text drops old passages in the same store: that place also gets no hash.
+pl_large($pl_long_count + 50);
+$GLOBALS['cfais_posts_by_id'][1] = $pl_long;
+pl_stale_record_store(static function () {
+});
+skyphusion_ai_embed_sync_post($pl_long);
+pl_stale_record_done();
+expect('408 a shorter store with a record that can be left keeps no hash', skyphusion_ai_embed_place_hash(1, str_repeat('a', 32), 'skyphusion-ai'), '');
+// When the row of the second delete cannot be written, the place stays.
+pl_large(100);
+skyphusion_ai_embed_places_save(1, array(array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'count' => 100, 'hash' => '', 'absent' => array(), 'at' => '1.000000')), skyphusion_ai_embed_places(1));
+$GLOBALS['cfais_option_write_fails'] = skyphusion_ai_embed_pending_name(1, str_repeat('a', 32), 'skyphusion-ai');
+skyphusion_ai_embed_take_back_target(1, array('account_id' => str_repeat('a', 32), 'token' => 'token'), str_repeat('a', 32), 'skyphusion-ai', 100, false);
+unset($GLOBALS['cfais_option_write_fails']);
+expect('408 a take-back that cannot write its row keeps the place', array(pl_left(), pl_places(1)), array(0, array('a:skyphusion-ai:100')));
+// When a store cannot write its place, the row of the take-back says that the store was open.
+pl_large(100);
+skyphusion_ai_embed_places_save(1, array(), skyphusion_ai_embed_places(1));
+$GLOBALS['cfais_meta_write_fails'] = skyphusion_ai_embed_places_key();
+skyphusion_ai_embed_take_back(1, array('account_id' => str_repeat('a', 32), 'token' => 'token'), str_repeat('a', 32), 'skyphusion-ai', 100, false);
+unset($GLOBALS['cfais_meta_write_fails']);
+expect('408 a take-back with no place keeps the removal once more', array(pl_left(), count(skyphusion_ai_embed_pending_removals())), array(0, 1));
+expect('408 and the next run ends it', array(pl_runs(), skyphusion_ai_embed_pending_removals()), array(1, array()));
+// A store that is killed after a delete during it: no statement fails, and the record is not true.
+pl_large($pl_long_count);
+$GLOBALS['cfais_posts_by_id'][1] = $pl_long;
+pl_stale_record_store(static function () {
+    skyphusion_ai_embed_on_delete(1);
+    unset($GLOBALS['cfais_posts_by_id'][1], $GLOBALS['cfais_embed_meta'][1]);
+});
+$pl_dies = $GLOBALS['cfais_body_from_request'];
+$GLOBALS['cfais_body_from_request'] = static function () use ($pl_dies) {
+    $upsert = '/upsert' === substr((string) $GLOBALS['cfais_last_request']['url'], -7);
+    $reply = $pl_dies();
+    if ($upsert) {
+        // Cloudflare applies the write, and the request of the site ends here.
+        throw new RuntimeException('killed');
+    }
+    return $reply;
+};
+try {
+    skyphusion_ai_embed_sync_post($pl_long);
+} catch (RuntimeException $pl_killed) {
+    pl_stale_record_done();
+}
+pl_groups();
+$pl_stayed = pl_left();
+$pl_ran = pl_runs();
+expect('408 after a killed store and a delete for good, nothing stays', array(0 < $pl_stayed, $pl_ran, pl_left(), skyphusion_ai_embed_pending_removals()), array(true, 2, 0, array()));
+// The row keeps the fact of an open store when the post and its places go away later.
+foreach (array('not in use', 'not sent') as $pl_path) {
+    pl_large(100);
+    skyphusion_ai_embed_places_save(1, array(array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'count' => 100, 'hash' => '', 'absent' => array(), 'at' => '1.000000')), skyphusion_ai_embed_places(1));
+    if ('not sent' === $pl_path) {
+        skyphusion_ai_embed_removal_pending(1, 100);
+    } else {
+        skyphusion_ai_embed_pending_write(1, str_repeat('a', 32), 'skyphusion-ai', 100);
+        pl_index_name('other-index');
+        pl_refuse_at(1);
+        skyphusion_ai_embed_retry_removals();
+    }
+    unset($GLOBALS['cfais_posts_by_id'][1], $GLOBALS['cfais_embed_meta'][1]);
+    pl_groups();
+    expect('408 an open store is known after the post is gone, ' . $pl_path, array(pl_runs(), pl_left(), skyphusion_ai_embed_pending_removals()), array(2, 0, array()));
+}
+// A removal from a row with no place that stops once is not sent once more after it passes.
+pl_large(250);
+skyphusion_ai_embed_pending_write(1, str_repeat('a', 32), 'skyphusion-ai', 250);
+unset($GLOBALS['cfais_posts_by_id'][1], $GLOBALS['cfais_embed_meta'][1]);
+pl_refuse_at(2);
+skyphusion_ai_embed_retry_removals();
+pl_groups();
+expect('408 a row with no place ends at the run that passes', array(pl_runs(), pl_left(), skyphusion_ai_embed_pending_removals()), array(1, 0, array()));
+// The waiting removal of an index not in use sends the higher count of the row and the place.
+pl_large(250);
+skyphusion_ai_embed_pending_write(1, str_repeat('a', 32), 'skyphusion-ai', 100);
+pl_index_name('other-index');
+pl_groups();
+pl_runs();
+expect('408 a removal of an index not in use names all passages of the place', array(array_sum($GLOBALS['pl_sizes']), pl_left(), pl_places(1)), array(250, 0, array()));
+// A row is forgotten under the name that it has, also when its data names another place.
+pl_large(5);
+skyphusion_ai_embed_pending_write(1, str_repeat('a', 32), 'skyphusion-ai', 5, array(), skyphusion_ai_embed_pending_name(1, str_repeat('a', 32), 'first-index'));
+pl_index_name('other-index');
+expect('408 a row with another name ends', array(pl_runs(), skyphusion_ai_embed_pending_removals()), array(1, array()));
+// The largest count ends in each of the three paths, with one second for each request.
+foreach (array('remove' => 'skyphusion-ai', 'not in use' => 'other-index', 'take-back' => 'other-index') as $pl_path => $pl_current) {
+    pl_large(10000);
+    skyphusion_ai_embed_places_save(1, array(array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'count' => 10000, 'hash' => '', 'absent' => array(), 'at' => '1.000000')), skyphusion_ai_embed_places(1));
+    pl_index_name($pl_current);
+    $pl_now = 0.0;
+    $GLOBALS['skyphusion_ai_embed_clock'] = static function () use (&$pl_now) {
+        return $pl_now;
+    };
+    pl_groups(static function () use (&$pl_now) {
+        $pl_now += 1.0;
+        return null;
+    });
+    if ('take-back' === $pl_path) {
+        skyphusion_ai_embed_take_back_target(1, array('account_id' => str_repeat('a', 32), 'token' => 'token'), str_repeat('a', 32), 'skyphusion-ai', 10000, false);
+    } else {
+        $GLOBALS['cfais_posts_by_id'][1]['post_status'] = 'private';
+        skyphusion_ai_embed_removal_pending(1, 10000);
+    }
+    $pl_ran = pl_runs();
+    unset($GLOBALS['skyphusion_ai_embed_clock']);
+    echo '408 runs for 10000 passages, ' . $pl_path . ': ' . $pl_ran . ', deletes: ' . count($GLOBALS['pl_sizes']) . "\n";
+    expect('408 10000 passages end with no row, ' . $pl_path, array(30 > $pl_ran, pl_left(), pl_places(1), skyphusion_ai_embed_pending_removals()), array(true, 0, array(), array()));
+}
+// A removal with no failure sends each id once and keeps no row.
+foreach (array(1, 100, 350) as $pl_total) {
+    pl_large($pl_total);
+    pl_groups();
+    pl_hide(1);
+    skyphusion_ai_embed_retry_removals();
+    expect('408 a removal of ' . $pl_total . ' with no failure makes no second pass', array(array_sum($GLOBALS['pl_sizes']), skyphusion_ai_embed_pending_removals()), array($pl_total, array()));
+}
 $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
 $GLOBALS['wpdb'] = $pl_plain_db;
 // The records cannot be listed.
