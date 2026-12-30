@@ -3516,6 +3516,29 @@ function skyphusion_ai_embed_made_at( $account, $index ) {
  * @return array{state: string, unreached?: bool, wait?: bool, held?: bool}
  */
 function skyphusion_ai_embed_sync_post( $post ) {
+	$had = $GLOBALS['skyphusion_ai_embed_send_until'] ?? null;
+	$own = skyphusion_ai_embed_clock() + skyphusion_ai_embed_run_seconds();
+	$GLOBALS['skyphusion_ai_embed_send_until'] = null === $had ? $own : min( (float) $had, $own );
+	try {
+		return skyphusion_ai_embed_sync_within( $post );
+	} finally {
+		if ( null === $had ) {
+			unset( $GLOBALS['skyphusion_ai_embed_send_until'] );
+		} else {
+			$GLOBALS['skyphusion_ai_embed_send_until'] = $had;
+		}
+	}
+}
+
+/**
+ * The work of one save, with its one time limit for the large deletes set.
+ *
+ * Each delete of the save still sends one group, so each place gets one.
+ *
+ * @param array<string, mixed> $post One post.
+ * @return array{state: string, unreached?: bool, wait?: bool, held?: bool}
+ */
+function skyphusion_ai_embed_sync_within( $post ) {
 	$config  = skyphusion_ai_embed_config();
 	$post_id = isset( $post['ID'] ) ? (int) $post['ID'] : 0;
 	$fields  = array();

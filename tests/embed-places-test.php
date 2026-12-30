@@ -2886,6 +2886,32 @@ $pl_ran = pl_runs();
 unset($GLOBALS['skyphusion_ai_embed_clock']);
 expect('433 with one group for each run the drop keeps the higher count', array($pl_state, $pl_first, $pl_held), array('blocked', array(100), array('a:skyphusion-ai:' . $pl_long_count)));
 expect('433 and ends in a known number of runs', array($pl_ran, $GLOBALS['pl_sizes'], pl_left(), pl_places(1), skyphusion_ai_embed_pending_removals()), array(4, array(100, 100, 100, $pl_long_count - 401), 1, array('a:skyphusion-ai:1'), array()));
+// Issue 431: one save has one time limit, also with two places.
+pl_large(2000);
+$pl_two = skyphusion_ai_embed_places(1);
+$pl_two[] = array_merge($pl_two[0], array('index' => 'old-index'));
+skyphusion_ai_embed_places_save(1, $pl_two, skyphusion_ai_embed_places(1));
+$GLOBALS['pl_index']['a:old-index'] = $GLOBALS['pl_index']['a:skyphusion-ai'];
+$pl_now = 0.0;
+$GLOBALS['skyphusion_ai_embed_clock'] = static function () use (&$pl_now) {
+    return $pl_now;
+};
+$pl_slow = static function () use (&$pl_now) {
+    $pl_now += 1.0;
+    return null;
+};
+pl_groups($pl_slow);
+pl_hide(1);
+expect('431 a save with two places waits one limit, and each place gets a group', array($pl_now, count($GLOBALS['pl_sizes']), pl_ids_in('a:skyphusion-ai'), pl_ids_in('a:old-index'), count(skyphusion_ai_embed_pending_removals()), isset($GLOBALS['skyphusion_ai_embed_send_until'])), array(11.0, 11, 1000, 1900, 2, false));
+// The next post of the same request gets its own limit.
+pl_store(2, 1);
+for ($pl_part = 1; $pl_part < 250; $pl_part++) {
+    $GLOBALS['pl_index']['a:skyphusion-ai']['p2-' . $pl_part] = array('id' => 'p2-' . $pl_part, 'values' => array(0.25, 0.5));
+}
+skyphusion_ai_embed_place_accepted(2, str_repeat('a', 32), 'skyphusion-ai', 250, '');
+pl_groups($pl_slow);
+expect('431 the next post in the same request gets its own limit', array(pl_hide(2), $GLOBALS['pl_sizes']), array('removed', array(100, 100, 50)));
+unset($GLOBALS['skyphusion_ai_embed_clock']);
 $GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
 $GLOBALS['wpdb'] = $pl_plain_db;
 // The records cannot be listed.
