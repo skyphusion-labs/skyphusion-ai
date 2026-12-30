@@ -169,5 +169,45 @@ $rp_held = pl_held('a:new-index');
 sort($rp_held);
 expect('418 moved counts only what is in the target', array(array_values(preg_grep('/^embed_moved=/', $rp_moved)), $rp_held), array(array('embed_moved=3'), array('p1652', 'p1652-1', 'p1652-2')));
 
+// 429: a retry that stores every failed post ends the sentence about failed posts.
+function rp_failed_run()
+{
+    pl_fresh();
+    pl_write(1661, 1);
+    pl_write(1662, 1);
+    $GLOBALS['skyphusion_ai_embed_posts'] = array_values($GLOBALS['cfais_posts_by_id']);
+    $GLOBALS['pl_fail'] = array('upsert' => 'refused');
+    pf_next();
+    skyphusion_ai_embed_cli(array('run'), array());
+    $GLOBALS['pl_fail'] = array();
+}
+function rp_retry()
+{
+    pf_next();
+    $GLOBALS['cfais_cli_log'] = array();
+    skyphusion_ai_embed_cli(array('retry'), array());
+    return array(skyphusion_ai_embed_cursor()['state'], strpos(pl_screen(), 'Posts that failed') !== false);
+}
+rp_failed_run();
+expect('429 the run says that posts failed', array(skyphusion_ai_embed_cursor()['state'], strpos(pl_screen(), 'Posts that failed: 2.') !== false), array('failed', true));
+$GLOBALS['pl_fail'] = array('upsert' => 'refused');
+expect('429 a retry that stores nothing keeps the sentence', rp_retry(), array('failed', true));
+$GLOBALS['pl_fail'] = array();
+rp_failed_run();
+$GLOBALS['cfais_body_from_request'] = static function () {
+    // Only the first write of the retry passes.
+    if ('/upsert' === substr((string) ($GLOBALS['cfais_last_request']['url'] ?? ''), -7)) {
+        $answer = $GLOBALS['pl_answer']();
+        $GLOBALS['pl_fail'] = array('upsert' => 'refused');
+        return $answer;
+    }
+    return $GLOBALS['pl_answer']();
+};
+expect('429 a retry that leaves one post failed keeps the sentence', rp_retry(), array('failed', true));
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+$GLOBALS['pl_fail'] = array();
+rp_failed_run();
+expect('429 a retry that stores every failed post ends it', rp_retry(), array('done', false));
+
 $GLOBALS['cfais_can']     = $rp_can;
 $GLOBALS['cfais_user_id'] = $rp_user;

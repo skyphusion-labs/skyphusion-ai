@@ -6555,6 +6555,16 @@ function skyphusion_ai_embed_cli_retry( $assoc_args = array() ) {
 	// The try of the waiting removals can store posts too.
 	$waited = skyphusion_ai_embed_retry_removals();
 	$result = skyphusion_ai_embed_retry_all( skyphusion_ai_embed_cli_batch( $assoc_args ) );
+	// The screen reads the record of the last run. It no longer says that posts
+	// failed after a retry that stored the last of them.
+	$cursor = skyphusion_ai_embed_cursor();
+	if ( 'retried' === $result['state'] && 0 < $waited + $result['retried'] && 'failed' === $cursor['state']
+		&& 0 === skyphusion_ai_embed_tally_all( skyphusion_ai_embed_config() )['failed']
+		&& array() === skyphusion_ai_embed_pending_removals() ) {
+		$cursor['state']  = 'done';
+		$cursor['failed'] = 0;
+		skyphusion_ai_embed_cursor_save( $cursor );
+	}
 	WP_CLI::log( 'embed_state=' . $result['state'] );
 	WP_CLI::log( 'embed_retried=' . (string) ( $waited + $result['retried'] ) );
 	WP_CLI::log( 'embed_batches=' . (string) ( $result['batches'] ?? 0 ) );
