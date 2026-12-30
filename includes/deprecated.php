@@ -1214,6 +1214,8 @@ if ( ! function_exists( 'cloudflare_ai_provider_post' ) ) {
 	/**
 	 * Compatibility wrapper for skyphusion_ai_provider_post().
 	 *
+	 * The same two addresses are accepted. Any other returns a WP_Error.
+	 *
 	 * @param mixed $model   Passed through.
 	 * @param mixed $url     Passed through.
 	 * @param mixed $payload Passed through.
@@ -1323,6 +1325,8 @@ if ( ! function_exists( 'cloudflare_ai_provider_resolve_credentials' ) ) {
 if ( ! function_exists( 'cloudflare_ai_provider_run_url' ) ) {
 	/**
 	 * Compatibility wrapper for skyphusion_ai_provider_run_url().
+	 *
+	 * A call built from this address alone does not use the gateway.
 	 *
 	 * @param mixed $account_id Passed through.
 	 * @param mixed $gateway_id Passed through.

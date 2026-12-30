@@ -53,7 +53,7 @@ function skyphusion_ai_privacy_text() {
 		esc_html__( 'The plugin does not turn on Cloudflare Worker logs. If the site owner turns them on, that is a separate choice that the plugin does not control.', 'skyphusion-ai' ),
 	);
 
-	if ( ! empty( $saved['gateway_id'] ) ) {
+	if ( isset( $saved['gateway_id'] ) && '' !== (string) $saved['gateway_id'] ) {
 		$text[] = esc_html__( 'The calls to the AI model go through Cloudflare AI Gateway, in the account of the site owner. Each call carries tags: the address of this site, the feature, the model and the tool. The user tag is empty.', 'skyphusion-ai' );
 
 		if ( isset( $saved['gateway_collect'] ) && 'true' === (string) $saved['gateway_collect'] ) {
@@ -74,10 +74,11 @@ function skyphusion_ai_privacy_text() {
 			$text[] = esc_html__( 'The cache settings of the gateway apply. The gateway can keep a copy of a response.', 'skyphusion-ai' );
 		}
 
-		if ( ! empty( $saved['gateway_route'] ) ) {
+		if ( isset( $saved['gateway_route'] ) && '' !== (string) $saved['gateway_route'] ) {
 			$text[] = esc_html__( 'A route that the site owner set in Cloudflare chooses the model. That route can send your question to another AI provider.', 'skyphusion-ai' );
 		}
 
+		$notes[] = esc_html__( 'This text does not cover the model calls that this website makes itself. With a gateway id, chat calls go to the host of Cloudflare AI Gateway. Embedding, text tool, image and speech calls go to api.cloudflare.com and name the gateway.', 'skyphusion-ai' );
 		$notes[] = esc_html__( 'Check the log and cache settings of your gateway in the Cloudflare dashboard.', 'skyphusion-ai' );
 		$notes[] = esc_html__( 'Check if your gateway has a Logpush job. It exports the encrypted requests and responses, also when log collection is off. With no Logpush job, you can remove the sentences about the export.', 'skyphusion-ai' );
 	}

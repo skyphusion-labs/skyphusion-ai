@@ -601,11 +601,17 @@ function skyphusion_ai_insight_write_next() {
 	}
 	$url    = '';
 	$failed = __( 'The topic list could not run.', 'skyphusion-ai' );
-	if ( function_exists( 'skyphusion_ai_gateway_text_url' ) ) {
-		$url = skyphusion_ai_gateway_text_url( $credentials['account_id'], $gateway, $model );
-	} elseif ( function_exists( 'skyphusion_ai_provider_run_url' ) ) {
-		$url = skyphusion_ai_provider_run_url( $credentials['account_id'], $gateway, $model );
+	$route  = array(
+		'url'        => '',
+		'gateway_id' => '',
+		'kind'       => 'run',
+	);
+	if ( function_exists( 'skyphusion_ai_gateway_text_route' ) ) {
+		$route = skyphusion_ai_gateway_text_route( $credentials['account_id'], $gateway, $model );
+	} elseif ( function_exists( 'skyphusion_ai_provider_route' ) ) {
+		$route = skyphusion_ai_provider_route( 'run', $credentials['account_id'], $gateway, $model );
 	}
+	$url = $route['url'];
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_remote_post' ) ) {
 		return new WP_Error( 'skyphusion_ai_insight_http', $failed );
 	}
@@ -624,14 +630,14 @@ function skyphusion_ai_insight_write_next() {
 		);
 	}
 	if ( function_exists( 'skyphusion_ai_gateway_apply_route' ) ) {
-		$body = skyphusion_ai_gateway_apply_route( $body );
+		$body = skyphusion_ai_gateway_apply_route( $body, $route );
 	}
 	$headers = array(
 		'Content-Type'  => 'application/json',
 		'Authorization' => 'Bearer ' . $credentials['token'],
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_metadata_header' ) ) {
-		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $url, 'text', $model, 'insights' ) );
+		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $route, 'text', $model, 'insights' ) );
 	}
 	$response = wp_remote_post(
 		$url,
@@ -643,7 +649,7 @@ function skyphusion_ai_insight_write_next() {
 	);
 	if ( is_wp_error( $response ) ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-			skyphusion_ai_gateway_note( $url, 'text', $response );
+			skyphusion_ai_gateway_note( $route, 'text', $response );
 		}
 		if ( function_exists( 'skyphusion_ai_neuron_record' ) ) {
 			skyphusion_ai_neuron_record( 'text', $model, $response, 'text' );
@@ -658,7 +664,7 @@ function skyphusion_ai_insight_write_next() {
 	$status = (int) wp_remote_retrieve_response_code( $response );
 	if ( $status < 200 || $status >= 300 ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-			skyphusion_ai_gateway_note( $url, 'text', $response );
+			skyphusion_ai_gateway_note( $route, 'text', $response );
 		}
 		skyphusion_ai_insight_remember( '', $failed );
 		return new WP_Error( 'skyphusion_ai_insight_http', $failed );

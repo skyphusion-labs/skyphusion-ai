@@ -42,6 +42,7 @@ delete_option( 'skyphusion_ai_embed_schema' );
 delete_option( 'skyphusion_ai_embed_schema_pending' );
 delete_option( 'skyphusion_ai_embed_site' );
 delete_option( 'skyphusion_ai_gateway_down' );
+delete_option( 'skyphusion_ai_gateway_down_run' );
 delete_option( 'skyphusion_ai_insights' );
 delete_option( 'skyphusion_ai_assistant' );
 delete_option( 'skyphusion_ai_member' );

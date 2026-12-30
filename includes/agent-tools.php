@@ -253,7 +253,8 @@ function skyphusion_ai_agent_tools_later() {
 /**
  * Gateway tag rules recorded next to the agent tools.
  *
- * The plugin adds the header only on the gateway host. The prompt is not a field.
+ * The plugin adds the header only on a call that uses the gateway. The prompt is not a field.
+ * A chat call uses the gateway host. A run call uses the direct host and names the gateway in a header.
  *
  * @return array<string, mixed>
  */
@@ -278,6 +279,7 @@ function skyphusion_ai_agent_tools_gateway() {
 		'sends_prompt'     => false,
 		// phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AI Gateway API host, not a remote asset.
 		'host'             => 'gateway.ai.cloudflare.com',
+		'run_host'         => 'api.cloudflare.com',
 		'direct_host'      => 'api.cloudflare.com',
 		'header_on_direct' => false,
 		'docs_updated'     => '2026-11-19',

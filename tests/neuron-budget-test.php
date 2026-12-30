@@ -200,7 +200,7 @@ expect('at the cap the next Workers AI call is refused', $cfais_blocked_text !==
 expect('the refusal does not contain the token', strpos($cfais_blocked_text, $cfais_token), false);
 $cfais_calls_before = (int) $GLOBALS['cfais_calls'];
 $cfais_embed_block = skyphusion_ai_neuron_embeddings_post(
-    'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5',
+    array('url' => 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5', 'gateway_id' => '', 'kind' => 'run'),
     $cfais_token,
     array('text' => array('unique-embedding-text'))
 );
@@ -216,7 +216,7 @@ cfais_neuron_reset();
 $GLOBALS['cfais_body'] = json_encode(array('usage' => array('neurons' => 9)));
 $cfais_calls_before = (int) $GLOBALS['cfais_calls'];
 $cfais_embed_ok = skyphusion_ai_neuron_embeddings_post(
-    'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5',
+    array('url' => 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5', 'gateway_id' => '', 'kind' => 'run'),
     $cfais_token,
     array('text' => array('unique-embedding-text'))
 );
@@ -419,7 +419,7 @@ $cfais_vision_same = skyphusion_ai_neuron_cheap_request($cfais_vision_url, $cfai
 expect('a vision call is not moved', $cfais_vision_same[0], $cfais_vision_url);
 expect('a vision call still pauses at the cap', skyphusion_ai_neuron_closed_message($cfais_vision_url, $cfais_vision_body) !== '', true);
 $cfais_embed_still = skyphusion_ai_neuron_embeddings_post(
-    'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5',
+    array('url' => 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5', 'gateway_id' => '', 'kind' => 'run'),
     'sentinel-token-must-not-appear-in-any-message',
     array('text' => array('unique-embedding-text'))
 );
@@ -485,7 +485,7 @@ expect(
     ''
 );
 $cfais_tool_embed = skyphusion_ai_neuron_embeddings_post(
-    'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5',
+    array('url' => 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/@cf/baai/bge-large-en-v1.5', 'gateway_id' => '', 'kind' => 'run'),
     'sentinel-token-must-not-appear-in-any-message',
     array('text' => array('unique-embedding-text'))
 );

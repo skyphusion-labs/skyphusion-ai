@@ -156,6 +156,7 @@ require __DIR__ . '/nopaid-test.php';
 require __DIR__ . '/agent-tools-test.php';
 require __DIR__ . '/search-ability-test.php';
 require __DIR__ . '/abilities-test.php';
+require __DIR__ . '/gateway-route-test.php';
 require __DIR__ . '/llms-test.php';
 require __DIR__ . '/reader-visibility-test.php';
 require __DIR__ . '/site-key-test.php';

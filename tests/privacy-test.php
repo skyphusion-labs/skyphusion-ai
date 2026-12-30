@@ -172,6 +172,10 @@ privacy_expect('privacy: no gateway, no export sentence', strpos($plain, 'export
 privacy_for(array('gateway_id' => 'gw', 'gateway_collect' => 'false'));
 $privacy_whole = $GLOBALS['privacy_added'][0][1];
 privacy_expect('privacy: the owner note names the Logpush job', strpos($privacy_whole, 'Check if your gateway has a Logpush job.') !== false, true);
+privacy_expect('privacy: the owner note names the host of each call', strpos($privacy_whole, 'chat calls go to the host of Cloudflare AI Gateway. Embedding, text tool, image and speech calls go to api.cloudflare.com and name the gateway.') !== false, true);
+$privacy_zero = privacy_for(array('gateway_id' => '0', 'gateway_collect' => 'false'));
+privacy_expect('privacy: a gateway id of 0 is a gateway', strpos($privacy_zero, 'go through Cloudflare AI Gateway') !== false, true);
+privacy_for(array('gateway_id' => 'gw', 'gateway_collect' => 'false'));
 privacy_expect('privacy: Logpush is for the owner only', strpos(privacy_public($privacy_whole), 'Logpush'), false);
 
 // The readmes cover the plugin calls and the Worker calls.
@@ -180,7 +184,7 @@ privacy_expect('privacy: readme.txt does not say that only the gateway setting l
 privacy_expect('privacy: readme.txt names Logpush', strpos($privacy_readme, 'A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.') !== false, true);
 foreach (array(
     'For the calls of the plugin, your gateway settings decide if there is a log entry, except for the paid calls named below.',
-    'The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log also when logging is off in your gateway. With that choice off, it asks for no log entry.',
+    'The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log of its text calls also when logging is off in your gateway. With that choice off, it asks for no log entry.',
     'A call paid through Unified Billing is logged even when logging is off in your gateway or the Worker asks for no log. Cloudflare says that such an entry holds no prompt and no response.',
 ) as $needed) {
     privacy_expect('privacy: readme.txt says: ' . $needed, strpos($privacy_readme, $needed) !== false, true);

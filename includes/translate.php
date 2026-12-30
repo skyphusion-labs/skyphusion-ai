@@ -252,11 +252,16 @@ function skyphusion_ai_translate( $text, $target, $source = '', $regenerate = fa
 			$gateway = (string) $settings['gateway_id'];
 		}
 	}
-	$url = '';
-	if ( function_exists( 'skyphusion_ai_provider_run_url' ) && is_array( $credentials ) ) {
+	$route = array(
+		'url'        => '',
+		'gateway_id' => '',
+		'kind'       => 'run',
+	);
+	if ( function_exists( 'skyphusion_ai_provider_route' ) && is_array( $credentials ) ) {
 		$account = isset( $credentials['account_id'] ) ? (string) $credentials['account_id'] : '';
-		$url     = skyphusion_ai_provider_run_url( $account, $gateway, $model );
+		$route   = skyphusion_ai_provider_route( 'run', $account, $gateway, $model );
 	}
+	$url   = $route['url'];
 	$token = ( is_array( $credentials ) && isset( $credentials['token'] ) ) ? (string) $credentials['token'] : '';
 	if ( '' === $url || '' === $token || ! function_exists( 'wp_remote_post' ) ) {
 		return new WP_Error( 'skyphusion_ai_translate', __( 'The text could not be translated.', 'skyphusion-ai' ) );
@@ -267,7 +272,7 @@ function skyphusion_ai_translate( $text, $target, $source = '', $regenerate = fa
 		'Authorization' => 'Bearer ' . $token,
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_metadata_header' ) ) {
-		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $url, 'text', $model, 'translate' ) );
+		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $route, 'text', $model, 'translate' ) );
 	}
 	$response = wp_remote_post(
 		$url,
@@ -279,7 +284,7 @@ function skyphusion_ai_translate( $text, $target, $source = '', $regenerate = fa
 	);
 	if ( is_wp_error( $response ) ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-			skyphusion_ai_gateway_note( $url, 'text', $response );
+			skyphusion_ai_gateway_note( $route, 'text', $response );
 		}
 		if ( function_exists( 'skyphusion_ai_neuron_record' ) ) {
 			skyphusion_ai_neuron_record( 'text', $model, $response, 'translate' );
@@ -293,7 +298,7 @@ function skyphusion_ai_translate( $text, $target, $source = '', $regenerate = fa
 	$status = (int) wp_remote_retrieve_response_code( $response );
 	if ( $status < 200 || $status >= 300 ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-			skyphusion_ai_gateway_note( $url, 'text', $response );
+			skyphusion_ai_gateway_note( $route, 'text', $response );
 		}
 		return new WP_Error( 'skyphusion_ai_translate', __( 'The text could not be translated.', 'skyphusion-ai' ) );
 	}

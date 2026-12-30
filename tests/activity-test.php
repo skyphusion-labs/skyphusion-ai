@@ -85,7 +85,7 @@ $activity_embed_token = 'activity-transport-token-not-stored';
 $activity_before_transport = count(skyphusion_ai_activity_rows());
 $GLOBALS['cfais_transport_error'] = true;
 $activity_transport = skyphusion_ai_neuron_embeddings_post(
-    $activity_embed_url,
+    array('url' => $activity_embed_url, 'gateway_id' => '', 'kind' => 'run'),
     $activity_embed_token,
     array('text' => array('activity-transport-text-not-stored'))
 );
@@ -109,7 +109,7 @@ expect('a transport failure does not store the text', strpos($activity_transport
 $GLOBALS['cfais_body'] = json_encode(array('usage' => array('neurons' => 3)));
 $GLOBALS['cfais_status'] = 200;
 $activity_embed_ok = skyphusion_ai_neuron_embeddings_post(
-    $activity_embed_url,
+    array('url' => $activity_embed_url, 'gateway_id' => '', 'kind' => 'run'),
     $activity_embed_token,
     array('text' => array('activity-transport-text-not-stored'))
 );
@@ -155,6 +155,11 @@ function activity_miss_logged($label, $before, $feature, $model, $token, $sentin
     $encoded_model = trim((string) json_encode((string) $model), '"');
     expect($label . ' called the model', strpos($url, $model) !== false || strpos($posted, $encoded_model) !== false, true);
     expect($label . ' url omits the bearer', strpos($url, $token) === false, true);
+    $headers = (array) ($GLOBALS['cfais_last_post']['args']['headers'] ?? array());
+    $through = 'store' === ($headers['cf-aig-gateway-id'] ?? '') || 0 === strpos($url, 'https://gateway.ai.cloudflare.com/');
+    expect($label . ' went through the saved gateway', $through, true);
+    expect($label . ' stated the log choice', in_array($headers['cf-aig-collect-log-payload'] ?? '', array('true', 'false'), true), true);
+    unset($GLOBALS['cfais_options']['skyphusion_ai_gateway_down'], $GLOBALS['cfais_options']['skyphusion_ai_gateway_down_run']);
 }
 
 $activity_miss_token = 'activity-miss-token-not-stored';
@@ -179,8 +184,11 @@ $GLOBALS['cfais_settings'] = array(
     'endpoint' => 'https://abc123.search.ai.cloudflare.com',
     'lead_search' => true,
     'account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-    'gateway_id' => '',
+    'gateway_id' => 'store',
 );
+$activity_miss_stored_set = array_key_exists('gateway_id', $GLOBALS['cfais_stored']);
+$activity_miss_stored = $activity_miss_stored_set ? $GLOBALS['cfais_stored']['gateway_id'] : null;
+$GLOBALS['cfais_stored']['gateway_id'] = 'store';
 if (!isset($GLOBALS['cfais_can']) || !is_array($GLOBALS['cfais_can'])) {
     $GLOBALS['cfais_can'] = array();
 }
@@ -350,6 +358,11 @@ if (false === $activity_miss_account || '' === $activity_miss_account) {
 } else {
     putenv('CLOUDFLARE_ACCOUNT_ID=' . $activity_miss_account);
 }
+if ($activity_miss_stored_set) {
+    $GLOBALS['cfais_stored']['gateway_id'] = $activity_miss_stored;
+} else {
+    unset($GLOBALS['cfais_stored']['gateway_id']);
+}
 if ($activity_miss_settings_set) {
     $GLOBALS['cfais_settings'] = $activity_miss_settings;
 } else {
@@ -387,7 +400,7 @@ $GLOBALS['cfais_options']['skyphusion_ai_neurons']['neurons'] = skyphusion_ai_ne
 $GLOBALS['cfais_options']['skyphusion_ai_neurons']['mailed_100'] = 1;
 $GLOBALS['cfais_transport_error'] = true;
 $activity_refused = skyphusion_ai_neuron_embeddings_post(
-    $activity_embed_url,
+    array('url' => $activity_embed_url, 'gateway_id' => '', 'kind' => 'run'),
     $activity_embed_token,
     array('text' => array('activity-transport-text-not-stored'))
 );
