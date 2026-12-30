@@ -906,6 +906,22 @@ $GLOBALS['pl_fail'] = array();
 $GLOBALS['pl_index']['a:new-index']['p68'] = array('id' => 'p68');
 skyphusion_ai_embed_retry_removals();
 expect('a move with no reply is deleted again in the target', array(pl_held('a:new-index'), skyphusion_ai_embed_pending_removals()), array(array(), array()));
+// The same when only the target is taken back.
+pl_fresh();
+update_option(skyphusion_ai_embed_option_name(), array_merge(get_option(skyphusion_ai_embed_option_name()), array('statuses' => array('publish', 'private'))), false);
+pl_store(70, 1);
+$GLOBALS['pl_worker'] = pl_worker_reply('https://other.example', array('new-index'));
+unset($GLOBALS['skyphusion_ai_embed_private_rule']);
+$GLOBALS['pl_during'] = array('posts:70' => static function () {
+    $GLOBALS['cfais_posts_by_id'][70]['post_status'] = 'private';
+});
+$GLOBALS['pl_fail'] = array('upsert' => 'lost-unreached');
+$pl_created = true;
+skyphusion_ai_embed_move_batch('new-index', array($GLOBALS['cfais_posts_by_id'][70]), $pl_created);
+$GLOBALS['pl_fail'] = array();
+$GLOBALS['pl_index']['a:new-index']['p70'] = array('id' => 'p70');
+skyphusion_ai_embed_retry_removals();
+expect('N19 a target with no reply is deleted again', array(pl_held('a:new-index'), pl_held('a:skyphusion-ai'), skyphusion_ai_embed_pending_removals()), array(array(), array('p70'), array()));
 // A delete that Cloudflare rate limits leaves the entry.
 pl_fresh();
 pl_store(69, 2);
@@ -2139,6 +2155,12 @@ pl_left_out();
 $pl_lines = pl_reconcile(array(), array('dry-run' => true));
 expect('345 S1 --dry-run only counts', array(pl_lines($pl_lines, 'outside_selection|state'), pl_sent('delete_by_ids'), count(pl_held('a:skyphusion-ai'))), array(array('embed_outside_selection=4', 'embed_state=counted'), array(), 5));
 expect('345 S2 no line for a list of types that is not empty', preg_grep('/list of post types is empty/', $pl_lines), array());
+// --dry-run sends no waiting removal either.
+pl_left_out();
+skyphusion_ai_embed_pending_write(776, $pl_a, 'skyphusion-ai', 1);
+$GLOBALS['cfais_calls'] = 0;
+pl_reconcile(array(), array('dry-run' => true));
+expect('345 S1 --dry-run sends no waiting removal', array($GLOBALS['cfais_calls'], $GLOBALS['pl_log'], count(skyphusion_ai_embed_pending_removals())), array(0, array(), 1));
 update_option(skyphusion_ai_embed_option_name(), array_merge(get_option(skyphusion_ai_embed_option_name()), array('post_types' => array())), false);
 $pl_lines = pl_reconcile(array(), array('dry-run' => true));
 expect('345 S2 an empty list of post types is said', count(preg_grep('/list of post types is empty/', $pl_lines)), 1);
