@@ -86,9 +86,9 @@ What is sent and when: the plugin sends a request only when a feature that you t
 
 = Cloudflare AI Gateway =
 
-What it is: an optional proxy for the same Workers AI calls. It can log, cache and limit those calls. Host: gateway.ai.cloudflare.com.
+What it is: an optional proxy for the same Workers AI calls. It can log, cache and limit those calls. Hosts: gateway.ai.cloudflare.com and api.cloudflare.com.
 
-What is sent and when: only when you save a gateway id. The same Workers AI requests then go to this host instead of api.cloudflare.com. Each request also sends a tag with the site, the feature, the model, the user id, and the tool. A visitor sends an empty user id. The tag does not contain the prompt. With Log prompts off, the plugin and the assistant Worker ask AI Gateway not to store the prompt or the response. With Log prompts on, AI Gateway can store them. For the calls of the plugin, your gateway settings decide if there is a log entry, except for the paid calls named below. The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log also when logging is off in your gateway. With that choice off, it asks for no log entry. For embeddings, both always ask AI Gateway not to store the text. AI Gateway can still keep a log entry with no prompt and no response. A call paid through Unified Billing is logged even when logging is off in your gateway or the Worker asks for no log. Cloudflare says that such an entry holds no prompt and no response. A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.
+What is sent and when: only when you save a gateway id. The same Workers AI requests then use this gateway. Chat requests go to gateway.ai.cloudflare.com. Embedding, text tool, image and speech requests go to api.cloudflare.com and name the gateway. Each request also sends a tag with the site, the feature, the model, the user id, and the tool. A visitor sends an empty user id. The tag does not contain the prompt. With Log prompts off, the plugin and the assistant Worker ask AI Gateway not to store the prompt or the response. With Log prompts on, AI Gateway can store them. For the calls of the plugin, your gateway settings decide if there is a log entry, except for the paid calls named below. The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log of its text calls also when logging is off in your gateway. With that choice off, it asks for no log entry. For embeddings, both always ask AI Gateway not to store the text. AI Gateway can still keep a log entry with no prompt and no response. A call paid through Unified Billing is logged even when logging is off in your gateway or the Worker asks for no log. Cloudflare says that such an entry holds no prompt and no response. A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.
 
 These Workers AI calls use this gateway when you save a gateway id.
 The calls are the AI Client, the PHP assistant, embeddings, and backfill.
@@ -96,13 +96,14 @@ Translate, prompts, links, and insights use it too.
 The assistant Worker uses it after you deploy that id.
 A saved dynamic route sends text and chat calls on the chat path.
 The model id is dynamic/ plus the route.
-Image, speech, and embeddings stay on the model path.
+Image, speech, and embeddings stay on the run route.
 The Worker does the same for its text calls.
 Vectorize stays on the Vectorize binding.
 AI Search does not use this gateway id.
 Retry and timeout headers stay blank until you set them.
 Image and speech do not send those headers until you opt in.
-A refused gateway still uses the direct API for one hour.
+If the gateway itself refuses a call, calls of that kind go direct to Workers AI for one hour.
+A direct call gets no log, cache, rate limit, guardrail or spend rule of the gateway.
 
 = Cloudflare Vectorize =
 

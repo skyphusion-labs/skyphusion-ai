@@ -2,7 +2,7 @@
 /**
  * Log fields for an AI Gateway request.
  *
- * A direct call to api.cloudflare.com does not get these fields.
+ * A call that does not use the gateway does not get these fields.
  * The prompt is not a field.
  *
  * @package skyphusion-ai
@@ -10,24 +10,6 @@
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
-}
-
-/**
- * True when the URL host is the AI Gateway host.
- *
- * @param string $url Request URL.
- * @return bool
- */
-function skyphusion_ai_gateway_host( $url ) {
-	if ( ! is_string( $url ) || '' === $url ) {
-		return false;
-	}
-	$parts = wp_parse_url( $url );
-	if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
-		return false;
-	}
-	// phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AI Gateway API host, not a remote asset.
-	return 'gateway.ai.cloudflare.com' === strtolower( (string) $parts['host'] );
 }
 
 /**
@@ -137,72 +119,56 @@ function skyphusion_ai_gateway_route() {
 }
 
 /**
- * Model id for a saved dynamic route, or an empty string.
- *
- * Both the gateway id and the route must be set.
- * A refused gateway uses the direct API, so this stays empty.
- * Translation, image, speech, and embeddings do not use this id.
- *
- * @return string
- */
-function skyphusion_ai_gateway_dynamic_model() {
-	if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
-		return '';
-	}
-	$settings = skyphusion_ai_settings();
-	$gateway  = '';
-	if ( is_array( $settings ) && isset( $settings['gateway_id'] ) ) {
-		$gateway = (string) $settings['gateway_id'];
-	}
-	if ( '' === $gateway ) {
-		return '';
-	}
-	$route = skyphusion_ai_gateway_route();
-	if ( '' === $route ) {
-		return '';
-	}
-	return 'dynamic/' . $route;
-}
-
-/**
  * Set the dynamic route model on a chat body.
  *
- * The body is unchanged when no route is saved.
+ * The body is unchanged when no route is saved, or when the call does not use
+ * the gateway.
  *
- * @param mixed $body Request body.
+ * @param mixed $body  Request body.
+ * @param mixed $route Route of this call.
  * @return mixed
  */
-function skyphusion_ai_gateway_apply_route( $body ) {
-	if ( ! is_array( $body ) ) {
+function skyphusion_ai_gateway_apply_route( $body, $route ) {
+	if ( ! is_array( $body ) || ! skyphusion_ai_gateway_used( $route ) || 'chat' !== $route['kind'] ) {
 		return $body;
 	}
-	$dynamic = skyphusion_ai_gateway_dynamic_model();
-	if ( '' === $dynamic ) {
+	$slug = skyphusion_ai_gateway_route();
+	if ( '' === $slug ) {
 		return $body;
 	}
-	$body['model'] = $dynamic;
+	$body['model'] = 'dynamic/' . $slug;
 	return $body;
 }
 
 /**
- * URL for a text or chat call.
+ * True when the route of a call uses the gateway.
  *
- * A saved gateway and route use the chat path.
- * Any other call keeps the Workers AI model path.
+ * @param mixed $route Route from skyphusion_ai_provider_route().
+ * @return bool
+ */
+function skyphusion_ai_gateway_used( $route ) {
+	return is_array( $route ) && ! empty( $route['gateway_id'] ) && isset( $route['kind'] );
+}
+
+/**
+ * Route of a text call.
+ *
+ * A saved gateway and a saved dynamic route use the chat kind. Any other call
+ * uses the run kind for the model.
  *
  * @param string $account_id Account id.
  * @param string $gateway_id Gateway id.
  * @param string $model      Model id.
- * @return string
+ * @return array{url: string, gateway_id: string, kind: string}
  */
-function skyphusion_ai_gateway_text_url( $account_id, $gateway_id, $model ) {
-	if ( '' !== skyphusion_ai_gateway_dynamic_model() && function_exists( 'skyphusion_ai_provider_chat_url' ) ) {
-		return skyphusion_ai_provider_chat_url( $account_id, $gateway_id );
+function skyphusion_ai_gateway_text_route( $account_id, $gateway_id, $model ) {
+	if ( '' !== skyphusion_ai_gateway_route() ) {
+		$chat = skyphusion_ai_provider_route( 'chat', $account_id, $gateway_id );
+		if ( skyphusion_ai_gateway_used( $chat ) ) {
+			return $chat;
+		}
 	}
-	if ( ! function_exists( 'skyphusion_ai_provider_run_url' ) ) {
-		return '';
-	}
-	return skyphusion_ai_provider_run_url( $account_id, $gateway_id, $model );
+	return skyphusion_ai_provider_route( 'run', $account_id, $gateway_id, $model );
 }
 
 /**
@@ -232,57 +198,135 @@ function skyphusion_ai_gateway_tool( $tool ) {
 }
 
 /**
- * Option that stores the fallback expiry.
+ * Option that stores the fallback of one kind of call.
  *
+ * The chat name is the name that 0.9.6 saved, so an end time saved by 0.9.6
+ * stays in force for chat calls only.
+ *
+ * @param string $kind run or chat.
  * @return string
  */
-function skyphusion_ai_gateway_down_option() {
-	return 'skyphusion_ai_gateway_down';
+function skyphusion_ai_gateway_down_option( $kind ) {
+	return 'run' === $kind ? 'skyphusion_ai_gateway_down_run' : 'skyphusion_ai_gateway_down';
 }
 
 /**
- * Unix time when the direct API hour ends, or zero.
+ * Saved fallback of one kind of call.
  *
+ * The code is 0 when there was no reply, or when 0.9.6 saved the end time.
+ *
+ * @param string $kind run or chat.
+ * @return array{until: int, code: int}
+ */
+function skyphusion_ai_gateway_down( $kind ) {
+	$saved = function_exists( 'get_option' ) ? get_option( skyphusion_ai_gateway_down_option( $kind ), 0 ) : 0;
+	$until = 0;
+	$code  = 0;
+	if ( is_array( $saved ) ) {
+		$until = isset( $saved['until'] ) ? (int) $saved['until'] : 0;
+		$code  = isset( $saved['code'] ) ? (int) $saved['code'] : 0;
+	} else {
+		$until = (int) $saved;
+	}
+	return array(
+		'until' => max( 0, $until ),
+		'code'  => $code,
+	);
+}
+
+/**
+ * Unix time when the direct calls end, or zero.
+ *
+ * @param string $kind run, chat, or empty for the later of the two.
  * @return int
  */
-function skyphusion_ai_gateway_fallback_until() {
-	if ( ! function_exists( 'get_option' ) ) {
-		return 0;
+function skyphusion_ai_gateway_fallback_until( $kind = '' ) {
+	if ( '' === $kind ) {
+		return max( skyphusion_ai_gateway_fallback_until( 'run' ), skyphusion_ai_gateway_fallback_until( 'chat' ) );
 	}
-	return max( 0, (int) get_option( skyphusion_ai_gateway_down_option(), 0 ) );
+	$down = skyphusion_ai_gateway_down( $kind );
+	return $down['until'];
 }
 
 /**
  * True while a refused gateway is sending calls to the direct API.
  *
+ * @param string $kind run, chat, or empty for either.
  * @return bool
  */
-function skyphusion_ai_gateway_fallback_active() {
-	return skyphusion_ai_gateway_fallback_until() > time();
+function skyphusion_ai_gateway_fallback_active( $kind = '' ) {
+	return skyphusion_ai_gateway_fallback_until( $kind ) > time();
 }
 
 /**
- * Start one hour on the direct API after a gateway refusal.
+ * Start one hour of direct calls for the kind of this route.
  *
  * An image failure does not start the hour when a dynamic route is saved.
- * A direct API URL never starts it. A second call does not move the end earlier.
+ * A direct call never starts it. A second call does not move the end earlier.
  *
- * @param string $url     Request URL.
+ * @param mixed  $route   Route of the call.
  * @param string $feature Feature name.
+ * @param int    $code    Refusal code, or 0 when there was no reply.
  * @return void
  */
-function skyphusion_ai_gateway_mark( $url, $feature ) {
-	if ( ! skyphusion_ai_gateway_host( $url ) || ! function_exists( 'update_option' ) ) {
+function skyphusion_ai_gateway_mark( $route, $feature, $code = 0 ) {
+	if ( ! skyphusion_ai_gateway_used( $route ) || ! function_exists( 'update_option' ) ) {
 		return;
 	}
 	if ( 'image' === skyphusion_ai_gateway_feature( $feature ) && '' !== skyphusion_ai_gateway_route() ) {
 		return;
 	}
-	$current = skyphusion_ai_gateway_fallback_until();
-	if ( $current > time() ) {
+	if ( skyphusion_ai_gateway_fallback_active( $route['kind'] ) ) {
 		return;
 	}
-	update_option( skyphusion_ai_gateway_down_option(), time() + 3600, false );
+	update_option(
+		skyphusion_ai_gateway_down_option( $route['kind'] ),
+		array(
+			'until' => time() + 3600,
+			'code'  => (int) $code,
+		),
+		false
+	);
+}
+
+/**
+ * The refusal code of the gateway in a reply, or 0.
+ *
+ * Only a measured code with its HTTP status counts. The run kind: 400 with
+ * 2001. The chat kind: 400 with 2001, and 401 with 2009. The code is read from
+ * `error[].code` and `errors[].code`. No other field counts.
+ *
+ * @param string $kind     run or chat.
+ * @param mixed  $response HTTP response.
+ * @return int
+ */
+function skyphusion_ai_gateway_refusal_code( $kind, $response ) {
+	$starts = array( 400 => 2001 );
+	if ( 'chat' === $kind ) {
+		$starts[401] = 2009;
+	}
+	if ( ! function_exists( 'wp_remote_retrieve_response_code' ) || ! function_exists( 'wp_remote_retrieve_body' ) ) {
+		return 0;
+	}
+	$status = (int) wp_remote_retrieve_response_code( $response );
+	if ( ! isset( $starts[ $status ] ) ) {
+		return 0;
+	}
+	$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+	if ( ! is_array( $decoded ) ) {
+		return 0;
+	}
+	foreach ( array( 'error', 'errors' ) as $field ) {
+		if ( ! isset( $decoded[ $field ] ) || ! is_array( $decoded[ $field ] ) ) {
+			continue;
+		}
+		foreach ( $decoded[ $field ] as $entry ) {
+			if ( is_array( $entry ) && isset( $entry['code'] ) && $starts[ $status ] === (int) $entry['code'] ) {
+				return $starts[ $status ];
+			}
+		}
+	}
+	return 0;
 }
 
 /**
@@ -291,14 +335,27 @@ function skyphusion_ai_gateway_mark( $url, $feature ) {
  * @return string
  */
 function skyphusion_ai_gateway_notice_text() {
-	if ( ! skyphusion_ai_gateway_fallback_active() ) {
-		return '';
+	$sentences = array();
+	foreach ( array( 'run', 'chat' ) as $kind ) {
+		if ( ! skyphusion_ai_gateway_fallback_active( $kind ) ) {
+			continue;
+		}
+		$down  = skyphusion_ai_gateway_down( $kind );
+		$calls = 'run' === $kind
+			? __( 'Embedding, text tool, image and speech calls', 'skyphusion-ai' )
+			: __( 'Chat calls', 'skyphusion-ai' );
+		$cause = 0 < $down['code']
+			/* translators: %d: Cloudflare error code. */
+			? sprintf( __( 'The gateway refused a call with code %d.', 'skyphusion-ai' ), $down['code'] )
+			: __( 'A call through the gateway failed.', 'skyphusion-ai' );
+		$sentences[] = $cause . ' ' . sprintf(
+			/* translators: 1: kind of calls, 2: UTC time when the direct calls end. */
+			__( '%1$s go direct to Workers AI until %2$s UTC. No log, cache, rate limit, guardrail or spend rule of the gateway applies to them.', 'skyphusion-ai' ),
+			$calls,
+			gmdate( 'Y-m-d H:i', $down['until'] )
+		);
 	}
-	return sprintf(
-		/* translators: %s: UTC time when the direct API hour ends. */
-		__( 'The gateway refused a call. Workers AI is using api.cloudflare.com until %s UTC.', 'skyphusion-ai' ),
-		gmdate( 'Y-m-d H:i', skyphusion_ai_gateway_fallback_until() )
-	);
+	return implode( ' ', $sentences );
 }
 
 /**
@@ -306,7 +363,8 @@ function skyphusion_ai_gateway_notice_text() {
  *
  * @return array{
  *   gateway_id: string,
- *   host: string,
+ *   run: string,
+ *   chat: string,
  *   fallback_active: bool,
  *   fallback_until: int,
  *   route: string,
@@ -323,7 +381,7 @@ function skyphusion_ai_gateway_status() {
 			if ( isset( $stored['gateway_id'] ) ) {
 				$raw = trim( (string) $stored['gateway_id'] );
 				// Format only. The fallback-aware reader hides this id for the hour.
-				if ( 1 === preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/', $raw ) ) {
+				if ( 1 === preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/D', $raw ) ) {
 					$gateway_id = $raw;
 				}
 			}
@@ -333,13 +391,14 @@ function skyphusion_ai_gateway_status() {
 	$route    = function_exists( 'skyphusion_ai_gateway_route' ) ? skyphusion_ai_gateway_route() : '';
 	$until    = skyphusion_ai_gateway_fallback_until();
 	$fallback = $until > time();
-	$host     = 'api.cloudflare.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- status names the API host, not a remote asset.
-	if ( '' !== $gateway_id && ! $fallback ) {
-		$host = 'gateway.ai.cloudflare.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- status names the gateway host, not a remote asset.
+	$states   = array();
+	foreach ( array( 'run', 'chat' ) as $kind ) {
+		$states[ $kind ] = '' !== $gateway_id && ! skyphusion_ai_gateway_fallback_active( $kind ) ? 'gateway' : 'direct';
 	}
 	return array(
 		'gateway_id'      => $gateway_id,
-		'host'            => $host,
+		'run'             => $states['run'],
+		'chat'            => $states['chat'],
 		'fallback_active' => $fallback,
 		'fallback_until'  => $fallback ? $until : 0,
 		'route'           => $route,
@@ -370,11 +429,14 @@ function skyphusion_ai_gateway_status_html() {
 			)
 		) . '</li>';
 		echo '<li>' . esc_html(
-			sprintf(
-				/* translators: %s: host name in use. */
-				__( 'Host in use: %s.', 'skyphusion-ai' ),
-				$status['host']
-			)
+			'gateway' === $status['run']
+				? __( 'Embedding, text tool, image and speech calls: through the gateway.', 'skyphusion-ai' )
+				: __( 'Embedding, text tool, image and speech calls: direct to Workers AI.', 'skyphusion-ai' )
+		) . '</li>';
+		echo '<li>' . esc_html(
+			'gateway' === $status['chat']
+				? __( 'Chat calls: through the gateway.', 'skyphusion-ai' )
+				: __( 'Chat calls: direct to Workers AI.', 'skyphusion-ai' )
 		) . '</li>';
 	}
 	if ( $status['fallback_active'] ) {
@@ -414,29 +476,37 @@ function skyphusion_ai_gateway_timed_out( $error ) {
 }
 
 /**
- * Note a failed Workers AI response. A success does nothing.
+ * Report a failed Workers AI response. A success does nothing.
  *
- * @param string $url      Request URL.
+ * Only a refusal by the gateway itself starts a fallback. A rate limit, a
+ * guardrail, a spend rule or a model error is the error of that one call.
+ * With no reply, a run call starts nothing, because the direct call uses the
+ * same host. A chat call starts the chat fallback.
+ *
+ * @param mixed  $route    Route of the call.
  * @param string $feature  Feature name.
  * @param mixed  $response HTTP response or WP_Error.
  * @return void
  */
-function skyphusion_ai_gateway_note( $url, $feature, $response ) {
+function skyphusion_ai_gateway_note( $route, $feature, $response ) {
+	if ( ! skyphusion_ai_gateway_used( $route ) ) {
+		return;
+	}
 	if ( function_exists( 'is_wp_error' ) && is_wp_error( $response ) ) {
-		// A client-side timeout on a call that asked the gateway to retry is a slow
-		// answer, not a refusal. The hour on the direct API is for a refusal (#230).
-		if ( skyphusion_ai_gateway_timed_out( $response ) && array() !== skyphusion_ai_gateway_retry_headers( $url, $feature ) ) {
+		if ( 'chat' !== $route['kind'] ) {
 			return;
 		}
-		skyphusion_ai_gateway_mark( $url, $feature );
+		// A client-side timeout on a call that asked the gateway to retry is a slow
+		// answer, not a refusal. The hour on the direct API is for a refusal (#230).
+		if ( skyphusion_ai_gateway_timed_out( $response ) && array() !== skyphusion_ai_gateway_retry_headers( $route, $feature ) ) {
+			return;
+		}
+		skyphusion_ai_gateway_mark( $route, $feature );
 		return;
 	}
-	if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
-		return;
-	}
-	$status = (int) wp_remote_retrieve_response_code( $response );
-	if ( $status >= 300 || ( $status > 0 && $status < 200 ) ) {
-		skyphusion_ai_gateway_mark( $url, $feature );
+	$code = skyphusion_ai_gateway_refusal_code( $route['kind'], $response );
+	if ( 0 < $code ) {
+		skyphusion_ai_gateway_mark( $route, $feature, $code );
 	}
 }
 
@@ -673,17 +743,17 @@ function skyphusion_ai_gateway_wait_fit( $timeout, $attempts, $delay, $backoff )
 }
 
 /**
- * Retry and timeout headers for a gateway URL.
+ * Retry and timeout headers for a gateway call.
  *
- * A direct URL gets none. Image and speech get none until the admin opts in.
+ * A direct call gets none. Image and speech get none until the admin opts in.
  * A blank field is left off the request.
  *
- * @param string $url     Request URL.
+ * @param mixed  $route   Route of the call.
  * @param string $feature Feature name.
  * @return array<string, string>
  */
-function skyphusion_ai_gateway_retry_headers( $url, $feature ) {
-	if ( ! skyphusion_ai_gateway_host( $url ) ) {
+function skyphusion_ai_gateway_retry_headers( $route, $feature ) {
+	if ( ! skyphusion_ai_gateway_used( $route ) ) {
 		return array();
 	}
 	$settings = skyphusion_ai_gateway_retry_settings();
@@ -712,34 +782,37 @@ function skyphusion_ai_gateway_retry_headers( $url, $feature ) {
 }
 
 /**
- * Header for a gateway URL, or an empty array for any other URL.
+ * Every AI Gateway header of one call, or an empty array for a direct call.
  *
- * @param string $url     Request URL.
+ * This is the only function that makes these headers. The gateway keeps the
+ * prompt and the answer when the log header is absent, so the gateway id of a
+ * run call and the log choice are written in one statement.
+ *
+ * @param mixed  $route   Route of the call.
  * @param string $feature Feature name.
  * @param string $model   Model id.
  * @param string $tool    Tool name.
  * @return array<string, string>
  */
-function skyphusion_ai_gateway_metadata_header( $url, $feature, $model, $tool = '' ) {
-	if ( ! skyphusion_ai_gateway_host( $url ) ) {
+function skyphusion_ai_gateway_metadata_header( $route, $feature, $model, $tool = '' ) {
+	if ( ! skyphusion_ai_gateway_used( $route ) ) {
 		return array();
 	}
-	if ( ! function_exists( 'wp_json_encode' ) ) {
-		return array();
+	$log     = skyphusion_ai_gateway_collect_value( $feature );
+	$headers = 'run' === $route['kind']
+		? array(
+			'cf-aig-gateway-id'          => $route['gateway_id'],
+			'cf-aig-collect-log-payload' => $log,
+		)
+		: array( 'cf-aig-collect-log-payload' => $log );
+	$encoded = function_exists( 'wp_json_encode' ) ? wp_json_encode( skyphusion_ai_gateway_metadata( $feature, $model, $tool ) ) : '';
+	if ( is_string( $encoded ) && '' !== $encoded ) {
+		$headers['cf-aig-metadata'] = $encoded;
 	}
-	$encoded = wp_json_encode( skyphusion_ai_gateway_metadata( $feature, $model, $tool ) );
-	if ( ! is_string( $encoded ) || '' === $encoded ) {
-		return array();
-	}
-	$headers = array(
-		'cf-aig-metadata'            => $encoded,
-		'cf-aig-collect-log-payload' => skyphusion_ai_gateway_collect_value( $feature ),
-	);
 	if ( function_exists( 'skyphusion_ai_defaults_cache_header' ) ) {
 		$headers = array_merge( $headers, skyphusion_ai_defaults_cache_header() );
 	}
-	$headers = array_merge( $headers, skyphusion_ai_gateway_retry_headers( $url, $feature ) );
-	return $headers;
+	return array_merge( $headers, skyphusion_ai_gateway_retry_headers( $route, $feature ) );
 }
 
 /**
@@ -748,11 +821,11 @@ function skyphusion_ai_gateway_metadata_header( $url, $feature, $model, $tool = 
  * The feature and the model come from the neuron call already held for
  * that request. This function does not read the prompt.
  *
- * @param string $url   Request URL.
+ * @param mixed  $route Route of the call.
  * @param string $token Connectors token.
  * @return array<string, string>
  */
-function skyphusion_ai_gateway_transport_headers( $url, $token ) {
+function skyphusion_ai_gateway_transport_headers( $route, $token ) {
 	$feature = 'text';
 	$model   = '';
 	if ( isset( $GLOBALS['skyphusion_ai_neuron_call'] ) && is_array( $GLOBALS['skyphusion_ai_neuron_call'] ) ) {
@@ -768,7 +841,7 @@ function skyphusion_ai_gateway_transport_headers( $url, $token ) {
 		'Content-Type'  => 'application/json',
 		'Authorization' => 'Bearer ' . $token,
 	);
-	return array_merge( $headers, skyphusion_ai_gateway_metadata_header( $url, $feature, $model, 'provider' ) );
+	return array_merge( $headers, skyphusion_ai_gateway_metadata_header( $route, $feature, $model, 'provider' ) );
 }
 
 /**
@@ -881,8 +954,8 @@ function skyphusion_ai_field_gateway_route() {
 	echo '<p class="description">';
 	echo esc_html__( 'Text and chat calls use this route on the chat path.', 'skyphusion-ai' ) . ' ';
 	echo esc_html__( 'The model id is dynamic/ plus this route.', 'skyphusion-ai' ) . ' ';
-	echo esc_html__( 'Image, speech, and embeddings stay on the model path.', 'skyphusion-ai' ) . ' ';
-	echo esc_html__( 'An image failure on this route does not switch the site to the direct API.', 'skyphusion-ai' );
+	echo esc_html__( 'Image, speech, and embeddings stay on the run route.', 'skyphusion-ai' ) . ' ';
+	echo esc_html__( 'With a dynamic route saved, an image failure does not switch calls to the direct API.', 'skyphusion-ai' );
 	echo '</p>';
 }
 
@@ -933,7 +1006,7 @@ function skyphusion_ai_field_gateway_retry() {
 	}
 	echo ' /> ' . esc_html__( 'Also send these headers on image and speech calls.', 'skyphusion-ai' ) . '</label></p>';
 	echo '<p class="description">' . esc_html__( 'Image and speech stay off until you turn this on.', 'skyphusion-ai' ) . '</p>';
-	echo '<p class="description">' . esc_html__( 'A refused gateway still uses the direct API for one hour.', 'skyphusion-ai' ) . '</p>';
+	echo '<p class="description">' . esc_html__( 'If the gateway itself refuses a call, calls of that kind go direct to Workers AI for one hour.', 'skyphusion-ai' ) . '</p>';
 }
 
 /**

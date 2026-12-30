@@ -1324,6 +1324,8 @@ if ( ! function_exists( 'cloudflare_ai_provider_run_url' ) ) {
 	/**
 	 * Compatibility wrapper for skyphusion_ai_provider_run_url().
 	 *
+	 * A call built from this address alone does not use the gateway.
+	 *
 	 * @param mixed $account_id Passed through.
 	 * @param mixed $gateway_id Passed through.
 	 * @param mixed $model      Passed through.

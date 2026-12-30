@@ -696,7 +696,7 @@ function skyphusion_ai_assistant_text( $prompt, $regenerate = false ) {
 	);
 	if ( is_wp_error( $response ) ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-			skyphusion_ai_gateway_note( $url, 'text', $response );
+			skyphusion_ai_gateway_note( $spec['route'], 'text', $response );
 		}
 		if ( function_exists( 'skyphusion_ai_neuron_record' ) ) {
 			skyphusion_ai_neuron_record( 'text', $model, $response, 'assistant' );
@@ -719,7 +719,7 @@ function skyphusion_ai_assistant_text( $prompt, $regenerate = false ) {
 	$status = (int) wp_remote_retrieve_response_code( $response );
 	if ( $status < 200 || $status >= 300 ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
-			skyphusion_ai_gateway_note( $url, 'text', $response );
+			skyphusion_ai_gateway_note( $spec['route'], 'text', $response );
 		}
 		return new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) );
 	}
@@ -1070,10 +1070,15 @@ function skyphusion_ai_assistant_safety_ok( $question ) {
 			$gateway = (string) $settings['gateway_id'];
 		}
 	}
-	$url = '';
-	if ( function_exists( 'skyphusion_ai_provider_chat_url' ) ) {
-		$url = skyphusion_ai_provider_chat_url( $credentials['account_id'], $gateway );
+	$route = array(
+		'url'        => '',
+		'gateway_id' => '',
+		'kind'       => 'chat',
+	);
+	if ( function_exists( 'skyphusion_ai_provider_route' ) ) {
+		$route = skyphusion_ai_provider_route( 'chat', $credentials['account_id'], $gateway );
 	}
+	$url = $route['url'];
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_remote_post' ) ) {
 		return false;
 	}
@@ -1092,14 +1097,14 @@ function skyphusion_ai_assistant_safety_ok( $question ) {
 		);
 	}
 	if ( function_exists( 'skyphusion_ai_gateway_apply_route' ) ) {
-		$body = skyphusion_ai_gateway_apply_route( $body );
+		$body = skyphusion_ai_gateway_apply_route( $body, $route );
 	}
 	$headers = array(
 		'Content-Type'  => 'application/json',
 		'Authorization' => 'Bearer ' . $credentials['token'],
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_metadata_header' ) ) {
-		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $url, 'text', $model, 'assistant' ) );
+		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $route, 'text', $model, 'assistant' ) );
 	}
 	$before = 0;
 	if ( function_exists( 'skyphusion_ai_neuron_state' ) ) {
@@ -1651,10 +1656,15 @@ function skyphusion_ai_assistant_stream_spec( $prompt ) {
 			$gateway = (string) $settings['gateway_id'];
 		}
 	}
-	$url = '';
-	if ( function_exists( 'skyphusion_ai_provider_chat_url' ) ) {
-		$url = skyphusion_ai_provider_chat_url( $credentials['account_id'], $gateway );
+	$route = array(
+		'url'        => '',
+		'gateway_id' => '',
+		'kind'       => 'chat',
+	);
+	if ( function_exists( 'skyphusion_ai_provider_route' ) ) {
+		$route = skyphusion_ai_provider_route( 'chat', $credentials['account_id'], $gateway );
 	}
+	$url = $route['url'];
 	if ( '' === $url || '' === $credentials['token'] || ! function_exists( 'wp_json_encode' ) ) {
 		return new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) );
 	}
@@ -1676,7 +1686,7 @@ function skyphusion_ai_assistant_stream_spec( $prompt ) {
 		$body = array();
 	}
 	if ( function_exists( 'skyphusion_ai_gateway_apply_route' ) ) {
-		$body = skyphusion_ai_gateway_apply_route( $body );
+		$body = skyphusion_ai_gateway_apply_route( $body, $route );
 	}
 	$body['stream'] = true;
 	$headers        = array(
@@ -1684,7 +1694,7 @@ function skyphusion_ai_assistant_stream_spec( $prompt ) {
 		'Authorization' => 'Bearer ' . $credentials['token'],
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_metadata_header' ) ) {
-		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $url, 'text', $model, 'assistant' ) );
+		$headers = array_merge( $headers, skyphusion_ai_gateway_metadata_header( $route, 'text', $model, 'assistant' ) );
 	}
 	$encoded = wp_json_encode( $body );
 	if ( ! is_string( $encoded ) ) {
@@ -1692,6 +1702,7 @@ function skyphusion_ai_assistant_stream_spec( $prompt ) {
 	}
 	return array(
 		'url'     => $url,
+		'route'   => $route,
 		'headers' => $headers,
 		'body'    => $encoded,
 		'model'   => $model,
@@ -1856,15 +1867,16 @@ function skyphusion_ai_assistant_stream_live( $prompt ) {
 	$status = (int) $relay['status'];
 	if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
 		if ( 0 === $status ) {
-			skyphusion_ai_gateway_note( $spec['url'], 'text', new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) ) );
+			skyphusion_ai_gateway_note( $spec['route'], 'text', new WP_Error( 'skyphusion_ai_assistant', __( 'The assistant could not answer.', 'skyphusion-ai' ) ) );
 		} else {
 			skyphusion_ai_gateway_note(
-				$spec['url'],
+				$spec['route'],
 				'text',
 				array(
 					'response' => array(
 						'code' => $status,
 					),
+					'body'     => $raw,
 				)
 			);
 		}

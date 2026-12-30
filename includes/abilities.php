@@ -399,7 +399,11 @@ function skyphusion_ai_status_snapshot() {
 	}
 	return array(
 		'gateway_id'       => isset( $gateway['gateway_id'] ) ? (string) $gateway['gateway_id'] : '',
-		'gateway_host'     => isset( $gateway['host'] ) ? (string) $gateway['host'] : '',
+		// The host of chat calls. Run calls always use api.cloudflare.com.
+		// phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- status names a host, not a remote asset.
+		'gateway_host'     => isset( $gateway['chat'] ) && 'gateway' === $gateway['chat'] ? 'gateway.ai.cloudflare.com' : 'api.cloudflare.com',
+		'gateway_run'      => isset( $gateway['run'] ) ? (string) $gateway['run'] : '',
+		'gateway_chat'     => isset( $gateway['chat'] ) ? (string) $gateway['chat'] : '',
 		'gateway_fallback' => ! empty( $gateway['fallback_active'] ),
 		'gateway_route'    => isset( $gateway['route'] ) ? (string) $gateway['route'] : '',
 		'log_prompts'      => ! empty( $gateway['log_prompts'] ),
@@ -434,6 +438,8 @@ function skyphusion_ai_status_ability_args() {
 			'properties' => array(
 				'gateway_id'       => array( 'type' => 'string' ),
 				'gateway_host'     => array( 'type' => 'string' ),
+				'gateway_run'      => array( 'type' => 'string' ),
+				'gateway_chat'     => array( 'type' => 'string' ),
 				'gateway_fallback' => array( 'type' => 'boolean' ),
 				'gateway_route'    => array( 'type' => 'string' ),
 				'log_prompts'      => array( 'type' => 'boolean' ),
@@ -449,6 +455,8 @@ function skyphusion_ai_status_ability_args() {
 			'required'   => array(
 				'gateway_id',
 				'gateway_host',
+				'gateway_run',
+				'gateway_chat',
 				'gateway_fallback',
 				'gateway_route',
 				'log_prompts',

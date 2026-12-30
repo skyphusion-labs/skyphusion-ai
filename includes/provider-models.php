@@ -205,9 +205,16 @@ function skyphusion_ai_provider_model_metadata( array $entry ): ModelMetadata {
 /**
  * POST a JSON body. The bearer is the token half of the Connectors key.
  *
+ * A caller outside this plugin can pass an address. That call is direct, unless
+ * the address is the chat route of this site.
+ *
+ * @param AbstractApiBasedModel $model   Model.
+ * @param array|string          $route   Route from skyphusion_ai_provider_route(), or an address.
+ * @param array                 $payload Request body.
  * @return array{status: int, data: array<string, mixed>|null, body: string, content_type: string}
  */
-function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $url, array $payload ) {
+function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $route, array $payload ) {
+	$url = is_array( $route ) ? (string) $route['url'] : (string) $route;
 	if ( $url === '' ) {
 		throw new RuntimeException( esc_html__( 'Add the Cloudflare account ID before using Workers AI.', 'skyphusion-ai' ) );
 	}
@@ -217,9 +224,6 @@ function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $url, array 
 	$skyphusion_ai_neuron_closed = skyphusion_ai_neuron_closed_message( $url, $payload );
 	if ( '' !== $skyphusion_ai_neuron_closed ) {
 		throw new RuntimeException( esc_html( $skyphusion_ai_neuron_closed ) );
-	}
-	if ( function_exists( 'skyphusion_ai_gateway_apply_route' ) && is_string( $url ) && false !== strpos( $url, '/chat/completions' ) ) {
-		$payload = skyphusion_ai_gateway_apply_route( $payload );
 	}
 	$key = '';
 	try {
@@ -239,21 +243,41 @@ function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $url, array 
 		throw new RuntimeException( esc_html__( 'Cloudflare Workers AI is not connected. Add the account ID and the API token on Connectors.', 'skyphusion-ai' ) );
 	}
 
-	$request  = new Request(
+	if ( ! is_array( $route ) ) {
+		$chat  = skyphusion_ai_provider_route( 'chat', $credentials['account_id'], skyphusion_ai_provider_gateway_from_settings() );
+		$route = $chat['url'] === $url
+			? $chat
+			: array(
+				'url'        => $url,
+				'gateway_id' => '',
+				'kind'       => 'run',
+			);
+	}
+	// The cheaper model at the cap changes the model in a run address.
+	$route['url'] = $url;
+	$payload      = skyphusion_ai_gateway_apply_route( $payload, $route );
+	$request      = new Request(
 		HttpMethodEnum::post(),
 		$url,
-		skyphusion_ai_gateway_transport_headers( $url, $credentials['token'] ),
+		skyphusion_ai_gateway_transport_headers( $route, $credentials['token'] ),
 		$payload
 	);
-	$response = $model->getHttpTransporter()->send( $request, $model->getRequestOptions() );
-	$data     = skyphusion_ai_neuron_note( $response->getData() );
+	$response     = $model->getHttpTransporter()->send( $request, $model->getRequestOptions() );
+	$data         = skyphusion_ai_neuron_note( $response->getData() );
 	if ( ! $response->isSuccessful() ) {
-		if ( function_exists( 'skyphusion_ai_gateway_mark' ) ) {
+		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
 			$skyphusion_ai_gateway_feature = 'text';
 			if ( isset( $GLOBALS['skyphusion_ai_neuron_call']['feature'] ) ) {
 				$skyphusion_ai_gateway_feature = (string) $GLOBALS['skyphusion_ai_neuron_call']['feature'];
 			}
-			skyphusion_ai_gateway_mark( $url, $skyphusion_ai_gateway_feature );
+			skyphusion_ai_gateway_note(
+				$route,
+				$skyphusion_ai_gateway_feature,
+				array(
+					'response' => array( 'code' => $response->getStatusCode() ),
+					'body'     => (string) $response->getBody(),
+				)
+			);
 		}
 		throw new RuntimeException( esc_html( skyphusion_ai_provider_error_message( $response->getStatusCode(), $data ) ) );
 	}
@@ -340,8 +364,8 @@ class Cloudflare_AI_Text_Model extends AbstractApiBasedModel implements TextGene
 		}
 
 		$account = skyphusion_ai_provider_request_account( $this );
-		$url     = skyphusion_ai_provider_chat_url( $account['account_id'], skyphusion_ai_provider_gateway_from_settings() );
-		$posted  = skyphusion_ai_provider_post( $this, $url, skyphusion_ai_provider_chat_body( $spec ) );
+		$route   = skyphusion_ai_provider_route( 'chat', $account['account_id'], skyphusion_ai_provider_gateway_from_settings() );
+		$posted  = skyphusion_ai_provider_post( $this, $route, skyphusion_ai_provider_chat_body( $spec ) );
 		$parsed  = skyphusion_ai_provider_read_text( $posted['data'] );
 		if ( ! $parsed['candidates'] ) {
 			throw new RuntimeException( esc_html__( 'Cloudflare returned no text.', 'skyphusion-ai' ) );
@@ -393,12 +417,13 @@ class Cloudflare_AI_Image_Model extends AbstractApiBasedModel implements ImageGe
 			throw new InvalidArgumentException( esc_html__( 'Image generation needs a text prompt.', 'skyphusion-ai' ) );
 		}
 		$account = skyphusion_ai_provider_request_account( $this );
-		$url     = skyphusion_ai_provider_run_url(
+		$route   = skyphusion_ai_provider_route(
+			'run',
 			$account['account_id'],
 			skyphusion_ai_provider_gateway_from_settings(),
 			$this->metadata()->getId()
 		);
-		$posted  = skyphusion_ai_provider_post( $this, $url, array( 'prompt' => $text ) );
+		$posted  = skyphusion_ai_provider_post( $this, $route, array( 'prompt' => $text ) );
 		$image   = skyphusion_ai_provider_read_image( $posted['data'] );
 		if ( $image === '' ) {
 			throw new RuntimeException( esc_html__( 'Cloudflare returned no image.', 'skyphusion-ai' ) );

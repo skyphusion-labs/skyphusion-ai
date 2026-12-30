@@ -26,14 +26,14 @@ function skyphusion_ai_provider_account_id( $value ) {
 }
 
 /**
- * Gateway slug, or an empty string when the call should go direct to Workers AI.
+ * A saved gateway slug, or an empty string when the value is not one.
+ *
+ * This checks the form only. The route of a call decides if the call uses the
+ * gateway. See skyphusion_ai_provider_route().
  */
 function skyphusion_ai_provider_gateway_id( $value ) {
 	$value = trim( (string) $value );
-	if ( ! preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/', $value ) ) {
-		return '';
-	}
-	if ( function_exists( 'skyphusion_ai_gateway_fallback_active' ) && skyphusion_ai_gateway_fallback_active() ) {
+	if ( ! preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/D', $value ) ) {
 		return '';
 	}
 	return $value;
@@ -104,31 +104,68 @@ function skyphusion_ai_provider_resolve_credentials( $api_key, $account_id ) {
 	);
 }
 
-function skyphusion_ai_provider_chat_url( $account_id, $gateway_id ) {
-	$account_id = skyphusion_ai_provider_account_id( $account_id );
-	if ( $account_id === '' ) {
-		return '';
-	}
-	$gateway_id = skyphusion_ai_provider_gateway_id( $gateway_id );
-	if ( $gateway_id === '' ) {
-		return 'https://api.cloudflare.com/client/v4/accounts/' . $account_id . '/ai/v1/chat/completions';
-	}
-    // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AI Gateway API host, not a remote asset.
-	return 'https://gateway.ai.cloudflare.com/v1/' . $account_id . '/' . $gateway_id . '/workers-ai/v1/chat/completions';
-}
-
-function skyphusion_ai_provider_run_url( $account_id, $gateway_id, $model ) {
+/**
+ * The route of one model call. Build it once for each call.
+ *
+ * The same value goes to the headers, the transport and the failure report.
+ * The kind `run` is for one model. It always uses api.cloudflare.com, and a
+ * header names the gateway. The kind `chat` is for chat completions. With a
+ * gateway it uses the gateway host. The fallback state is read here only.
+ *
+ * @param string $kind       run or chat.
+ * @param string $account_id Account id.
+ * @param string $gateway_id Saved gateway id, or empty.
+ * @param string $model      Model id. The run kind needs it.
+ * @return array{url: string, gateway_id: string, kind: string} An empty url when the call cannot be built.
+ *                                                             An empty gateway_id for a direct call.
+ */
+function skyphusion_ai_provider_route( $kind, $account_id, $gateway_id, $model = '' ) {
+	$route      = array(
+		'url'        => '',
+		'gateway_id' => '',
+		'kind'       => 'chat' === $kind ? 'chat' : 'run',
+	);
 	$account_id = skyphusion_ai_provider_account_id( $account_id );
 	$model      = skyphusion_ai_provider_model_id( $model );
-	if ( $account_id === '' || $model === '' ) {
-		return '';
+	if ( '' === $account_id || ( 'run' === $route['kind'] && '' === $model ) ) {
+		return $route;
 	}
 	$gateway_id = skyphusion_ai_provider_gateway_id( $gateway_id );
-	if ( $gateway_id === '' ) {
-		return 'https://api.cloudflare.com/client/v4/accounts/' . $account_id . '/ai/run/' . $model;
+	if ( '' !== $gateway_id && function_exists( 'skyphusion_ai_gateway_fallback_active' ) && skyphusion_ai_gateway_fallback_active( $route['kind'] ) ) {
+		$gateway_id = '';
 	}
-    // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AI Gateway API host, not a remote asset.
-	return 'https://gateway.ai.cloudflare.com/v1/' . $account_id . '/' . $gateway_id . '/workers-ai/' . $model;
+	$route['gateway_id'] = $gateway_id;
+	$api                 = 'https://api.cloudflare.com/client/v4/accounts/' . $account_id;
+	if ( 'run' === $route['kind'] ) {
+		$route['url'] = $api . '/ai/run/' . $model;
+	} elseif ( '' === $gateway_id ) {
+		$route['url'] = $api . '/ai/v1/chat/completions';
+	} else {
+		// phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AI Gateway API host, not a remote asset.
+		$route['url'] = 'https://gateway.ai.cloudflare.com/v1/' . $account_id . '/' . $gateway_id . '/workers-ai/v1/chat/completions';
+	}
+	return $route;
+}
+
+function skyphusion_ai_provider_chat_url( $account_id, $gateway_id ) {
+	$route = skyphusion_ai_provider_route( 'chat', $account_id, $gateway_id );
+	return $route['url'];
+}
+
+/**
+ * The direct run address of one model.
+ *
+ * A call built from this address alone does not use the gateway. The gateway id
+ * is not part of the address. skyphusion_ai_provider_route() adds it.
+ *
+ * @param string $account_id Account id.
+ * @param string $gateway_id Not used.
+ * @param string $model      Model id.
+ * @return string
+ */
+function skyphusion_ai_provider_run_url( $account_id, $gateway_id, $model ) {
+	$route = skyphusion_ai_provider_route( 'run', $account_id, '', $model );
+	return $route['url'];
 }
 
 function skyphusion_ai_provider_embeddings_model() {

@@ -48,7 +48,7 @@ expect(
 expect(
     'run gateway',
     skyphusion_ai_provider_run_url($account, 'store', $model),
-    'https://gateway.ai.cloudflare.com/v1/' . $account . '/store/workers-ai/' . $model
+    'https://api.cloudflare.com/client/v4/accounts/' . $account . '/ai/run/' . $model
 );
 expect('run bad model', skyphusion_ai_provider_run_url($account, '', '@cf/meta/../../etc'), '');
 

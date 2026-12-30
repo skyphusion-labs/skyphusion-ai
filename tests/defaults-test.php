@@ -126,7 +126,7 @@ expect('caching on reads a remembered answer', skyphusion_ai_prompt_cache_read('
 $GLOBALS['cfais_stored']['cache'] = '0';
 expect('caching off does not read a remembered answer', skyphusion_ai_prompt_cache_read('writing', 'model', 'prompt'), null);
 $GLOBALS['cfais_stored']['cache'] = '1';
-$defaults_gateway = 'https://gateway.ai.cloudflare.com/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/store/workers-ai';
+$defaults_gateway = skyphusion_ai_provider_route('chat', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'store');
 $defaults_headers = skyphusion_ai_gateway_metadata_header($defaults_gateway, 'text', skyphusion_ai_defaults_writing_id());
 expect('caching on sets the gateway cache header', isset($defaults_headers['cf-aig-cache-ttl']) ? $defaults_headers['cf-aig-cache-ttl'] : '', '3600');
 $defaults_spec_gateway = array_key_exists('gateway_id', $GLOBALS['cfais_stored']) ? $GLOBALS['cfais_stored']['gateway_id'] : null;
@@ -153,7 +153,7 @@ if (null === $defaults_spec_gateway) {
 } else {
     $GLOBALS['cfais_stored']['gateway_id'] = $defaults_spec_gateway;
 }
-$defaults_direct = skyphusion_ai_gateway_metadata_header('https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/run/x', 'text', 'x');
+$defaults_direct = skyphusion_ai_gateway_metadata_header(skyphusion_ai_provider_route('chat', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', ''), 'text', 'x');
 expect('a direct call still has no cache header', $defaults_direct, array());
 
 $GLOBALS['cfais_can']['manage_options'] = true;

@@ -180,7 +180,7 @@ privacy_expect('privacy: readme.txt does not say that only the gateway setting l
 privacy_expect('privacy: readme.txt names Logpush', strpos($privacy_readme, 'A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.') !== false, true);
 foreach (array(
     'For the calls of the plugin, your gateway settings decide if there is a log entry, except for the paid calls named below.',
-    'The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log also when logging is off in your gateway. With that choice off, it asks for no log entry.',
+    'The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log of its text calls also when logging is off in your gateway. With that choice off, it asks for no log entry.',
     'A call paid through Unified Billing is logged even when logging is off in your gateway or the Worker asks for no log. Cloudflare says that such an entry holds no prompt and no response.',
 ) as $needed) {
     privacy_expect('privacy: readme.txt says: ' . $needed, strpos($privacy_readme, $needed) !== false, true);

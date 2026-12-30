@@ -31,14 +31,15 @@ class Cloudflare_AI_Speech_Model extends AbstractApiBasedModel implements Speech
 		}
 		$voice   = $this->getConfig()->getOutputSpeechVoice();
 		$account = skyphusion_ai_provider_request_account( $this );
-		$url     = skyphusion_ai_provider_run_url(
+		$route   = skyphusion_ai_provider_route(
+			'run',
 			$account['account_id'],
 			skyphusion_ai_provider_gateway_from_settings(),
 			$this->metadata()->getId()
 		);
 		$posted  = skyphusion_ai_provider_post(
 			$this,
-			$url,
+			$route,
 			skyphusion_ai_provider_speech_body( $text, $voice === null ? '' : $voice )
 		);
 

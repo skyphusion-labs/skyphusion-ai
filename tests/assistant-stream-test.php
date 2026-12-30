@@ -304,7 +304,7 @@ expect('the PHP form is back', strpos($stream_blank_again, 'skyphusion-ai-assist
 
 $stream_php = (string) file_get_contents(dirname(__DIR__) . '/includes/assistant.php');
 expect('the blank path emits each piece', strpos($stream_php, 'skyphusion_ai_assistant_stream_emit') !== false, true);
-expect('the assistant uses the chat url helper', strpos($stream_php, 'skyphusion_ai_provider_chat_url') !== false, true);
+expect('the assistant builds a chat route', strpos($stream_php, "skyphusion_ai_provider_route( 'chat'") !== false, true);
 expect('the assistant does not use the run url helper', strpos($stream_php, 'skyphusion_ai_provider_run_url') === false, true);
 expect('the assistant does not add to cart', strpos($stream_php, 'add_to_cart') === false, true);
 expect('the assistant does not look up an order', strpos($stream_php, 'wc_get_order') === false, true);
