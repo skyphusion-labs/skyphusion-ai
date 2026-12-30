@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.6
+Stable tag: 0.9.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -300,6 +300,27 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.7 =
+
+* A site whose Site Address is not the one saved with its index is now on hold. It changes no index and no Worker at Cloudflare until an administrator answers "The address of this site changed" or "This site is a copy". Answer at Settings, then Skyphusion AI, or with `wp skyphusion-ai embed site moved` or `wp skyphusion-ai embed site copy`. Both commands need `--confirmed` and `--now`. `wp skyphusion-ai embed status` prints the two addresses.
+* A site that changed its address, or was copied, before this update starts on hold when a saved record that the plugin reads shows the old address. An old copy can have no such record: its index was made by 0.9.1 or earlier, or was there already, and was not rebuilt since, its post records are from 0.9.4 or earlier, and it has no Worker record from 0.9.2 or later. Then the plugin does not ask, and `embed site copy` is refused. On such a copy, clear the account ID in the settings of the plugin, and the token in Settings, then Connectors. Also remove `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY` and `SKYPHUSION_AI_API_KEY` from `wp-config.php` and from the environment.
+* During the hold, a hidden or deleted post stays in the answers of the old index. Search and the assistant can still read the index and use neurons. Answer before you uninstall. During a hold, uninstall changes nothing at Cloudflare and deletes the list of waiting removals.
+* The hold does not protect every copy. A copy with the same Site Address, or with 0.9.6 or earlier, is not on hold. See docs/embed-cli.md for the other limits.
+* With a gateway id saved, embedding, text tool, image, speech and translation calls now go through the gateway on api.cloudflare.com and name it in a header. A gateway that needs authentication now takes these calls on the first try.
+* Chat calls and the other model calls now have separate one hour fallbacks to direct Workers AI. The notice says which calls go direct, the code when the gateway gave one, and the end time in UTC. A direct call gets no log, cache, rate limit, guardrail or spend rule of the gateway.
+* A fallback now starts only on a refusal code of the gateway, and for chat also on a failed connection with no reply. Chat no longer goes around a rate limit (429). The call returns the error.
+* A chat call that times out no longer sends chat away from the gateway, with or without retry headers.
+* For custom code: `skyphusion_ai_provider_post()` given the old gateway run address now returns a `WP_Error` and sends nothing. It takes a route, the current chat address, or an address under `https://api.cloudflare.com/client/v4/accounts/`. A call built from `skyphusion_ai_provider_run_url()` alone does not use the gateway.
+* A spent embeddings limit now shows its own error message.
+* Large deletes: after a post is stored again, the plugin removes the old record of a delete. That record could make a later delete skip entries that were in the index.
+* A large post stored by 0.9.1 is now removed in groups of at most 100, with a time limit. It can need more than one run. A save that removes entries from two places waits one time limit, not two.
+* A post that the plugin never sent to the index no longer leaves a removal that waits. Removals that wait already stay.
+* `embed reconcile` now removes records of posts that are gone from the database, and says `unread` when it cannot list the records. `embed move` counts only the entries that are in the target index.
+* With a category or tag filter, a failed read of the terms of a post no longer stores or removes it. The rules for posts that are not public still apply.
+* Rebuild: if the reply to a new index was lost and the index is empty, the rebuild notice now clears. After a retry from WP-CLI that stores the failed posts, the last run shows as done.
+* The settings screen no longer says that the index exists while the index name is refused. `wp skyphusion-ai set` no longer prints a warning about `--color`.
+* Uninstall now also deletes the records that large deletes leave behind. On a network, it also deletes the local count, removal and cache rows of the other sites, up to 1000 sites in about 20 seconds. Their settings and scheduled events stay.
+
 = 0.9.6 =
 
 * A post with more than 100 stored passages is now removed from the search index when you hide or delete it. Cloudflare refuses a delete of more than 100 entries at once. So before this version such a post stayed in the index. The plugin now sends the delete in groups of 100.
@@ -561,6 +582,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 * Settings screen, WP-CLI command, search box, keyboard search, and optional chat button.
 
 == Upgrade Notice ==
+
+= 0.9.7 =
+A changed or copied Site Address can stop changes to the index and Worker until you answer "copy" or "address changed" (Settings, Skyphusion AI, or wp skyphusion-ai embed site). Custom code that uses the old gateway address now gets an error.
 
 = 0.9.6 =
 Posts with more than 100 stored passages are now removed from the search index when you hide or delete them. Refused removals run again on their own. This needs WP-Cron. If the site uses the assistant Worker, deploy the Worker again.

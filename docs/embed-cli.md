@@ -262,6 +262,7 @@ Give one of two answers, on the screen Settings, then Skyphusion AI, or with WP-
 
 - Use this only when the old address is no longer a separate live site. If the old site is still live, this answer lets this site remove and replace its entries.
 - The records stay, and the waiting removals are sent. Then rebuild the index, and deploy the Worker again.
+- A live Worker still names the old address, so `wp skyphusion-ai worker deploy` alone refuses. On the settings screen, deploy, then select the replace button under the message. With WP-CLI, run `wp skyphusion-ai worker deploy --replace='shop.example'`. The value is the old address exactly as the refusal shows it, with no `http://` or `https://`, such as `shop.example` or `example.com/blog`.
 - If the answer was wrong, open the settings screen, or run the command for a copy. What the site sent before that is not undone.
 
 If the real site is on hold and a hidden post must leave the answers now, turn off the assistant and AI search, or remove the Worker in the Cloudflare dashboard.
@@ -273,10 +274,10 @@ Limits of the hold. It does not protect every copy:
 
 - A copy with the same Site Address as the original is not on hold. Before the first visit to such a copy, clear the account ID and the token on it.
 - A copy that has version 0.9.6 or earlier has no hold. Update the plugin on the copy before the first visit, or clear the account ID and the token on it. `define( 'WP_HTTP_BLOCK_EXTERNAL', true );` in `wp-config.php` stops the requests while you do this. It does not stop a host that sends the Cloudflare calls itself.
-- The first request after the update finds the confirmed address in the saved records. When all records are from version 0.9.4 or earlier, and no Worker record names a site, no record shows the old address. Then a copy that was made before the update is not on hold.
+- The first request after the update finds the confirmed address in three saved records: the option `skyphusion_ai_embed_site`, the Worker record, and the post records. Version 0.9.2 and later save the address in the option when they make an index or finish a rebuild, and in the Worker record. Version 0.9.5 and later save it in post records. The plugin reads the 50 first and the 50 last post records, by post ID, not all of them. When no record that it reads shows the old address, a copy that was made before the update is not on hold. An old copy can be so: its index was made by 0.9.1 or earlier, or was there already, and was not rebuilt since, its post records are from 0.9.4 or earlier, and it has no Worker record from 0.9.2 or later. Then the plugin does not ask, and `wp skyphusion-ai embed site copy` is refused. On such a copy, clear the account ID in the settings of the plugin, and the token in Settings, then Connectors. Also remove `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY` and `SKYPHUSION_AI_API_KEY` from `wp-config.php` and from the environment.
 - Where `WP_HOME` or the `option_home` filter follows the host of the request, a request to the copy with the host of the original ends the hold for that request. Site Health tells you when it sees this. Set a fixed `WP_HOME` on the copy.
 - When the host sends the Cloudflare calls for the site, the plugin cannot separate a copy from its original. The answer for a copy is not there. Ask the host to give the copy its own index.
-- A site that changed its address before the update starts in a hold. One answer ends it.
+- A site that changed its address before the update starts in a hold when a record that the plugin reads shows the old address. One answer ends it. With no such record, there is no hold.
 - When the plugin cannot read the confirmed address or the Site Address, the site is on hold too. No answer is taken until it can read them.
 
 If a copy with an earlier version already changed the index, run `wp skyphusion-ai embed rebuild` on the original. It uses neurons. `embed run` is not enough, because it skips a post whose text did not change.
