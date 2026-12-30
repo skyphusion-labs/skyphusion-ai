@@ -230,13 +230,17 @@ unset($GLOBALS['cfais_options']['skyphusion_ai_embed_copy_clearing']);
 ho_next_request();
 $ho_network = array(skyphusion_ai_embed_site_hold());
 $ho_first_site = $GLOBALS['cfais_options'];
-$GLOBALS['ho_blog'] = 2;
-$GLOBALS['cfais_options']['home'] = 'https://two.example';
-$ho_network[] = skyphusion_ai_embed_site_hold();
+// Site 2 has its own confirmed address. Site 3 is a copy with the address of site 1.
+foreach (array(2 => array('https://two.example', 'two.example'), 3 => array('https://shop.example', 'three.example')) as $ho_id => $ho_site) {
+    $GLOBALS['ho_blog'] = $ho_id;
+    $GLOBALS['cfais_options']['home'] = $ho_site[0];
+    $GLOBALS['cfais_options']['skyphusion_ai_embed_confirmed_site'] = $ho_site[1];
+    $ho_network[] = skyphusion_ai_embed_site_hold();
+}
 $GLOBALS['ho_blog'] = 1;
 $GLOBALS['cfais_options'] = $ho_first_site;
 $ho_network[] = skyphusion_ai_embed_site_hold();
-expect('N28 after switch_to_blog the answer is the one of that site', $ho_network, array(false, true, false));
+expect('N28 after switch_to_blog the answer is the one of that site', $ho_network, array(false, false, true, false));
 
 // N29. The three functions that send.
 $ho_after = $GLOBALS['cfais_after_request'];
