@@ -216,12 +216,14 @@ A page whose address is over 200 characters is missing until the rebuild.
 Without the PHP intl extension, a host that is not ASCII gets no key. There such a page stays missing after a rebuild too.
 A site at the root of a host also accepts such an entry of a site in a subdirectory of that host.
 A rebuild on the site in the subdirectory ends this.
-Two installs with the same Site Address, such as a staging copy, have the same key.
-A copy of a site, such as a staging copy, must not use the Cloudflare account of the original site.
-Before you use the copy, clear the account ID and the token on it, or use another account.
-If not, the copy can replace and remove entries of the original.
-A copy with the same address can also remove the Worker of the original.
-After you change the Site Address, deploy the Worker again and rebuild the index.
+After you change the Site Address, the site is on hold until you say if the address changed or if the site is a copy.
+During the hold the plugin does not deploy, remove or forget a Worker, and it changes no index entry.
+See [A copy of a site, or a changed address](embed-cli.md#a-copy-of-a-site-or-a-changed-address).
+After you say that the address changed, deploy the Worker again and rebuild the index.
+A copy that you separate from its original forgets the Worker record. The Worker of the original stays live.
+Two installs with the same Site Address have the same key, so such a copy is not on hold.
+It can replace and remove entries of the original, and it can remove the Worker of the original.
+Before you use such a copy, clear the account ID and the token on it.
 
 After an update, deploy the Worker again.
 Until then the assistant answers through the site, inside the daily neuron budget.
