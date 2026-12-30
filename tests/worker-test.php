@@ -1146,13 +1146,19 @@ $worker_ran = $worker_uninstall_run('ours');
 expect('uninstall reads, then deletes', array_column($worker_ran['calls'], 'method'), array('GET', 'DELETE'));
 expect('uninstall waits five seconds a call', array_column($worker_ran['calls'], 'timeout'), array(5, 5));
 expect('uninstall removes the Worker before the settings', array_column($worker_ran['calls'], 'settings_saved'), array(true, true));
+expect('uninstall removes the Worker before the saved token', array_column($worker_ran['calls'], 'token_saved'), array(true, true));
 expect('uninstall still clears the options', $worker_ran['options'], array());
+expect('uninstall deletes the token that Connectors saved for this plugin', in_array('connectors_ai_skyphusion_ai_api_key', $worker_ran['options'], true), false);
+$worker_ran = $worker_uninstall_run('other_connector');
+expect('uninstall keeps the token of another provider', $worker_ran['options'], array('connectors_ai_cloudflare_api_key'));
 expect('the removal is a WP-CLI command', in_array('skyphusion-ai worker remove', $worker_ran['commands'], true), true);
 expect('forget is a WP-CLI command', in_array('skyphusion-ai worker forget', $worker_ran['commands'], true), true);
 foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credentials' => 0, 'loaded' => 0) as $worker_case => $worker_count) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('uninstall, ' . $worker_case . ': calls', count($worker_ran['calls']), $worker_count);
-    expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
+    // Another active copy still uses the saved token.
+    $worker_left = 'loaded' === $worker_case ? array('connectors_ai_skyphusion_ai_api_key') : array();
+    expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], $worker_left);
 }
 
 // Issue 426 (N29, S4). Under a hold the uninstall removes no Worker. The delete of the plugin finishes.
@@ -1168,6 +1174,7 @@ foreach (array('network_held' => 0, 'network_site_held' => 2) as $worker_case =>
     expect('N45 uninstall, ' . $worker_case . ': the calls are those of this site only', count($worker_ran['calls']), $worker_count);
     expect('N45 uninstall, ' . $worker_case . ': the delete finishes on its own site', array($worker_ran['options'], $worker_ran['blog'] ?? 0), array(array(), 1));
     expect('N45 uninstall, ' . $worker_case . ': no waiting removal of another site is left', array_values(preg_grep('/^skyphusion_ai_embed_(unremoved|sent|count)_/', $worker_ran['other'] ?? array('skyphusion_ai_embed_unremoved_x'))), array());
+    expect('N45 uninstall, ' . $worker_case . ': no saved token of another site is left', in_array('connectors_ai_skyphusion_ai_api_key', $worker_ran['other'] ?? array('connectors_ai_skyphusion_ai_api_key'), true), false);
     expect('N45 uninstall, ' . $worker_case . ': the hold of another site does not end', in_array('skyphusion_ai_embed_confirmed_site', $worker_ran['other'] ?? array(), true), 'network_site_held' === $worker_case);
 }
 
