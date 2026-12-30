@@ -103,8 +103,14 @@ wp core install --url="$address" --title='Skyphusion Smoke' --admin_user=smoke \
 	--admin_email=smoke@example.test --admin_password=fixture-local-only-123 --skip-email
 
 wp plugin install "$scratch/skyphusion-ai.zip" --activate
-smoke="$(wp skyphusion-ai smoke)"
+smoke="$(wp skyphusion-ai smoke 2>"$scratch/smoke-stderr")"
 printf '%s\n' "$smoke"
+cat "$scratch/smoke-stderr" >&2
+# A command that declares a global flag of WP-CLI warns on each run (issue #403).
+if grep -q 'conflicts with a global argument' "$scratch/smoke-stderr"; then
+	printf 'A command of the plugin declares a global argument of WP-CLI.\n' >&2
+	exit 1
+fi
 grep -qx 'network=0' <<<"$smoke"
 grep -qx "state=$client" <<<"$smoke"
 test "$(wp core version)" = "$wordpress"

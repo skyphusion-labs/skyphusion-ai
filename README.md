@@ -269,7 +269,7 @@ Flags:
 
 Use `0` or `1` for the on and off flags. Omitted flags stay as they are.
 
-`--accent-color` sets the accent color. `--color` is a deprecated alias and still works. WP-CLI reserves `--color` as a global flag and consumes it, so the plugin reads that one from the raw arguments. Pass `--accent-color` instead and WP-CLI parses it normally. Passing both uses `--accent-color`.
+`--accent-color` is the option that sets the accent color. An old script that passes `--color=<hex>` still works, with a warning. WP-CLI uses `--color` as its own global flag, so `wp help` does not list it for this command. Use `--accent-color`. If you give both, `--accent-color` wins.
 
 The search box only lists pages. The chat button answers in a sentence. It uses more of the Cloudflare allowance. Leave `--chat=0` unless that cost is accepted.
 
