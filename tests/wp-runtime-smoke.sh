@@ -400,8 +400,10 @@ check_token_deleted 'Uninstall with --deactivate and a key in the environment'
 # Client and it completes the first time, as the first case above shows.
 late_failures=""
 # failed_uninstall <case> <exit status> <marker, yes or no> <site URL,...> [argument...]
-# Status 1 is WP-CLI in the error handler. Status 255 is PHP, when output came first
-# and WordPress shows no message. The marker shows that the class load ended it.
+# Status 1 is WP-CLI in the error handler. WP-CLI runs its plugin commands as an admin
+# page, and there WordPress shows its message also after output. With --context=cli it
+# shows none after output, so status 255 comes from PHP. The marker shows that the
+# load of the classes ended the command.
 failed_uninstall() {
 	local name="$1" expected="$2" marker="$3" sites="$4" status=0 url left shown=no
 	shift 4
@@ -453,7 +455,12 @@ if [[ "$client" == ready ]]; then
 	wp plugin install "$scratch/skyphusion-ai.zip"
 	save_worker
 	final_base
-	SMOKE_UNINSTALL_PRINTS=1 failed_uninstall 'Failed uninstall after output' 255 yes "$address"
+	SMOKE_UNINSTALL_PRINTS=1 failed_uninstall 'Failed uninstall with no message' 255 yes "$address" --context=cli
+	second_uninstall 'Failed uninstall with no message' "$address"
+
+	wp plugin install "$scratch/skyphusion-ai.zip"
+	save_worker
+	SMOKE_UNINSTALL_PRINTS=1 failed_uninstall 'Failed uninstall after output' 1 yes "$address"
 	second_uninstall 'Failed uninstall after output' "$address"
 
 	wp plugin install "$scratch/skyphusion-ai.zip"
