@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.7
+Stable tag: 0.9.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -300,6 +300,17 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 == Changelog ==
 
+= 0.9.8 =
+
+* Uninstall now tries to remove the assistant Worker also when the API token is saved only on the Connectors screen. Before, the plugin did not get that token at uninstall when it was not active, so the Worker stayed live on your Cloudflare account.
+* Uninstall now deletes the API token that is saved for this plugin on the Connectors screen. If you install the plugin again, save the token again. The token stays valid at Cloudflare. To end it, delete it in the Cloudflare dashboard.
+* Uninstall keeps the saved token while another copy of the plugin is active on the site. It does not change a token in `wp-config.php` or in the environment.
+* On a network, uninstall deletes the saved token of each site that it reads, up to 1000 sites in about 20 seconds. It removes the Worker of one site only. Before you uninstall, remove the Worker on each site that has one.
+* At uninstall, a key in `SKYPHUSION_AI_API_KEY` is used before the saved one, as on a page load.
+* On Windows servers, uninstall now sees that the loaded plugin is the copy that you delete.
+* The Worker can still stay, for example if Cloudflare does not answer or the site is on hold. After you uninstall, check under Workers and Pages in the Cloudflare dashboard. See docs/worker.md.
+* The changelog for 0.8.0 and older is now in docs/changelog.md.
+
 = 0.9.7 =
 
 * A site whose Site Address is not the one saved with its index is now on hold. It changes no index and no Worker at Cloudflare until an administrator answers "The address of this site changed" or "This site is a copy". Answer at Settings, then Skyphusion AI, or with `wp skyphusion-ai embed site moved` or `wp skyphusion-ai embed site copy`. Both commands need `--confirmed` and `--now`. `wp skyphusion-ai embed status` prints the two addresses.
@@ -429,6 +440,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 The entries for 0.8.0 and older are in [the changelog file](https://github.com/skyphusion-labs/skyphusion-ai/blob/main/docs/changelog.md). The plugin folder has the same file, `docs/changelog.md`.
 
 == Upgrade Notice ==
+
+= 0.9.8 =
+Uninstall now removes the assistant Worker when the API token is saved only on the Connectors screen, and deletes that saved token. If you install the plugin again, save the token again.
 
 = 0.9.7 =
 A changed or copied Site Address can stop changes to the index and Worker until you answer "copy" or "address changed" (Settings, Skyphusion AI, or wp skyphusion-ai embed site). Custom code that uses the old gateway address now gets an error.
