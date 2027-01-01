@@ -221,6 +221,47 @@ expect('416 a save keeps a private post that no Worker reads', rp_saved(), array
 rp_private(false);
 expect('416 a reconcile keeps a private post that no Worker reads', rp_reconciled(), array(array('embed_state=unread', 'embed_removed=0', 'embed_unread_posts=1'), array('p1631'), 0));
 rp_terms_end();
+
+// 449: a reconcile and a save use one rule for a post that is not public.
+function rp_hidden($mode, $worker)
+{
+    global $pl_no_script, $pl_no_permission;
+    rp_terms($mode, '');
+    pl_private_on();
+    $GLOBALS['cfais_posts_by_id'][1631]['post_status'] = 'private';
+    unset($GLOBALS['cfais_options']['skyphusion_ai_worker'], $GLOBALS['skyphusion_ai_embed_private_rule']);
+    if ('live' === $worker) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('url' => '');
+    } elseif ('none' === $worker) {
+        pl_answers($pl_no_script, 404);
+    } else {
+        pl_answers($pl_no_permission, 403);
+    }
+}
+$rp_left = array(array('embed_state=reconciled', 'embed_removed=1', 'embed_unread_posts=0'), array());
+foreach (array('none', 'include', 'exclude') as $rp_mode) {
+    $rp_case = '449 filter ' . $rp_mode . ': ';
+    rp_hidden($rp_mode, 'live');
+    expect($rp_case . 'a save removes a private post while a Worker is live', array_slice(rp_saved(), 0, 2), array('removed', array()));
+    rp_hidden($rp_mode, 'live');
+    expect($rp_case . 'a reconcile removes it too', array_slice(rp_reconciled(), 0, 2), $rp_left);
+    rp_hidden($rp_mode, 'none');
+    expect($rp_case . 'a reconcile keeps it with no Worker', rp_reconciled(), $rp_kept);
+    rp_hidden($rp_mode, 'unreadable');
+    $rp_rule = skyphusion_ai_embed_private_rule();
+    $rp_save = array_slice(rp_saved(), 1);
+    rp_hidden($rp_mode, 'unreadable');
+    expect($rp_case . 'with a Worker that cannot be read, a save and a reconcile keep it', array($rp_rule, $rp_save, rp_reconciled()), array('cannot', array(array('p1631'), 0), $rp_kept));
+}
+rp_hidden('exclude', 'live');
+$GLOBALS['cfais_wp_term_fail'] = array('category' => 'error');
+expect('449 a reconcile removes a private post with unread terms that the filter does not select by them', array_slice(rp_reconciled(), 0, 2), $rp_left);
+rp_hidden('none', 'live');
+$GLOBALS['skyphusion_ai_embed_hold_kept'] = array_fill(0, 2, array('until' => PHP_INT_MAX, 'saved' => array('clearing' => true, 'key' => '')));
+$rp_held = skyphusion_ai_embed_reconcile(array($GLOBALS['cfais_posts_by_id'][1631]));
+expect('449 a reconcile under a site hold sends nothing', array($rp_held['removed'], $GLOBALS['pl_log'], pl_held('a:skyphusion-ai')), array(0, array(), array('p1631')));
+hold_off();
+rp_terms_end();
 rp_terms('include', 'error');
 $rp_post = $GLOBALS['cfais_posts_by_id'][1631];
 expect('416 a fresh read keeps an unread post as stored', skyphusion_ai_embed_still_stored(1631), true);
