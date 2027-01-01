@@ -54,6 +54,22 @@ $markers = array('load_second_try' => (string) (time() - 3600), 'load_old_marker
 if (isset($markers[$case])) {
     $GLOBALS['options']['skyphusion_ai_uninstall_load'] = $markers[$case];
 }
+// Issue #478. What the site saved about its Worker.
+if (in_array($case, array('no_worker', 'flag_only', 'unconfirmed'), true)) {
+    unset($GLOBALS['options']['skyphusion_ai_worker']);
+    if ('flag_only' !== $case) {
+        unset($GLOBALS['options']['skyphusion_ai_worker_pending']);
+    }
+}
+if ('other_account' === $case) {
+    $GLOBALS['options']['skyphusion_ai_worker']['account_id'] = str_repeat('b', 32);
+}
+if ('bad_record' === $case) {
+    $GLOBALS['options']['skyphusion_ai_worker'] = array('url' => 'https://evil.example/x', 'account_id' => 'uninstall-saved-token');
+}
+// There is no wait between the two reads after a lost reply.
+$GLOBALS['skyphusion_ai_worker_pause'] = static function () {
+};
 if ('other_connector' === $case) {
     $GLOBALS['options']['connectors_ai_cloudflare_api_key'] = 'token-of-another-plugin';
 }
@@ -75,22 +91,34 @@ class WP_Error
         return $this->message;
     }
 }
-class WP_CLI
-{
-    public static function add_command($name, $callback)
+if ('old_cli' === $case) {
+    class WP_CLI
     {
-        $GLOBALS['commands'][] = $name;
+        public static function add_command($name, $callback)
+        {
+            $GLOBALS['commands'][] = $name;
+        }
     }
-    public static function warning($text)
+} else {
+    class WP_CLI
     {
-        $GLOBALS['warnings'][] = $text;
+        public static function add_command($name, $callback)
+        {
+            $GLOBALS['commands'][] = $name;
+        }
+        public static function warning($text)
+        {
+            // The state at the time of the warning, which must be after the delete.
+            $GLOBALS['left_at_warning'] = array_keys($GLOBALS['options']);
+            $GLOBALS['warnings'][] = $text;
+        }
     }
 }
 class WP_Upgrader
 {
     public static function create_lock($name, $timeout = null)
     {
-        return true;
+        return 'busy' !== $GLOBALS['case'];
     }
     public static function release_lock($name)
     {
@@ -136,7 +164,7 @@ class Uninstall_Wpdb
 $GLOBALS['wpdb'] = new Uninstall_Wpdb();
 
 foreach (array('add_action', 'add_filter', 'remove_action', 'remove_filter', 'add_shortcode', 'register_activation_hook', 'register_deactivation_hook') as $name) {
-    $body = 'return true;';
+    $body = 'add_action' === $name ? '$GLOBALS["hooks"][] = func_get_arg(0); return true;' : 'return true;';
     if ('add_action' === $name && (str_ends_with($case, 'require_dies') || 'network_other_copy_dies' === $case)) {
         $body = 'a_function_that_is_not_there();';
     }
@@ -222,8 +250,11 @@ function wp_remote_request($url, $args = array())
         'settings_saved' => isset($GLOBALS['options']['skyphusion_ai_settings']),
         'token_saved' => isset($GLOBALS['options']['connectors_ai_skyphusion_ai_api_key']),
     );
-    if ('unreachable' === $case) {
+    if (in_array($case, array('unreachable', 'old_cli', 'no_worker', 'flag_only'), true) || ('unconfirmed' === $case && 1 < count($GLOBALS['calls']))) {
         return new WP_Error('http_request_failed', 'timed out');
+    }
+    if ('refused' === $case && 'DELETE' === $args['method']) {
+        return array('body' => '{"success":false,"errors":[{"code":10000,"message":"text of Cloudflare"}]}');
     }
     if ('removal_dies' === $case) {
         exit(1);
@@ -269,7 +300,7 @@ if (in_array($case, array('loaded', 'loaded_dies', 'network_other_copy_loaded'),
 
 // Issue 430: a network. Each site has its own option table.
 if (str_starts_with($case, 'network')) {
-    $GLOBALS['sites'] = 'network_large' === $case ? range(1, 1005) : array(1, 2, 3);
+    $GLOBALS['sites'] = 'network_large' === $case ? range(1, 1005) : ('network_workers' === $case ? range(1, 26) : array(1, 2, 3));
     $GLOBALS['blog'] = 1;
     $GLOBALS['tables'] = array();
     $GLOBALS['stack'] = array();
@@ -285,6 +316,14 @@ if (str_starts_with($case, 'network')) {
                 'other_plugin_row' => 1,
             );
         }
+    }
+    if ('network_workers' === $case) {
+        // Site 2 has the flag only. Site 3 has a record that is not one.
+        foreach (range(3, 26) as $site) {
+            $GLOBALS['tables'][$site]['skyphusion_ai_worker'] = array('url' => 'https://skyphusion-ai.site-' . $site . '.workers.dev', 'account_id' => str_repeat('c', 32));
+        }
+        $GLOBALS['tables'][2]['skyphusion_ai_worker_pending'] = 1700000000;
+        $GLOBALS['tables'][3]['skyphusion_ai_worker'] = array('url' => array('x'), 'account_id' => 'uninstall-saved-token');
     }
     if ('network_site_held' === $case) {
         $GLOBALS['tables'][2]['skyphusion_ai_embed_confirmed_site'] = 'original.example';
@@ -405,6 +444,8 @@ function uninstall_result($case)
         'token_deletes' => $GLOBALS['token_deletes'],
         'marker_saves' => $GLOBALS['marker_saves'],
         'warnings' => $GLOBALS['warnings'],
+        'left_at_warning' => $GLOBALS['left_at_warning'] ?? null,
+        'hooks' => $GLOBALS['hooks'] ?? array(),
         'cleared' => $GLOBALS['cleared'],
         'transients' => $GLOBALS['transients'],
         'option_saves' => $GLOBALS['option_saves'] ?? array(),

@@ -1230,24 +1230,68 @@ expect('#442 the events of each site are cleared', $worker_ran['cleared'] ?? nul
 expect('#442 the approval of this plugin goes, and no other one', $worker_ran['approvals'] ?? null, array(array('other/other.php' => array('skyphusion-ai' => true)), array($worker_own => array('other' => false))));
 expect('#442 only the approvals are saved, where they change', $worker_ran['option_saves'] ?? null, array(2 => array('wpai_connector_approvals'), 3 => array('wpai_connector_approvals')));
 expect('#442 the cached answers go from each site', array(in_array('cfais_lead_abc', $worker_ran['transients'][2] ?? array(), true), in_array('cfais_lead_calls', $worker_ran['transients'][3] ?? array(), true)), array(true, true));
-expect('#442 no request is sent for another site, and there is no warning', array(array_column($worker_ran['calls'], 'method'), $worker_ran['warnings'] ?? null), array(array('GET', 'DELETE'), array()));
+expect('#442 no request is sent for another site, and there is no warning about the limit', array(array_column($worker_ran['calls'], 'method'), preg_grep('/ limit of /', $worker_ran['warnings'] ?? array('the limit of'))), array(array('GET', 'DELETE'), array()));
+expect('#478 a network gives one line for the Worker of each other site', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site 2 ', 'Skyphusion AI: site 3 '));
 // Another copy is active on site 2, or in the network of site 3. That site keeps all its data.
 foreach (array('network_other_copy' => array('other', 'third', 2), 'network_other_copy_wide' => array('third', 'other', 3)) as $worker_case => list($worker_used, $worker_clean, $worker_site)) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('#442 ' . $worker_case . ': a site that uses another copy keeps its data', array(count($worker_ran[$worker_used] ?? array()), $worker_ran['tokens'] ?? null, isset($worker_ran['cleared'][$worker_site]), isset($worker_ran['option_saves'][$worker_site])), array(15, array($worker_site), false, false));
-    expect('#442 ' . $worker_case . ': the other one is clean', array($worker_ran[$worker_clean] ?? null, $worker_ran['warnings'] ?? null), array($worker_kept, array()));
+    expect('#442 ' . $worker_case . ': the other one is clean', array($worker_ran[$worker_clean] ?? null, preg_grep('/ limit of /', $worker_ran['warnings'] ?? array('the limit of'))), array($worker_kept, array()));
+    // The Worker of a site that keeps its data is not named.
+    expect('#478 ' . $worker_case . ': only the clean site is named', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site ' . (5 - $worker_site) . ' '));
 }
 // Another copy is active on this site and on site 2. This site keeps its token. Site 3 has no other copy.
 $worker_ran = $worker_uninstall_run('network_other_copy_loaded');
 expect('#442 another copy on this site: only the site with no other copy loses its token', array($worker_ran['options'], $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), $worker_ran['third'] ?? null), array(array('connectors_ai_skyphusion_ai_api_key'), array(2, 1), 15, $worker_kept));
+expect('#478 another copy on this site: the Worker of the clean site is named, and no other one', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site 3 '));
 $worker_ran = $worker_uninstall_dies('network_other_copy_dies');
 expect('#442 the late delete keeps the token of a site that uses another copy', array($worker_ran['died'], $worker_ran['tokens'] ?? null), array(true, array(2)));
 // The limit. Each token goes before the other data of any other site.
 $worker_ran = $worker_uninstall_run('network_slow');
 expect('#442 the limit of time keeps no token and leaves the other data of the last site', array($worker_ran['tokens'] ?? null, $worker_ran['other'] ?? null, in_array('skyphusion_ai_settings', $worker_ran['third'] ?? array(), true)), array(array(), $worker_kept, true));
-expect('#442 WP-CLI gives the number of the clean sites', array(count($worker_ran['warnings'] ?? array()), str_contains($worker_ran['warnings'][0] ?? '', ' cleaned: 1. ')), array(1, true));
+expect('#442 WP-CLI gives the number of the clean sites', array(count(preg_grep('/ limit of /', $worker_ran['warnings'] ?? array())), str_contains($worker_ran['warnings'][0] ?? '', ' cleaned: 1. ')), array(1, true));
+expect('#478 a site that the limit did not clean is named too', count(preg_grep('/ had a saved Worker, /', $worker_ran['warnings'] ?? array())), 2);
 $worker_ran = $worker_uninstall_run('network_large');
 expect('#442 the limit of sites gives one warning too', array(count($worker_ran['warnings'] ?? array()), str_contains($worker_ran['warnings'][0] ?? '', ' cleaned: 999. ')), array(1, true));
+
+// Issue #478. The owner reads that a Worker can still run. The delete finishes each time.
+$worker_account = 'Cloudflare account: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. Address: https://skyphusion-ai.example-sub.workers.dev. ';
+$worker_no_address = 'Cloudflare account: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. Address: not saved. ';
+foreach (array(
+    'unreachable' => array('The plugin could not read the Worker', $worker_account),
+    'throws' => array('Cloudflare refused a request, or', $worker_account),
+    'refused' => array('Cloudflare refused a request, or', $worker_account),
+    'credentials_throw' => array('Cloudflare refused a request, or', 'Cloudflare account: not saved. Address: not saved. '),
+    'no_credentials' => array('Uninstall had no account id or no API token', $worker_account),
+    'load_second_try' => array('Uninstall had no account id or no API token', $worker_account),
+    'held' => array('The site is on hold,', $worker_account),
+    'busy' => array('A deploy or a removal was running,', $worker_account),
+    'other_account' => array('The Cloudflare account in the settings is not', str_replace(str_repeat('a', 32), str_repeat('b', 32), $worker_account)),
+    'other_site' => array('The Worker on the account serves another site,', $worker_account),
+    'flag_only' => array('The plugin could not read the Worker', $worker_no_address),
+    'unconfirmed' => array('The reply from Cloudflare did not confirm the delete.', $worker_no_address),
+    'network_held' => array('The site is on hold,', $worker_account),
+) as $worker_case => list($worker_why, $worker_where)) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    $worker_text = $worker_ran['warnings'][0] ?? '';
+    expect('#478 ' . $worker_case . ': one warning, with the reason and the place', array(count($worker_ran['warnings'] ?? array()), str_starts_with($worker_text, 'Skyphusion AI: the removal of the Worker skyphusion-ai is not confirmed. It can still be running. ' . $worker_why), str_contains($worker_text, ' ' . $worker_where . 'Look for it under Workers and Pages ')), array(1, true, true));
+    expect('#478 ' . $worker_case . ': no token and no text of Cloudflare', preg_match('/uninstall-s|text of Cloudflare|timed out|settings screen/', $worker_text), 0);
+    expect('#478 ' . $worker_case . ': the delete of the data is done first and nothing is saved', array($worker_ran['left_at_warning'] ?? null, $worker_ran['options'], $worker_ran['option_saves'] ?? null), array(array(), array(), array()));
+}
+// A record with other text in it. No part of it is shown.
+$worker_text = $worker_uninstall_run('bad_record')['warnings'][0] ?? '';
+expect('#478 a damaged record shows no part of itself', array(str_contains($worker_text, 'not confirmed'), str_contains($worker_text, 'evil.example'), str_contains($worker_text, 'uninstall-saved-token')), array(true, false, false));
+foreach (array('ours', 'loaded', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#478 ' . $worker_case . ': no warning, and the delete finishes', array($worker_ran['warnings'] ?? null, array_values(array_diff($worker_ran['options'], array('connectors_ai_skyphusion_ai_api_key')))), array(array(), array()));
+}
+$worker_ran = $worker_uninstall_run('network_workers');
+$worker_lines = $worker_ran['warnings'] ?? array();
+expect('#478 a network names at most 20 Workers, then gives the number of the rest', array(count($worker_lines), count(preg_grep('/^Skyphusion AI: site \d+ of this network had a saved Worker, skyphusion-ai\. /', $worker_lines)), str_contains(end($worker_lines) ?: '', 'also had a saved Worker: 5. ')), array(21, 20, true));
+expect('#478 a line gives the account and the address of that site', str_contains($worker_lines[2] ?? '', 'site 4 of') && str_contains($worker_lines[2] ?? '', 'Cloudflare account: ' . str_repeat('c', 32) . '. Address: https://skyphusion-ai.site-4.workers.dev. '), true);
+expect('#478 a flag alone and a damaged record give no account and no address', array(str_contains($worker_lines[0] ?? '', 'account: not saved. Address: not saved.'), str_contains($worker_lines[1] ?? '', 'account: not saved. Address: not saved.')), array(true, true));
+expect('#478 no line holds a token, and no request is sent for another site', array(preg_match('/uninstall-s/', implode(' ', $worker_lines)), count($worker_ran['calls'])), array(0, 2));
+expect('#478 the notice is on the row of this plugin', in_array('after_plugin_row_' . basename(dirname(__DIR__)) . '/skyphusion-ai.php', $worker_ran['hooks'] ?? array(), true), true);
 
 // Issue #336. With no intl, a site can still remove its own Worker.
 $worker_ran = $worker_uninstall_run('nointl_ours');
@@ -1270,6 +1314,51 @@ if (!function_exists('is_multisite')) {
         return !empty($GLOBALS['cfais_multisite']);
     }
 }
+// Issue #478. The row on the Plugins screen and the sentence on the settings screen.
+$worker_row_was = array($GLOBALS['cfais_options'], $GLOBALS['cfais_can'] ?? array(), $GLOBALS['cfais_multisite'] ?? false, $GLOBALS['cfais_calls']);
+$worker_row = static function ($record, $pending, $can, $network = false, $print = 'skyphusion_ai_worker_plugin_row') {
+    unset($GLOBALS['cfais_options']['skyphusion_ai_worker'], $GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
+    if (array() !== $record) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $record;
+    }
+    if (0 < $pending) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker_pending'] = $pending;
+    }
+    $GLOBALS['cfais_can'] = array_fill_keys($can, true);
+    $GLOBALS['cfais_multisite'] = $network;
+    ob_start();
+    $print();
+    return (string) ob_get_clean();
+};
+$worker_both = array('activate_plugins', 'manage_options');
+$worker_row_record = array('url' => 'https://skyphusion-ai.row.workers.dev', 'account_id' => str_repeat('d', 32), 'secret' => 'fixture');
+$worker_row_text = 'The assistant Worker can stay on your Cloudflare account after you delete this plugin.';
+$worker_row_network = 'On a network, do this on each site that has a Worker.';
+$GLOBALS['cfais_calls'] = 0;
+$worker_shown = $worker_row($worker_row_record, 0, $worker_both);
+expect('#478 the row shows with a record, in four columns', array(str_contains($worker_shown, $worker_row_text), str_contains($worker_shown, 'colspan="4"'), str_contains($worker_shown, $worker_row_network)), array(true, true, false));
+expect('#478 the row names no account, no address and no secret', preg_match('/dddd|row\.workers\.dev|fixture/', $worker_shown), 0);
+expect('#478 the row shows with the flag only', str_contains($worker_row(array(), 1700000000, $worker_both), $worker_row_text), true);
+expect('#478 no Worker, no row', $worker_row(array(), 0, $worker_both), '');
+foreach ($worker_both as $worker_can) {
+    expect('#478 no row with only ' . $worker_can, $worker_row($worker_row_record, 1700000000, array($worker_can)), '');
+}
+$GLOBALS['wp_list_table'] = new class {
+    public function get_column_count()
+    {
+        return 5;
+    }
+};
+$worker_shown = $worker_row($worker_row_record, 0, $worker_both, true);
+unset($GLOBALS['wp_list_table']);
+expect('#478 on a network the row covers each column and names each site', array(str_contains($worker_shown, 'colspan="5"'), str_contains($worker_shown, $worker_row_network)), array(true, true));
+foreach (array(false, true) as $worker_network) {
+    $worker_shown = $worker_row($worker_row_record, 0, array('manage_options'), $worker_network, 'skyphusion_ai_worker_render');
+    expect('#478 the settings screen says to remove the Worker first', array(str_contains($worker_shown, 'Remove the Worker before you delete the plugin.'), str_contains($worker_shown, $worker_row_network)), array(true, $worker_network));
+}
+expect('#478 no view sends a request', $GLOBALS['cfais_calls'], 0);
+list($GLOBALS['cfais_options'], $GLOBALS['cfais_can'], $GLOBALS['cfais_multisite'], $GLOBALS['cfais_calls']) = $worker_row_was;
+
 // N1. One key for one site.
 $worker_key_of = 'skyphusion_ai_worker_site_key';
 foreach (array('http://a.example', 'https://a.example/', 'https://A.EXAMPLE', 'https://a.example:443', 'http://a.example:80') as $worker_url) {
@@ -1925,6 +2014,8 @@ expect('no new code reads the pending flag', $worker_readers, array(
     'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
     // It decides if the token is asked for, not if the Worker is removed (issue #467).
     'uninstall.php:skyphusion_ai_uninstall_load_token:skyphusion_ai_worker_pending',
+    // It decides if a warning is shown after the delete (issue #478).
+    'uninstall.php:skyphusion_ai_uninstall_note_worker:skyphusion_ai_worker_pending',
     'uninstall.php:skyphusion_ai_uninstall_site:skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',
     'worker.php:skyphusion_ai_worker_deploy_locked:skyphusion_ai_worker_pending',
@@ -1932,7 +2023,11 @@ expect('no new code reads the pending flag', $worker_readers, array(
     'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending_name',
     'worker.php:skyphusion_ai_worker_pending:skyphusion_ai_worker_pending_name',
     'worker.php:skyphusion_ai_worker_pending_name:skyphusion_ai_worker_pending',
+    // The notice on the Plugins screen (issue #478).
+    'worker.php:skyphusion_ai_worker_plugin_row:skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_render:skyphusion_ai_worker_pending',
+    // It decides if a warning is shown after the delete, not if the Worker is removed (issue #478).
+    'worker.php:skyphusion_ai_worker_uninstall:skyphusion_ai_worker_pending',
 ));
 
 // N12. The known callers of the deploy and the removal, and no other.
