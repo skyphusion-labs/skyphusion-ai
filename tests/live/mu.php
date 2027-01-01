@@ -13,6 +13,17 @@ function skyphusion_live_aig( $headers ) {
 	}
 	return (object) $out;
 }
+// The file and function of the plugin that sent the request.
+function skyphusion_live_at() {
+	$stack = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS );
+	foreach ( $stack as $i => $frame ) {
+		$parts = explode( '/plugins/skyphusion-ai/', $frame['file'] ?? '' );
+		if ( isset( $parts[1] ) ) {
+			return $parts[1] . ':' . ( $stack[ $i + 1 ]['function'] ?? '' );
+		}
+	}
+	return '';
+}
 add_filter(
 	'pre_http_request',
 	function ( $pre, $args, $url ) {
@@ -38,13 +49,14 @@ add_filter(
 add_action(
 	'http_api_debug',
 	function ( $response, $context, $class, $args, $url ) {
-		if ( false === strpos( $url, 'cloudflare' ) ) {
+		if ( false === strpos( $url, 'cloudflare' ) && false === strpos( $url, 'workers.dev' ) ) {
 			return;
 		}
 		$row = array(
 			'ev'     => 'got',
 			'method' => $args['method'],
 			'url'    => $url,
+			'at'     => skyphusion_live_at(),
 		);
 		if ( is_wp_error( $response ) ) {
 			$row['error'] = $response->get_error_message();

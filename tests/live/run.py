@@ -36,6 +36,13 @@ def load_groups():
     return {name: importlib.import_module('groups.' + name) for name in names}
 
 
+def in_turn(wanted, groups):
+    """The groups that start together, then each LAST group alone."""
+    last = [n for n in wanted if getattr(groups[n], 'LAST', False)]
+    first = [n for n in wanted if n not in last]
+    return [batch for batch in [first] + [[n] for n in last] if batch]
+
+
 def missing_tools():
     tools = ['git', 'php', 'mysqld', 'mysql', 'mysqladmin', 'mysqldump', os.environ.get('SKYPHUSION_LIVE_WP') or 'wp']
     return [t for t in tools if not shutil.which(t)]
@@ -157,11 +164,13 @@ def main(argv=None):
     threads = []
     try:
         w.start()
-        threads = [threading.Thread(target=guard, args=(name + ' group', groups[name].run, w)) for name in wanted]
-        for t in threads:
-            t.start()
-        while any(t.is_alive() for t in threads):
-            time.sleep(1)
+        for batch in in_turn(wanted, groups):
+            api.stopped()
+            threads = [threading.Thread(target=guard, args=(name + ' group', groups[name].run, w)) for name in batch]
+            for t in threads:
+                t.start()
+            while any(t.is_alive() for t in threads):
+                time.sleep(1)
     except Exception as e:
         cnm('setup', '%s: %s' % (type(e).__name__, e))
     finally:

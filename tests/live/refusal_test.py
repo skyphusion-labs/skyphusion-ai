@@ -188,6 +188,38 @@ class RefusalTest(unittest.TestCase):
         with self.assertRaises(Network):
             self.worker_read(404, {'errors': [{'code': 10007}]})
 
+    def assertNoPart(self, text, *values):
+        parts = [v[i:i + 8] for v in values for i in range(len(v) - 7)]
+        self.assertEqual([p for p in parts if p in text], [])
+
+    def test_cut_across_the_account_and_the_token(self):
+        account = '0123456789abcdef' * 2
+        token = 'Tk9-' * 10
+        with open(self.token, 'w') as f:
+            f.write(token)
+        self.addCleanup(api.configure, api.ACCOUNT[0], api.TOKEN_FILE[0])
+        api.configure(account, self.token)
+        self.addCleanup(api.RESULTS.clear)
+        pad = 'y' * 500
+        # The first cut of check() and cnm() is in the value. So is the cut of Site.wp().
+        front = [pad[:390] + v + pad for v in (account, token)]
+        back = [pad + v + pad[:290] for v in (account, token)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for text in front:
+                api.check('c', False, text)
+                api.cnm('c', text)
+        seen = out.getvalue() + str(api.RESULTS)
+        seen += ''.join(api.head(t, 400) for t in front) + ''.join(api.tail(t, 300) for t in back)
+        site = wpsite.Site(wpsite.World(self.dir.name, 'HEAD', 'live-x'), 'a')
+        for text in back:
+            done = subprocess.CompletedProcess([], 1, text, text)
+            with mock.patch.object(wpsite, 'run', return_value=done):
+                with self.assertRaises(api.CNM) as caught:
+                    site.wp('option', 'get', 'x')
+            seen += str(caught.exception)
+        self.assertNoPart(seen, account, token)
+
     def test_list_file(self):
         path = os.path.join(self.dir.name, 'list')
         with open(path, 'w') as f:

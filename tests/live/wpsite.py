@@ -104,7 +104,7 @@ class Site:
     def wp(self, *args, ok=True, stdin=None):
         r = run([self.w.wp_bin, '--path=' + self.dir, '--url=' + self.url] + list(args), input=stdin)
         if ok and r.returncode:
-            raise CNM('%s: wp %s: %s %s' % (self.name, ' '.join(args)[:80], r.stdout[-300:], r.stderr[-300:]))
+            raise CNM('%s: wp %s: %s %s' % (self.name, api.head(' '.join(args), 80), api.tail(r.stdout, 300), api.tail(r.stderr, 300)))
         return r.stdout + (r.stderr if r.returncode else '')
 
     def post_id(self, title):
@@ -229,7 +229,7 @@ class Site:
                 time.sleep(15)
             elif 'embed_step=' not in out:
                 break
-        raise CNM(self.name + ': the run did not finish: ' + out[-300:])
+        raise CNM(self.name + ': the run did not finish: ' + api.tail(out, 300))
 
     def cron_due(self):
         self.wp('cron', 'event', 'run', '--due-now', ok=False)
