@@ -189,7 +189,8 @@ done
 # Chrome can stay alive after it prints the DOM (seen on macOS when the page
 # fails), so run it in the background, wait for the closing tag, then stop it.
 list_clones >"$before_list"
-"$chrome" --headless=new --disable-gpu ${ASSISTANT_A11Y_NO_SANDBOX:+--no-sandbox} --no-first-run \
+"$chrome" --headless=new --use-mock-keychain --password-store=basic --disable-gpu \
+	${ASSISTANT_A11Y_NO_SANDBOX:+--no-sandbox} --no-first-run \
 	--user-data-dir="$scratch/profile" --virtual-time-budget=10000 \
 	--dump-dom "http://127.0.0.1:$port/tests/assistant-a11y.html" \
 	>"$scratch/dom.html" 2>"$scratch/chrome.log" &

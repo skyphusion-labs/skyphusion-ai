@@ -1,0 +1,12 @@
+/* Site assistant result rows. Loaded only where the assistant shows.
+ * The selector is strong enough to beat a theme rule for content images. */
+li > img.skyphusion-ai-assistant-thumb[width] {
+  display: inline-block;
+  width: 64px;
+  height: 64px;
+  max-width: 64px;
+  margin-block: 0;
+  margin-inline: 0 0.5em;
+  object-fit: contain;
+  vertical-align: middle;
+}

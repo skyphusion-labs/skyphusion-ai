@@ -2,7 +2,11 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Assistant status checks</title>
+<link rel="stylesheet" href="../assets/assistant.css">
+<!-- A theme rule that makes a content image fill the column. -->
+<style>.entry-content img { width: 100%; height: auto; display: block; }</style>
 <script src="../assets/js/search-modal-focus.js"></script>
+<div class="entry-content" style="width: 600px">
 <form class="skyphusion-ai-assistant-php" data-stream="/fixture">
 	<div class="skyphusion-ai-assistant-transcript"></div>
 	<label>Ask this site <input type="text"></label>
@@ -10,6 +14,13 @@
 	<pre class="skyphusion-ai-assistant-stream"></pre>
 	<p class="skyphusion-ai-assistant-status" role="status" aria-atomic="true" data-loading="Waiting" data-ready="Ready" data-empty="Empty" data-error="Error"></p>
 </form>
+<form class="skyphusion-ai-assistant-edge" data-worker="/worker">
+	<div class="skyphusion-ai-assistant-transcript"></div>
+	<input type="text">
+	<button type="submit">Ask</button>
+	<pre class="skyphusion-ai-assistant-stream"></pre>
+</form>
+</div>
 <button id="modal-opener" type="button">Catalog search</button>
 <search-modal-snippet hidden><input aria-label="Search the catalog"></search-modal-snippet>
 <output id="result">PENDING</output>
@@ -22,6 +33,7 @@
 	};
 </script>
 <script src="../assets/js/assistant-stream.js"></script>
+<script src="../assets/js/assistant-edge.js"></script>
 <script>
 	const form = document.querySelector("form");
 	const field = form.querySelector("input");
@@ -59,6 +71,30 @@
 		check(document.activeElement === button, "A response moved keyboard focus.");
 	}
 
+	// A large result image in each form stays a thumbnail.
+	function citations() {
+		const row = { title: "Linen shirt", url: location.origin + "/linen", image: location.origin + "/linen.jpg" };
+		return new Response("data: " + JSON.stringify({ citations: [row] }) + "\n\n" + 'data: {"text":"Linen."}' + "\n\n");
+	}
+	async function checkThumb(owner, label) {
+		let picture = null;
+		for (let attempt = 0; attempt < 20 && !picture; attempt++) {
+			picture = owner.querySelector("li img");
+			if (!picture) {
+				await new Promise(resolve => setTimeout(resolve, 25));
+			}
+		}
+		check(picture, label + " did not render the result image.");
+		const canvas = document.createElement("canvas");
+		canvas.width = 1200;
+		canvas.height = 800;
+		picture.loading = "eager";
+		const loaded = new Promise(resolve => { picture.onload = resolve; });
+		picture.src = canvas.toDataURL();
+		await loaded;
+		check(picture.offsetWidth === 64 && picture.offsetHeight === 64, label + " shows the result image at " + picture.offsetWidth + " by " + picture.offsetHeight + ".");
+	}
+
 	document.addEventListener("DOMContentLoaded", async () => {
 		try {
 			const opener = document.querySelector("#modal-opener");
@@ -77,6 +113,12 @@
 			await ask(new Response(""), "Empty");
 			await ask(new Response("Service unavailable", { status: 503 }), "Error");
 			check(observed.join(",") === "Waiting,Ready,Waiting,Empty,Waiting,Error", "The status announced intermediate text.");
+			await ask(citations(), "Ready");
+			await checkThumb(form, "The streamed form");
+			const edge = document.querySelector(".skyphusion-ai-assistant-edge");
+			edge.requestSubmit();
+			reply(citations());
+			await checkThumb(edge, "The Worker form");
 			result.textContent = "PASS modal focus and assistant status checks";
 		} catch (error) {
 			result.textContent = "FAIL " + error.message;

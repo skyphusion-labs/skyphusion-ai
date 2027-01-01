@@ -1359,7 +1359,7 @@ function skyphusion_ai_assistant_html( $result ) {
 			}
 			$html .= '<li>';
 			if ( '' !== $image ) {
-				$html .= '<img src="' . esc_url( $image ) . '" alt="' . esc_attr( $title ) . '" />';
+				$html .= '<img class="skyphusion-ai-assistant-thumb" src="' . esc_url( $image ) . '" alt="' . esc_attr( $title ) . '" width="64" height="64" loading="lazy" decoding="async" />';
 			}
 			if ( '' !== $url ) {
 				$html .= '<a href="' . esc_url( $url ) . '">' . esc_html( $title ) . '</a>';
@@ -2044,6 +2044,26 @@ function skyphusion_ai_assistant_posted_history() {
 }
 
 /**
+ * Load the style for the result rows.
+ *
+ * Only the shortcode calls this, so a page with no assistant does not load it.
+ * It serves both forms.
+ *
+ * @return void
+ */
+function skyphusion_ai_assistant_style_enqueue() {
+	if ( ! function_exists( 'wp_enqueue_style' ) || ! function_exists( 'plugins_url' ) ) {
+		return;
+	}
+	wp_enqueue_style(
+		'skyphusion-ai-assistant',
+		plugins_url( 'assets/assistant.css', SKYPHUSION_AI_FILE ),
+		array(),
+		SKYPHUSION_AI_VERSION
+	);
+}
+
+/**
  * Load the browser script for the streamed form.
  *
  * The script is assets/js/assistant-stream.js. It loads in the footer, after
@@ -2151,6 +2171,7 @@ function skyphusion_ai_assistant_shortcode() {
 	if ( empty( $config['enabled'] ) || ! skyphusion_ai_assistant_allowed( $config ) ) {
 		return '';
 	}
+	skyphusion_ai_assistant_style_enqueue();
 	if ( function_exists( 'skyphusion_ai_worker_current_url' ) && function_exists( 'skyphusion_ai_worker_edge_html' ) ) {
 		$worker_url = skyphusion_ai_worker_current_url();
 		if ( '' !== $worker_url ) {

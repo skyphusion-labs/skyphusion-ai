@@ -553,6 +553,48 @@ function assistant_answer_html_has_no_cart_or_order()
 }
 assistant_answer_html_has_no_cart_or_order();
 
+if (!defined('SKYPHUSION_AI_VERSION')) {
+    define('SKYPHUSION_AI_VERSION', '0.0.0-test');
+}
+if (!function_exists('wp_enqueue_style')) {
+    function wp_enqueue_style($handle, $src = '', $deps = array(), $ver = false, $media = 'all')
+    {
+        $GLOBALS['cfais_styles'][$handle] = $src;
+    }
+}
+if (!function_exists('plugins_url')) {
+    function plugins_url($path = '', $plugin = '')
+    {
+        return 'https://example.test/wp-content/plugins/skyphusion-ai/' . ltrim($path, '/');
+    }
+}
+
+function assistant_result_images_are_thumbnails()
+{
+    $row = array(
+        'title' => 'Linen shirt',
+        'url' => 'https://shop.example/linen',
+        'lines' => array(),
+    );
+    $with = skyphusion_ai_assistant_html(skyphusion_ai_assistant_result('answered', 'Linen.', array($row + array('image' => 'https://shop.example/linen.jpg'))));
+    expect('a result image is a thumbnail', strpos($with, '<img class="skyphusion-ai-assistant-thumb"') !== false, true);
+    expect('a result image has a size before the style loads', strpos($with, 'width="64" height="64"') !== false, true);
+    $without = skyphusion_ai_assistant_html(skyphusion_ai_assistant_result('answered', 'Linen.', array($row)));
+    expect('a result with no image has no image', strpos($without, '<img') === false, true);
+    expect('a result with no image keeps its title', strpos($without, '>Linen shirt</a>') !== false, true);
+
+    $GLOBALS['cfais_styles'] = array();
+    skyphusion_ai_assistant_apply(array('enabled' => ''));
+    skyphusion_ai_assistant_shortcode();
+    expect('an off assistant loads no style', $GLOBALS['cfais_styles'], array());
+    skyphusion_ai_assistant_apply(array('enabled' => '1'));
+    skyphusion_ai_assistant_shortcode();
+    $src = isset($GLOBALS['cfais_styles']['skyphusion-ai-assistant']) ? $GLOBALS['cfais_styles']['skyphusion-ai-assistant'] : '';
+    expect('the assistant loads its style', substr($src, -strlen('assets/assistant.css')), 'assets/assistant.css');
+    unset($GLOBALS['cfais_styles']);
+}
+assistant_result_images_are_thumbnails();
+
 $GLOBALS['cfai_stock_test_strings'] = $cite_strings;
 $GLOBALS['cfai_stock_test_plural'] = $cite_plural;
 unset($GLOBALS['assistant_embed_body']);
