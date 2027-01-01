@@ -106,6 +106,17 @@ class Site:
             raise CNM('%s: wp %s: %s %s' % (self.name, ' '.join(args)[:80], r.stdout[-300:], r.stderr[-300:]))
         return r.stdout + (r.stderr if r.returncode else '')
 
+    def post_id(self, title):
+        """The id of the one published post with this title.
+
+        Not a search: a search also reads pages, and it can match the port
+        number in a link of the sample page.
+        """
+        found = self.w.sql("SELECT ID FROM %s.wp_posts WHERE post_type='post' AND post_status='publish' AND post_title='%s'" % (self.db, title)).split()
+        if len(found) != 1:
+            raise CNM('%s: %d posts with the title %s' % (self.name, len(found), title))
+        return found[0]
+
     def php(self, code, **kw):
         return self.wp('--user=admin', 'eval', code, **kw)
 

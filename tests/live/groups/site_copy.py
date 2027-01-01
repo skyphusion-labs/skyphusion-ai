@@ -76,7 +76,7 @@ def check1(w):
     check('1.Worker of A deployed', 'skyphusion-ai' in inventory()['workers'], out[-300:])
     a.wp('post', 'create', '--post_title=live extra', '--post_content=A heron stands by the sluice.', '--post_status=publish', '--porcelain', '--user=admin').strip()
     a.cron_due()
-    longid = a.wp('post', 'list', '--s=live long', '--field=ID').split()[0]
+    longid = a.post_id('live long')
     before = settled(w, ia)
     m = a.mark()
     a.wp('post', 'delete', longid, '--force', '--user=admin')
@@ -251,8 +251,8 @@ def check4(w, a):
     c = a.copy('c')
     st = status_text(c)
     shown = (status_value(st, 'embed_site_confirmed'), status_value(st, 'embed_site_now'))
-    pid = c.wp('post', 'list', '--post_status=publish', '--s=live post 7', '--field=ID').split()[-1]
-    gone = c.wp('post', 'list', '--post_status=publish', '--s=live post 9', '--field=ID').split()[-1]
+    pid = c.post_id('live post 7')
+    gone = c.post_id('live post 9')
     before = settled(w, ia)
     m = c.mark()
     c.wp('post', 'delete', gone, '--user=admin')

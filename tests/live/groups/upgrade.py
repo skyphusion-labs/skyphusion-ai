@@ -28,7 +28,7 @@ def check9(w):
         site.wp('plugin', 'install', w.work + '/new.zip', '--force')
     st = u1.embed('status')
     m = u1.mark()
-    pid = u1.wp('post', 'list', '--post_status=publish', '--s=live post 3', '--field=ID').split()[-1]
+    pid = u1.post_id('live post 3')
     u1.wp('post', 'update', pid, '--post_content=Upgraded at the same address.', '--user=admin')
     u1.cron_due()
     check('9.same address after the upgrade: no hold, a save is stored', status_value(st, 'embed_hold') is None and any('/%s/upsert' % iup in r['url'] for r in changes(u1.rows(m))), (status_value(st, 'embed_hold'), st[:200], short(changes(u1.rows(m)))))
