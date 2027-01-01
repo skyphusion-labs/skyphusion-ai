@@ -1181,6 +1181,45 @@ foreach (array('network_held' => 0, 'network_site_held' => 2) as $worker_case =>
     expect('N45 uninstall, ' . $worker_case . ': the hold of another site does not end', in_array('skyphusion_ai_embed_confirmed_site', $worker_ran['other'] ?? array(), true), 'network_site_held' === $worker_case);
 }
 
+// Issue #467. The token is on the Connectors screen only, so the provider classes load at uninstall.
+foreach (array('load_fits', 'load_old_marker', 'load_damaged_marker', 'load_future_marker', 'load_account_env', 'load_account_in_key') as $worker_case) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#467 ' . $worker_case . ': the Worker is removed and nothing is left', array(array_column($worker_ran['calls'], 'method'), $worker_ran['options']), array(array('GET', 'DELETE'), array()));
+    expect('#467 ' . $worker_case . ': one marker, with autoload off', $worker_ran['marker_saves'] ?? null, array(false));
+}
+foreach (array('load_second_try' => array(), 'load_unsaved_marker' => array(false), 'load_no_account' => array()) as $worker_case => $worker_saves) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#467 ' . $worker_case . ': no class loads and no call is made', array($worker_ran['provider'] ?? null, $worker_ran['calls']), array(false, array()));
+    expect('#467 ' . $worker_case . ': the delete finishes and no marker is left', array($worker_ran['options'], $worker_ran['marker_saves'] ?? null), array(array(), $worker_saves));
+}
+
+// These cases end the request. The fixture prints its state after the last step of the plugin.
+$worker_uninstall_dies = static function ($case) {
+    $lines = array();
+    $code = 0;
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' ' . escapeshellarg($case) . ' 2>&1', $lines, $code);
+    $result = json_decode((string) end($lines), true);
+    return array('died' => 0 !== $code) + (is_array($result) ? $result : array('calls' => array('did not run'), 'options' => array('did not run')));
+};
+$worker_token = 'connectors_ai_skyphusion_ai_api_key';
+foreach (array('load_dies' => 0, 'require_dies' => 0, 'removal_dies' => 1, 'network_load_dies' => 0, 'network_require_dies' => 0) as $worker_case => $worker_count) {
+    $worker_ran = $worker_uninstall_dies($worker_case);
+    expect('#467 ' . $worker_case . ': the request ends and the saved token is deleted', array($worker_ran['died'], in_array($worker_token, $worker_ran['options'], true), $worker_ran['tokens'] ?? array()), array(true, false, array()));
+    expect('#467 ' . $worker_case . ': the late delete makes no call and reads no token', array(count($worker_ran['calls']), $worker_ran['token_reads'] ?? null), array($worker_count, 0));
+    expect('#467 ' . $worker_case . ': the Worker record stays', in_array('skyphusion_ai_worker', $worker_ran['options'], true), true);
+    expect('#467 ' . $worker_case . ': a marker is left by the load only', in_array('skyphusion_ai_uninstall_load', $worker_ran['options'], true), str_ends_with($worker_case, 'load_dies'));
+}
+$worker_ran = $worker_uninstall_dies('network_require_dies');
+expect('#467 the late delete ends on the site where it started', array($worker_ran['token_deletes'] ?? 0, $worker_ran['blog'] ?? 0), array(3, 1));
+$worker_ran = $worker_uninstall_dies('loaded_dies');
+expect('#467 another loaded copy keeps its token when the request ends', array($worker_ran['died'], in_array($worker_token, $worker_ran['options'], true), $worker_ran['token_deletes'] ?? null), array(true, true, 0));
+foreach (array('once' => 1, 'network_once' => 3) as $worker_case => $worker_count) {
+    $worker_ran = $worker_uninstall_dies($worker_case);
+    expect('#467 ' . $worker_case . ': after a normal delete the late one does nothing', array($worker_ran['died'], $worker_ran['token_deletes'] ?? null), array(false, $worker_count));
+}
+$worker_ran = $worker_uninstall_run('credentials_throw');
+expect('#467 an error in the credentials check does not stop the delete', array($worker_ran['calls'], $worker_ran['options']), array(array(), array()));
+
 // Issue #336. With no intl, a site can still remove its own Worker.
 $worker_ran = $worker_uninstall_run('nointl_ours');
 expect('no intl: the case has no idn_to_ascii', $worker_ran['has_idn'] ?? null, false);
@@ -1662,6 +1701,8 @@ expect('no new code reads the pending flag', $worker_readers, array(
     'embed-hold.php:skyphusion_ai_embed_copy_options:skyphusion_ai_worker_pending_name',
     'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
     'uninstall.php::skyphusion_ai_worker_pending',
+    // It decides if the token is asked for, not if the Worker is removed (issue #467).
+    'uninstall.php:skyphusion_ai_uninstall_load_token:skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',
     'worker.php:skyphusion_ai_worker_deploy_locked:skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending',

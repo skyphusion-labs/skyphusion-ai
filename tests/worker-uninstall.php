@@ -8,7 +8,12 @@ $case = $argv[1] ?? 'ours';
 define('ABSPATH', sys_get_temp_dir() . '/');
 define('WP_UNINSTALL_PLUGIN', 'skyphusion-ai/uninstall.php');
 define('WP_CLI', true);
-if ('no_credentials' !== $case) {
+// Issue 467. The token is on the Connectors screen only, and the AI Client is a stand-in.
+$loads = str_contains($case, 'load_');
+if ($loads) {
+    putenv('CLOUDFLARE_API_KEY');
+    putenv('CLOUDFLARE_ACCOUNT_ID' . ('load_account_env' === $case ? '=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' : ''));
+} elseif ('no_credentials' !== $case) {
     putenv('CLOUDFLARE_API_KEY=uninstall-stand-in-token');
     putenv('CLOUDFLARE_ACCOUNT_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 } else {
@@ -33,6 +38,19 @@ $GLOBALS['options'] = array(
     // The token that Settings, then Connectors saved for this plugin.
     'connectors_ai_skyphusion_ai_api_key' => 'uninstall-saved-token',
 );
+if (in_array($case, array('load_account_env', 'load_account_in_key', 'load_no_account'), true)) {
+    $GLOBALS['options']['skyphusion_ai_settings'] = array('account_id' => '');
+}
+if ('load_account_in_key' === $case) {
+    $GLOBALS['options']['connectors_ai_skyphusion_ai_api_key'] = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:uninstall-saved-token';
+}
+if ('load_no_account' === $case) {
+    unset($GLOBALS['options']['skyphusion_ai_worker'], $GLOBALS['options']['skyphusion_ai_worker_pending']);
+}
+$markers = array('load_second_try' => (string) (time() - 3600), 'load_old_marker' => (string) (time() - 2 * 86400), 'load_damaged_marker' => 'x', 'load_future_marker' => (string) (time() + 86400));
+if (isset($markers[$case])) {
+    $GLOBALS['options']['skyphusion_ai_uninstall_load'] = $markers[$case];
+}
 if ('other_connector' === $case) {
     $GLOBALS['options']['connectors_ai_cloudflare_api_key'] = 'token-of-another-plugin';
 }
@@ -111,7 +129,13 @@ class Uninstall_Wpdb
 $GLOBALS['wpdb'] = new Uninstall_Wpdb();
 
 foreach (array('add_action', 'add_filter', 'remove_action', 'remove_filter', 'add_shortcode', 'register_activation_hook', 'register_deactivation_hook', 'wp_clear_scheduled_hook', 'delete_transient') as $name) {
-    eval('function ' . $name . '() { return true; }');
+    $body = 'return true;';
+    if ('add_action' === $name && str_ends_with($case, 'require_dies')) {
+        $body = 'a_function_that_is_not_there();';
+    } elseif ('wp_clear_scheduled_hook' === $name && 'loaded_dies' === $case) {
+        $body = 'exit(1);';
+    }
+    eval('function ' . $name . '() { ' . $body . ' }');
 }
 function plugin_basename($file)
 {
@@ -136,10 +160,22 @@ function get_option($name, $default = false)
         global $own;
         return $own;
     }
+    if ('connectors_ai_skyphusion_ai_api_key' === $name) {
+        $GLOBALS['token_reads']++;
+    }
+    if ('credentials_throw' === $GLOBALS['case'] && in_array('skyphusion_ai_worker_uninstall', array_column(debug_backtrace(), 'function'), true)) {
+        throw new RuntimeException('database');
+    }
     return array_key_exists($name, $GLOBALS['options']) ? $GLOBALS['options'][$name] : $default;
 }
+$GLOBALS['token_reads'] = 0;
+$GLOBALS['token_deletes'] = 0;
+$GLOBALS['marker_saves'] = array();
 function delete_option($name)
 {
+    if ('connectors_ai_skyphusion_ai_api_key' === $name) {
+        $GLOBALS['token_deletes']++;
+    }
     unset($GLOBALS['options'][$name]);
     return true;
 }
@@ -172,6 +208,9 @@ function wp_remote_request($url, $args = array())
     if ('unreachable' === $case) {
         return new WP_Error('http_request_failed', 'timed out');
     }
+    if ('removal_dies' === $case) {
+        exit(1);
+    }
     if ('throws' === $case) {
         throw new RuntimeException('transport');
     }
@@ -193,7 +232,11 @@ function wp_remote_retrieve_response_code($response)
     return 200;
 }
 
-if ('loaded' === $case) {
+if ($loads) {
+    require __DIR__ . '/worker-uninstall-client.php';
+}
+
+if (in_array($case, array('loaded', 'loaded_dies'), true)) {
     function skyphusion_ai_settings()
     {
         return array();
@@ -257,13 +300,48 @@ if ('loaded_self' === $case) {
     require_once dirname(__DIR__) . '/skyphusion-ai.php';
 }
 
+// In these cases the request ends early, or the state of interest is that of its end. A
+// shutdown function that a shutdown function adds runs last, so after the one of the plugin.
+if (str_ends_with($case, '_dies') || str_ends_with($case, 'once')) {
+    register_shutdown_function(static function () {
+        register_shutdown_function(static function () {
+            echo "\n" . json_encode(uninstall_result($GLOBALS['case']));
+        });
+    });
+}
 require dirname(__DIR__) . '/uninstall.php';
+if (str_ends_with($case, 'once')) {
+    exit(0);
+}
 
-$result = array(
-    'calls' => $GLOBALS['calls'],
-    'commands' => $GLOBALS['commands'],
-    'options' => array_keys($GLOBALS['options']),
-);
+function uninstall_result($case)
+{
+    $result = array(
+        'calls' => $GLOBALS['calls'],
+        'commands' => $GLOBALS['commands'],
+        'options' => array_keys($GLOBALS['options']),
+        'token_reads' => $GLOBALS['token_reads'],
+        'token_deletes' => $GLOBALS['token_deletes'],
+        'marker_saves' => $GLOBALS['marker_saves'],
+        'provider' => class_exists('Cloudflare_AI_Provider', false),
+    );
+    if (str_starts_with($case, 'network')) {
+        $result['blog'] = $GLOBALS['blog'];
+        $result['left'] = array();
+        $result['tokens'] = array();
+        foreach ($GLOBALS['tables'] as $site => $rows) {
+            if ($site !== $GLOBALS['blog'] && 1 < count($rows)) {
+                $result['left'][] = $site;
+            }
+            if (isset($rows['connectors_ai_skyphusion_ai_api_key'])) {
+                $result['tokens'][] = $site;
+            }
+        }
+        $result['other'] = array_keys($GLOBALS['tables'][2]);
+    }
+    return $result;
+}
+$result = uninstall_result($case);
 if (str_starts_with($case, 'nointl')) {
     $result['has_idn'] = function_exists('idn_to_ascii');
     $result['rows'] = array(
@@ -285,15 +363,5 @@ if (str_starts_with($case, 'nointl')) {
         'space' => skyphusion_ai_worker_site_key("https://b\xc3\xbc cher.example"),
         'zero_port' => skyphusion_ai_worker_site_key("https://b\xc3\xbccher.example:0"),
     );
-}
-if (str_starts_with($case, 'network')) {
-    $result['blog'] = $GLOBALS['blog'];
-    $result['left'] = array();
-    foreach ($GLOBALS['tables'] as $site => $rows) {
-        if ($site !== $GLOBALS['blog'] && 1 < count($rows)) {
-            $result['left'][] = $site;
-        }
-    }
-    $result['other'] = array_keys($GLOBALS['tables'][2]);
 }
 echo json_encode($result);

@@ -148,6 +148,13 @@ if (!function_exists('update_option')) {
         return mig_persist('update', $name, $value);
     }
 }
+if (!function_exists('delete_option')) {
+    function delete_option($name)
+    {
+        unset($GLOBALS['mig_options'][$name]);
+        return true;
+    }
+}
 if (!function_exists('add_action')) {
     function add_action($hook, $callback, $priority = 10, $accepted_args = 1)
     {
@@ -388,7 +395,9 @@ mig_expect('events: the upgrade schedules the daily check', isset($mig_events[sk
 $mig_events = array();
 mig_reset(array(skyphusion_ai_embed_pending_name(5, str_repeat('a', 32), 'skyphusion-ai') => array('count' => 1, 'account' => str_repeat('a', 32), 'index' => 'skyphusion-ai')));
 putenv('CLOUDFLARE_ACCOUNT_ID=' . str_repeat('a', 32));
+$GLOBALS['mig_options']['skyphusion_ai_uninstall_load'] = time();
 skyphusion_ai_activate();
 mig_expect('events: activation queues waiting removals', isset($mig_events[skyphusion_ai_embed_removal_hook()]), true);
+mig_expect('activation deletes the marker of a delete that did not finish (issue #467)', isset($GLOBALS['mig_options']['skyphusion_ai_uninstall_load']), false);
 
 exit($mig_failures > 0 ? 1 : 0);
