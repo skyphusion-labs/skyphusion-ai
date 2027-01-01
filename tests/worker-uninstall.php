@@ -50,19 +50,31 @@ if ('load_account_in_key' === $case) {
 if ('load_no_account' === $case) {
     unset($GLOBALS['options']['skyphusion_ai_worker'], $GLOBALS['options']['skyphusion_ai_worker_pending']);
 }
-$markers = array('load_second_try' => (string) (time() - 3600), 'load_old_marker' => (string) (time() - 2 * 86400), 'load_damaged_marker' => 'x', 'load_future_marker' => (string) (time() + 86400));
+$markers = array('load_second_try' => (string) (time() - 3600), 'load_old_marker' => (string) (time() - 2 * 86400), 'old_marker_load_dies' => (string) (time() - 2 * 86400), 'load_damaged_marker' => 'x', 'load_future_marker' => (string) (time() + 86400));
 if (isset($markers[$case])) {
     $GLOBALS['options']['skyphusion_ai_uninstall_load'] = $markers[$case];
 }
 // Issue #478. What the site saved about its Worker.
-if (in_array($case, array('no_worker', 'flag_only', 'unconfirmed'), true)) {
+if (in_array($case, array('no_worker', 'flag_only', 'unconfirmed', 'flag_missing', 'flag_ours', 'no_worker_missing'), true)) {
     unset($GLOBALS['options']['skyphusion_ai_worker']);
-    if ('flag_only' !== $case) {
+    if (!str_starts_with($case, 'flag_')) {
         unset($GLOBALS['options']['skyphusion_ai_worker_pending']);
     }
 }
 if ('other_account' === $case) {
     $GLOBALS['options']['skyphusion_ai_worker']['account_id'] = str_repeat('b', 32);
+}
+// Issue #505. A record with no account id, with and without an address.
+if ('old_record_missing' === $case) {
+    unset($GLOBALS['options']['skyphusion_ai_worker']['account_id']);
+}
+if ('empty_record_missing' === $case) {
+    $GLOBALS['options']['skyphusion_ai_worker'] = array('revision' => 1);
+}
+// Issue #504. Other text in the saved address.
+$addresses = array('address_path' => 'https://a.workers.dev/. Error: text', 'address_host' => 'https://some text here.workers.dev', 'address_percent' => 'https://a%20text.workers.dev', 'address_plain_path' => 'https://a.workers.dev/path');
+if (isset($addresses[$case])) {
+    $GLOBALS['options']['skyphusion_ai_worker']['url'] = $addresses[$case];
 }
 if ('bad_record' === $case) {
     $GLOBALS['options']['skyphusion_ai_worker'] = array('url' => 'https://evil.example/x', 'account_id' => 'uninstall-saved-token');
@@ -253,8 +265,14 @@ function wp_remote_request($url, $args = array())
         'settings_saved' => isset($GLOBALS['options']['skyphusion_ai_settings']),
         'token_saved' => isset($GLOBALS['options']['connectors_ai_skyphusion_ai_api_key']),
     );
-    if (in_array($case, array('unreachable', 'old_cli', 'no_worker', 'flag_only'), true) || ('unconfirmed' === $case && 1 < count($GLOBALS['calls']))) {
+    if (in_array($case, array('unreachable', 'old_cli', 'no_worker', 'flag_only'), true) || str_starts_with($case, 'address_') || ('unconfirmed' === $case && 1 < count($GLOBALS['calls']))) {
         return new WP_Error('http_request_failed', 'timed out');
+    }
+    if (str_ends_with($url, '/workers/subdomain')) {
+        return array('body' => '{"success":true,"result":{"subdomain":"example-sub"}}');
+    }
+    if (str_ends_with($case, '_missing')) {
+        return array('status' => 404, 'body' => '{"success":false,"errors":[{"code":10007,"message":"text of Cloudflare"}]}');
     }
     if ('refused' === $case && 'DELETE' === $args['method']) {
         return array('body' => '{"success":false,"errors":[{"code":10000,"message":"text of Cloudflare"}]}');
@@ -280,7 +298,7 @@ function wp_remote_retrieve_body($response)
 }
 function wp_remote_retrieve_response_code($response)
 {
-    return 200;
+    return $response['status'] ?? 200;
 }
 
 if ($loads) {
@@ -351,6 +369,9 @@ if (str_starts_with($case, 'network')) {
         foreach (range(3, 26) as $site) {
             $GLOBALS['tables'][$site]['skyphusion_ai_worker'] = array('url' => 'https://skyphusion-ai.site-' . $site . '.workers.dev', 'account_id' => str_repeat('c', 32));
         }
+        // Issue #504.
+        $GLOBALS['tables'][5]['skyphusion_ai_worker']['url'] = 'https://a.workers.dev/. Error: text';
+        $GLOBALS['tables'][6]['skyphusion_ai_worker']['url'] = 'https://some text here.workers.dev';
         $GLOBALS['tables'][2]['skyphusion_ai_worker_pending'] = 1700000000;
         $GLOBALS['tables'][3]['skyphusion_ai_worker'] = array('url' => array('x'), 'account_id' => 'uninstall-saved-token');
     }

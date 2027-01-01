@@ -399,10 +399,11 @@ In the Network Admin, the notice always shows, also when no site has a Worker. I
 
 When you uninstall with WP-CLI, it shows a warning if the removal is not confirmed.
 The warning gives the reason, the script name, the account id and the address.
+It shows only the host name of the address, or "not saved" if the saved host is not a normal name.
 On a network it also names the saved Workers of the other sites, at most 20, and then gives the number of the rest.
 It names only the sites that uninstall read.
 If you delete the plugin on the Plugins screen, there is no such warning after the delete.
-A warning can also be missing if the account id changed after a deploy that the plugin did not record in full.
+A warning can also be missing for a Worker on an earlier account, if the plugin did not record that deploy in full and a later deploy used another account.
 
 Uninstall then deletes the API token that is saved for this plugin on the Connectors screen.
 If you install the plugin again, save the token again.
@@ -430,9 +431,11 @@ If the AI Client on the site does not fit this version of the plugin, the first 
 When a PHP error stops the uninstall, the saved token is deleted on that first try, also with `wp plugin uninstall`.
 The settings and the Worker record can stay.
 Delete the plugin again.
+Do this in less than one day.
 For one day after that error, a new delete does not load the AI Client.
 So it finishes, but it cannot use the token and it does not remove the Worker.
 Then look for the Worker in the Cloudflare dashboard, as above.
+A later delete loads the AI Client again, because you can have repaired the site by then. If it shows the error again, delete the plugin once more.
 
 If an uninstall ends with a PHP error, run it again.
 The saved token can stay until then in these cases:
