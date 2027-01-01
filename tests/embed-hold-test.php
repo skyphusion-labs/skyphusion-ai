@@ -17,13 +17,15 @@ if (!function_exists('get_current_blog_id')) {
 class Ho_Db extends Pl_Record_Db
 {
     private $given = array();
-    /** The reads that fail: options, records, meta, names. */
+    /** The reads that fail: options, records, meta, names, nosite, second. */
     public $broken = '';
     public $meta_batches = 0;
     /** What another request does after this number of batches of post records. */
     public $after_batch = null;
     /** What another request does after a lock row is written. */
     public $on_insert = null;
+    /** What another request does at the read-back of the install id. */
+    public $on_install_read = null;
     public function prepare($query, ...$args)
     {
         $this->given = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
@@ -47,8 +49,21 @@ class Ho_Db extends Pl_Record_Db
     public function get_results($query)
     {
         if (strpos($query, 'SELECT option_name, option_value') === 0) {
-            if ('options' === $this->broken) {
+            // The second of the two option reads of the first value.
+            if ('options' === $this->broken || ('second' === $this->broken && in_array('skyphusion_ai_embed_site', $this->given, true))) {
                 return $this->broke();
+            }
+            // No error, and no row of the site address.
+            if ('nosite' === $this->broken) {
+                return array();
+            }
+            if (null !== $this->on_install_read && in_array('skyphusion_ai_embed_install', $this->given, true)) {
+                $other = $this->on_install_read;
+                $this->on_install_read = null;
+                $given = $this->given;
+                $other();
+                // The writes of the other request prepare their own statements.
+                $this->given = $given;
             }
             $rows = array((object) array('option_name' => 'siteurl', 'option_value' => 'https://any.example'));
             foreach (array_intersect($this->given, array_keys($GLOBALS['cfais_options'])) as $name) {
@@ -1022,6 +1037,259 @@ $ho_code = 'define("ABSPATH", "/"); define("SKYPHUSION_AI_CF_BRIDGE", true);'
     . ' require $argv[1] . "/includes/embed.php";'
     . ' skyphusion_ai_embed_hold_self_confirm(); echo "end";';
 expect('#453 with the bridge of a host nothing is read', shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($ho_code) . ' ' . escapeshellarg(dirname(__DIR__)) . ' 2>&1'), 'end');
+// Issue 452. Each gate of the hold, and each guard of an answer.
+$ho_held = static function () {
+    ho_fresh();
+    pl_store(1, 2);
+    pl_store(2, 1);
+    $GLOBALS['cfais_posts_by_id'][2]['post_status'] = 'private';
+    $GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('url' => 'https://w.example', 'secret' => 'x', 'site_key' => 'shop.example');
+    skyphusion_ai_embed_pending_write(7, str_repeat('a', 32), skyphusion_ai_embed_config()['index'], 2);
+    ho_moved();
+    $GLOBALS['step_cron'] = array();
+    $GLOBALS['cfais_store'] = array();
+};
+$ho_state = static function () {
+    $options = $GLOBALS['cfais_options'];
+    return array(
+        'options' => $options,
+        'meta'    => $GLOBALS['cfais_embed_meta'],
+        'cron'    => $GLOBALS['step_cron'],
+        'store'   => $GLOBALS['cfais_store'],
+    );
+};
+// The return value, the number of requests, and what is not as it was.
+$ho_gate = static function ($call, $prepare = null) use ($ho_held, $ho_state) {
+    $ho_held();
+    if (null !== $prepare) {
+        $prepare();
+    }
+    ho_next_request();
+    $before = $ho_state();
+    $result = $call();
+    $after = $ho_state();
+    $changed = array();
+    foreach ($before as $part => $values) {
+        foreach (array_keys($values + $after[$part]) as $name) {
+            if (!array_key_exists($name, $values) || !array_key_exists($name, $after[$part]) || $values[$name] !== $after[$part][$name]) {
+                $changed[] = $part . ':' . $name;
+            }
+        }
+    }
+    return array($result, $GLOBALS['cfais_calls'], $changed);
+};
+$ho_nothing = static function ($label, $call, $returns, $prepare = null) use ($ho_gate) {
+    expect('452 under a hold: ' . $label, $ho_gate($call, $prepare), array($returns, 0, array()));
+};
+$ho_account = str_repeat('a', 32);
+
+$ho_nothing('worker_forget keeps the record', static function () {
+    return ho_code(skyphusion_ai_worker_forget());
+}, 'skyphusion_ai_embed_site_hold');
+$ho_nothing('the Worker is not removed', static function () {
+    return ho_code(skyphusion_ai_worker_remove());
+}, 'skyphusion_ai_embed_site_hold');
+$ho_nothing('the Worker is not deployed', static function () {
+    return ho_code(skyphusion_ai_worker_deploy());
+}, 'skyphusion_ai_embed_site_hold');
+$ho_nothing('no Worker call that is not a read', static function () {
+    $number = 0;
+    return ho_code(skyphusion_ai_worker_api('DELETE', 'https://api.example', 't', '', 'application/json', 30, $number));
+}, 'skyphusion_ai_embed_site_hold');
+$ho_nothing('delete_index', static function () {
+    return skyphusion_ai_embed_delete_index(true);
+}, array('state' => 'blocked', 'reason' => 'hold'));
+$ho_nothing('delete_ids', static function () use ($ho_account) {
+    return skyphusion_ai_embed_delete_ids(array('1'), $ho_account, skyphusion_ai_embed_config()['index'], 't', 1);
+}, 'held');
+$ho_nothing('rebuild_start keeps the hashes', static function () {
+    return skyphusion_ai_embed_rebuild_start();
+}, false);
+$ho_nothing('remove_hidden', static function () {
+    return skyphusion_ai_embed_remove_hidden(skyphusion_ai_embed_config()) === skyphusion_ai_embed_hold_text();
+}, true);
+$ho_nothing('remove_some_hidden', static function () {
+    return skyphusion_ai_embed_remove_some_hidden(skyphusion_ai_embed_config(), skyphusion_ai_embed_credentials());
+}, null);
+$ho_nothing('ensure', static function () {
+    return skyphusion_ai_embed_ensure(skyphusion_ai_embed_config());
+}, array('state' => 'hold'));
+$ho_nothing('the account note is not taken', static function () {
+    return skyphusion_ai_embed_take_account_note();
+}, null, static function () {
+    $GLOBALS['cfais_options']['skyphusion_ai_embed_note_due'] = '1';
+    $GLOBALS['cfais_options']['skyphusion_ai_vectorize']['account'] = '';
+    $GLOBALS['cfais_options']['skyphusion_ai_vectorize']['account_seen'] = '';
+});
+$ho_nothing('no note is kept that no removal is due', static function () {
+    return skyphusion_ai_embed_removal_ensure();
+}, null, static function () {
+    unset($GLOBALS['cfais_options'][skyphusion_ai_embed_pending_name(7, str_repeat('a', 32), skyphusion_ai_embed_config()['index'])]);
+});
+$ho_nothing('no removal is tried again', static function () {
+    return skyphusion_ai_embed_retry_removals();
+}, 0);
+$ho_nothing('schedule', static function () {
+    return skyphusion_ai_embed_schedule('step');
+}, null);
+$ho_nothing('the step does not run', static function () {
+    return skyphusion_ai_embed_step()['state'];
+}, 'hold');
+$ho_nothing('step_now starts no cursor', static function () {
+    return skyphusion_ai_embed_step_now()['state'];
+}, 'hold');
+$ho_nothing('the step event', static function () {
+    return skyphusion_ai_embed_on_step_event();
+}, null);
+$ho_nothing('the removal event keeps its plan', static function () {
+    return skyphusion_ai_embed_on_removal_event();
+}, null, static function () {
+    unset($GLOBALS['cfais_options'][skyphusion_ai_embed_pending_name(7, str_repeat('a', 32), skyphusion_ai_embed_config()['index'])]);
+    foreach (preg_grep('/^skyphusion_ai_embed_unremoved_/', array_keys($GLOBALS['cfais_options'])) as $name) {
+        unset($GLOBALS['cfais_options'][$name]);
+    }
+    $GLOBALS['step_cron'][skyphusion_ai_embed_removal_hook()] = 1;
+});
+$ho_nothing('the hidden event', static function () {
+    return skyphusion_ai_embed_hidden_event();
+}, null);
+$ho_nothing('the hidden event is not planned', static function () {
+    return skyphusion_ai_embed_hidden_ensure();
+}, null);
+$ho_check_due = static function () {
+    $config = skyphusion_ai_embed_config();
+    update_option(skyphusion_ai_embed_check_name(), array('account' => skyphusion_ai_embed_account(), 'index' => $config['index'], 'due' => 1), false);
+};
+$ho_nothing('the check is not planned', static function () {
+    return skyphusion_ai_embed_check_ensure();
+}, null, $ho_check_due);
+$ho_nothing('the check does not run', static function () {
+    return skyphusion_ai_embed_check_run();
+}, '', $ho_check_due);
+$ho_nothing('the check of an update is not taken', static function () {
+    return skyphusion_ai_embed_take_update_check();
+}, null, static function () {
+    update_option(skyphusion_ai_embed_update_check_name(), SKYPHUSION_AI_VERSION, true);
+});
+$ho_nothing('reconcile_all', static function () {
+    return skyphusion_ai_embed_reconcile_all();
+}, array('state' => 'hold', 'removed' => 0));
+$ho_nothing('reconcile', static function () {
+    return skyphusion_ai_embed_reconcile(array($GLOBALS['cfais_posts_by_id'][2]));
+}, array('state' => 'hold', 'removed' => 0));
+$ho_nothing('retry_all', static function () {
+    return skyphusion_ai_embed_retry_all();
+}, array('state' => 'hold', 'retried' => 0));
+$ho_nothing('retry', static function () {
+    return skyphusion_ai_embed_retry(array($GLOBALS['cfais_posts_by_id'][1]));
+}, array('state' => 'hold', 'retried' => 0), static function () {
+    skyphusion_ai_embed_fail_set(1, true);
+});
+$ho_nothing('move_all', static function () {
+    return skyphusion_ai_embed_move_all('another-index');
+}, array('state' => 'hold', 'moved' => 0));
+$ho_nothing('move', static function () {
+    return skyphusion_ai_embed_move('another-index', array($GLOBALS['cfais_posts_by_id'][1]));
+}, array('state' => 'hold', 'moved' => 0));
+
+$ho_nothing('no notice asks for a rebuild', static function () {
+    return ho_print('skyphusion_ai_embed_render_schema_notice', null);
+}, '');
+
+// The settings save no new index name. The stored index is not ours here, so
+// that only the hold stands against the name.
+$ho_held();
+$GLOBALS['cfais_options']['skyphusion_ai_vectorize']['created'] = 0;
+ho_next_request();
+$ho_index = skyphusion_ai_embed_config()['index'];
+skyphusion_ai_embed_apply(array('index' => 'another-index', 'post_types' => array('post')));
+expect('452 under a hold: the settings save no new index name', array(skyphusion_ai_embed_config()['index'], get_transient(skyphusion_ai_embed_notice_key()) === skyphusion_ai_embed_hold_text()), array($ho_index, true));
+
+// The buttons say why nothing ran.
+foreach (array('run', 'rebuild', 'delete') as $ho_word) {
+    $ho_held();
+    $GLOBALS['cfais_can'] = array('manage_options' => true);
+    ho_next_request();
+    $_POST['skyphusion_ai_embed_delete_confirm'] = '1';
+    try {
+        call_user_func('skyphusion_ai_embed_handle_' . $ho_word);
+    } catch (RuntimeException $ho_stopped) {
+        // The redirect stand-in of an earlier file.
+    }
+    unset($_POST['skyphusion_ai_embed_delete_confirm']);
+    expect('452 under a hold: the ' . $ho_word . ' button says so and sends nothing', array(get_transient(skyphusion_ai_embed_notice_key()) === skyphusion_ai_embed_hold_text(), $GLOBALS['cfais_calls']), array(true, 0));
+}
+$GLOBALS['cfais_can'] = $ho_can;
+
+// The guards of an answer. A value that is not read is a hold, and saves nothing.
+foreach (array('nosite' => 'a read with no row of the site address', 'second' => 'a second read that fails') as $ho_broken => $ho_label) {
+    ho_fresh();
+    unset($GLOBALS['cfais_options']['skyphusion_ai_embed_confirmed_site']);
+    $GLOBALS['wpdb']->broken = $ho_broken;
+    ho_next_request();
+    expect('452 ' . $ho_label . ' is a hold, and no row is written', array(skyphusion_ai_embed_hold_reason(), isset($GLOBALS['cfais_options']['skyphusion_ai_embed_confirmed_site'])), array('unread', false));
+}
+
+// Each lock of an answer. A lock that another task holds changes nothing.
+$ho_locked = static function ($take, $answer) use ($ho_copy, $ho_state) {
+    $ho_copy(3);
+    $take();
+    $before = $ho_state();
+    $code = ho_answer($answer);
+    return array($code, $ho_state() === $before);
+};
+foreach (array('moved', 'copy') as $ho_word) {
+    expect('452 the step lock stops the answer ' . $ho_word, $ho_locked(static function () {
+        skyphusion_ai_embed_lock_take();
+    }, $ho_word), array('skyphusion_ai_embed_hold_busy', true));
+    expect('452 the removal lock stops the answer ' . $ho_word, $ho_locked(static function () {
+        skyphusion_ai_embed_lock_take(skyphusion_ai_embed_removal_lock_name());
+    }, $ho_word), array('skyphusion_ai_embed_hold_busy', true));
+}
+$ho_copy(3);
+$GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy'] = 600;
+$ho_before = $ho_state();
+expect('452 the Worker lock stops the copy answer', array(ho_answer('copy'), $ho_state() === $ho_before), array('skyphusion_ai_embed_hold_busy', true));
+unset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']);
+$ho_copy(600);
+$ho_second = '';
+$GLOBALS['wpdb']->after_batch = static function ($batch) use (&$ho_second) {
+    if (1 === $batch) {
+        $ho_second = ho_answer('copy');
+    }
+};
+expect('452 two answers at the same time give one result', array(ho_answer('copy'), $ho_second), array('copied', 'skyphusion_ai_embed_hold_busy'));
+
+// An option that is there after its delete is not cleared.
+$ho_copy(3);
+$GLOBALS['cfais_option_delete_fails'] = 'skyphusion_ai_worker';
+expect('452 an option that stays after its delete leaves the hold', array(ho_answer('copy'), skyphusion_ai_embed_hold_reason()), array('skyphusion_ai_embed_hold_unsaved', 'clearing'));
+unset($GLOBALS['cfais_option_delete_fails']);
+
+// The second clearing, after the new settings are saved.
+$ho_copy(3);
+$GLOBALS['wpdb']->on_install_read = static function () use ($ho_account) {
+    skyphusion_ai_embed_pending_write(700, $ho_account, 'skyphusion-ai', 2);
+};
+expect('452 a row that is written after the last batch goes before the hold ends', array(ho_answer('copy'), ho_waiting(), skyphusion_ai_embed_hold_reason()), array('more', array(), 'clearing'));
+expect('452 then the same answer ends the hold', ho_answer('copy'), 'copied');
+
+// The time stop of the loop.
+$ho_copy(600);
+$ho_now = 0;
+$GLOBALS['skyphusion_ai_embed_clock'] = static function () use (&$ho_now) {
+    return $ho_now;
+};
+$GLOBALS['wpdb']->after_batch = static function () use (&$ho_now) {
+    $ho_now += SKYPHUSION_AI_EMBED_COPY_SECONDS;
+};
+expect('452 the answer stops when its time is used', array(ho_answer('copy'), $GLOBALS['wpdb']->meta_batches, skyphusion_ai_embed_hold_reason()), array('more', 1, 'clearing'));
+unset($GLOBALS['skyphusion_ai_embed_clock']);
+
+// The planned events of the original are cleared.
+$ho_copy(3);
+$GLOBALS['step_cron'] = array(skyphusion_ai_embed_step_hook() => 1, skyphusion_ai_embed_removal_hook() => 1, skyphusion_ai_embed_hidden_hook() => 1);
+expect('452 the copy answer clears the planned events', array(ho_answer('copy'), array_keys($GLOBALS['step_cron'])), array('copied', array()));
 
 // The state for the tests that come after this one.
 $GLOBALS['wpdb'] = $ho_db;
