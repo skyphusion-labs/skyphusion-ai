@@ -395,12 +395,14 @@ The hourly trigger goes with the Worker.
 
 While a Worker is saved, or a deploy is not confirmed, the Plugins screen shows a notice below the row of this plugin.
 WordPress shows it only while the plugin is active, so remove the Worker before you deactivate the plugin.
+In the Network Admin, the notice reads the main site only.
 
 When you uninstall with WP-CLI, it shows a warning if the removal is not confirmed.
 The warning gives the reason, the script name, the account id and the address.
 On a network it also names the saved Workers of the other sites, at most 20, and then gives the number of the rest.
 It names only the sites that uninstall read.
 If you delete the plugin on the Plugins screen, there is no such warning after the delete.
+A warning can also be missing if the account id changed after a deploy that the plugin did not record in full.
 
 Uninstall then deletes the API token that is saved for this plugin on the Connectors screen.
 If you install the plugin again, save the token again.
@@ -410,17 +412,29 @@ On a network it deletes the token, the settings and the events of each site that
 It deletes the tokens of all these sites first.
 Sites that it did not reach can keep their settings, events and token. WP-CLI then shows a warning with the number of clean sites.
 Another site where another copy of the plugin is active keeps its settings, events and token.
+The check for another copy reads the lists of active plugins.
+It does not see a copy that a must-use plugin loads.
+With `wp --skip-plugins`, it does not see another copy on the site where you uninstall.
+If PHP stops the request during the uninstall, a site with another copy can still lose its token.
 Text and records that the plugin saved with your posts stay on each site.
 It does not change a token in `wp-config.php` or in the environment.
 The token stays valid at Cloudflare. To end it, delete it in the Cloudflare dashboard.
 
 To use a token that is saved on the Connectors screen, uninstall loads the WordPress AI Client classes of this plugin.
 If the AI Client on the site does not fit this version of the plugin, the first delete can show an error.
-In most cases the saved token is deleted then too, but the settings and the Worker record stay.
+When a PHP error stops the uninstall, the saved token is deleted on that first try, also with `wp plugin uninstall`.
+The settings and the Worker record can stay.
 Delete the plugin again.
 For one day after that error, a new delete does not load the AI Client.
 So it finishes, but it cannot use the token and it does not remove the Worker.
 Then look for the Worker in the Cloudflare dashboard, as above.
+
+If an uninstall ends with a PHP error, run it again.
+The saved token can stay until then in these cases:
+
+- In a terminal, WP-CLI asks to run the command again, and you answer no.
+- A `wp-content/php-error.php` file on the site ends the request.
+- WordPress recovery mode is active, and WordPress redirects.
 
 ### Private posts
 

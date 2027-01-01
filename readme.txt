@@ -4,7 +4,7 @@ Tags: search, cloudflare, ai, woocommerce
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.9.8
+Stable tag: 0.9.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -288,6 +288,18 @@ Uninstall also deletes the settings, the events and the saved API token of each 
 
 The check for another copy reads the lists of active plugins. It does not see a copy that a must-use plugin loads. With `wp --skip-plugins`, it does not see another copy on the site where you uninstall. If PHP stops the request during the uninstall, a site with another copy can still lose its token. In the Network Admin, the notice on the Plugins screen reads the main site only. Text and records that the plugin saved with your posts stay.
 
+= What if an uninstall ends with a PHP error? =
+
+Run the uninstall again.
+
+When a PHP error stops the uninstall, the saved token of the Connectors screen is deleted on that first try, also with `wp plugin uninstall`. In these cases it can stay until the second uninstall:
+
+* In a terminal, WP-CLI asks to run the command again, and you answer no.
+* A `wp-content/php-error.php` file on the site ends the request.
+* WordPress recovery mode is active, and WordPress redirects.
+
+The second uninstall can finish and leave the Worker. So check under Workers and Pages in the Cloudflare dashboard.
+
 = Which calls use my AI Gateway? =
 
 Workers AI calls use your gateway when you save a gateway id.
@@ -319,6 +331,20 @@ Agents. Call Workers AI through the AI Client with `using_provider( 'skyphusion-
 The tables, the renewal figures, and the page each price came from are in the Compared section of README.md. Every price was read on 2026-10-25 from that vendor's own page.
 
 == Changelog ==
+
+= 0.9.9 =
+
+* On a network, uninstall now also deletes the settings and the scheduled events of the other sites. It already deleted their saved tokens and indexing records. It reads at most 1000 sites in about 20 seconds. Sites that it did not reach can keep this data, and WP-CLI then shows a warning. It skips a site where another copy of the plugin is active. It does not see a copy that a must-use plugin loads, so the other sites lose this data then too. If PHP stops the request during the uninstall, a skipped site can still lose its token. Post meta stays.
+* Uninstall now also removes the saved approval of this plugin for its own connector, if the site has one. Uninstall and Reset now also delete the cached lead answers.
+* On a network, uninstall still removes the Worker of one site only. Remove the Worker on each other site before you uninstall.
+* Uninstall no longer stops for good when the AI Client on the site does not fit the classes of this plugin. The first delete can still show an error. If a PHP error stops the uninstall, the saved token is deleted on that first try, also with `wp plugin uninstall`. It can stay until a second uninstall if you answer no when WP-CLI asks to run the command again, and in two other cases that the FAQ names. Delete the plugin again. For one day after the error, that delete does not load the AI Client, so it does not remove the Worker.
+* The plugin now says that the Worker can stay. While a Worker is saved or a deploy is not confirmed, the Plugins screen shows a notice below the row of the active plugin. In the Network Admin, that notice reads the main site only. The Worker section of the settings screen says to remove the Worker before you delete the plugin.
+* `wp plugin uninstall` now shows a warning when it cannot confirm the removal of the Worker. On a network it also names saved Workers of other sites, at most 20. A delete on the Plugins screen shows no warning after the delete. A warning can also be missing if the account ID changed after a deploy that the plugin did not record in full. Always check Workers and Pages in the Cloudflare dashboard.
+* The settings screen and `wp skyphusion-ai worker deploy` now name settings that the assistant Worker does not apply, such as blocked topics and the daily limits. The screen shows this only when a Worker is saved or the audience is public. The Worker still does not apply these settings.
+* When Cloudflare refuses a Worker deploy and the index does not exist, the message now says to press Run the embedding sync first. For an index that the plugin made a short time ago, you can still get the text from Cloudflare.
+* The calls that your site sends to Cloudflare and to your Worker no longer follow a redirect. A redirect is now an error. The search box in the browser of the visitor is a script from Cloudflare, and this does not change it.
+* Text only: the readme and the settings screen now say that the assistant sends the text model the question and the titles of the matching pages, not the text of the pages. So an answer can hold facts that are not on your site. The assistant already did this in 0.9.8. The readme also says to save the account ID before the token.
+* The Worker code did not change. A Worker that 0.9.8 deployed needs no new deploy.
 
 = 0.9.8 =
 
@@ -460,6 +486,9 @@ The tables, the renewal figures, and the page each price came from are in the Co
 The entries for 0.8.0 and older are in [the changelog file](https://github.com/skyphusion-labs/skyphusion-ai/blob/main/docs/changelog.md). The plugin folder has the same file, `docs/changelog.md`.
 
 == Upgrade Notice ==
+
+= 0.9.9 =
+On a network, uninstall now also deletes the settings and events of other sites, within limits. Before you delete the plugin, select Remove the Worker on each site that has one, then check Workers and Pages at Cloudflare. A Worker from 0.9.8 needs no new deploy.
 
 = 0.9.8 =
 Uninstall now tries to remove the assistant Worker also when the API token is saved only on the Connectors screen, and deletes that saved token. If you install the plugin again, save the token again. Then check Workers and Pages at Cloudflare.

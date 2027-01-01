@@ -1,6 +1,6 @@
 # Skyphusion AI for Cloudflare
 
-[Install from WordPress.org](https://wordpress.org/plugins/skyphusion-ai/) or from a [GitHub release zip](https://github.com/skyphusion-labs/skyphusion-ai/releases). Current release: **0.9.8**.
+[Install from WordPress.org](https://wordpress.org/plugins/skyphusion-ai/) or from a [GitHub release zip](https://github.com/skyphusion-labs/skyphusion-ai/releases). Current release: **0.9.9**.
 
 This is a free GPL WordPress plugin for Cloudflare® [Workers AI](https://developers.cloudflare.com/workers-ai/), [AI Gateway](https://developers.cloudflare.com/ai-gateway/), and [AI Search](https://developers.cloudflare.com/ai-search/).
 
@@ -26,7 +26,7 @@ The search box is Cloudflare's own snippet. The page does not contain an API tok
 
 The license is GPL-2.0-or-later. The plugin needs WordPress 6.4 and PHP 8.0. The AI Client provider registers on WordPress 7.0 and later. It needs the text and image generation interfaces to be present. Search and the embeddings helper still run without those interfaces.
 
-Deactivating the plugin clears its WordPress cron jobs and keeps its settings and embedding progress. Reactivating resumes an active embedding pass. Deleting the plugin clears its local settings, the API token saved for it in **Settings, then Connectors**, job state, and database cache. Cache entries held only by an external object cache expire on its own schedule. Existing post text, post metadata, the Connectors credentials of other providers and Vectorize data stay in place. Deleting the plugin tries once to remove the assistant Worker, and the Worker stays when that try fails. See [docs/worker.md](docs/worker.md). A plugin update, a reset or a changed setting does not change a live Worker. On a network, deleting the plugin clears the same data on each site, up to 1000 sites in about 20 seconds. Sites that it did not reach keep their settings, events and saved API token. Another site of the network where another copy of the plugin is active keeps all its data. The site where you delete the plugin then keeps only its token.
+Deactivating the plugin clears its WordPress cron jobs and keeps its settings and embedding progress. Reactivating resumes an active embedding pass. Deleting the plugin clears its local settings, the API token saved for it in **Settings, then Connectors**, job state, and database cache. Cache entries held only by an external object cache expire on its own schedule. Existing post text, post metadata, the Connectors credentials of other providers and Vectorize data stay in place. Deleting the plugin tries once to remove the assistant Worker, and the Worker stays when that try fails. See [docs/worker.md](docs/worker.md). A plugin update, a reset or a changed setting does not change a live Worker. On a network, that try removes the Worker of one site only. Deleting the plugin clears the same data on each site, up to 1000 sites in about 20 seconds. Sites that it did not reach keep their settings, events and saved API token. Another site of the network where another copy of the plugin is active keeps all its data. The site where you delete the plugin then keeps only its token. That check reads the lists of active plugins. It does not see a copy that a must-use plugin loads. With `wp --skip-plugins`, it does not see another copy on the site where you delete the plugin. If PHP stops the request during the delete, a site with another copy can still lose its token.
 
 ## Connect a site
 
@@ -94,7 +94,7 @@ The assistant Worker is a second public address with its own limits. See [docs/w
 
 ## Screenshots
 
-Shots from a local sample store on plugin 0.9.8. The account ID and the search address are placeholders.
+Shots from a local sample store on plugin 0.9.8, and the site assistant shot on 0.9.9. The account ID and the search address are placeholders.
 
 ![Skyphusion AI settings with placeholder search address and account ID](.wordpress-org/screenshot-1.png)
 
