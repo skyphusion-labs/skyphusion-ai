@@ -660,6 +660,10 @@ if (!class_exists('WP_CLI')) {
         {
             $GLOBALS['cfais_cli_error'] = (string) $message;
         }
+        public static function warning($message)
+        {
+            $GLOBALS['cfais_cli_warning'] = (string) $message;
+        }
     }
 }
 $GLOBALS['cfais_cli_log'] = array();
