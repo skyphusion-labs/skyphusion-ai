@@ -17,6 +17,7 @@ require_once dirname(__DIR__) . '/includes/activity.php';
 expect('the log keeps 200 rows', skyphusion_ai_activity_cap(), 200);
 expect('uninstall removes the activity option', strpos((string) file_get_contents(dirname(__DIR__) . '/uninstall.php'), 'skyphusion_ai_activity') !== false, true);
 expect('reset removes the activity option', in_array('skyphusion_ai_activity', skyphusion_ai_reset_option_names(), true), true);
+expect('#467 Reset deletes the marker', in_array('skyphusion_ai_uninstall_load', skyphusion_ai_reset_option_names(), true), true);
 expect('wp skyphusion-ai activity is a command', strpos((string) file_get_contents(dirname(__DIR__) . '/includes/cli.php'), 'function activity') !== false, true);
 
 skyphusion_ai_activity_add('text', $activity_model, 4, true, 1700000000);

@@ -1522,10 +1522,10 @@ function skyphusion_ai_worker_forget() {
  * @return void
  */
 function skyphusion_ai_worker_uninstall() {
-	if ( array() === skyphusion_ai_worker_credentials() ) {
-		return;
-	}
 	try {
+		if ( array() === skyphusion_ai_worker_credentials() ) {
+			return;
+		}
 		// A short wait, so that a slow reply does not hold up the delete.
 		skyphusion_ai_worker_remove( 5 );
 	} catch ( \Throwable $error ) {

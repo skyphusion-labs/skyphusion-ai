@@ -17,6 +17,8 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 $skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' )
 	|| wp_normalize_path( __DIR__ . '/includes/settings.php' ) === wp_normalize_path( ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName() );
 if ( $skyphusion_ai_only_copy ) {
+	// A class or a file that does not load can end the request. The saved token goes then too.
+	register_shutdown_function( 'skyphusion_ai_uninstall_late_tokens' );
 	require_once __DIR__ . '/skyphusion-ai.php';
 	skyphusion_ai_uninstall_load_token();
 	skyphusion_ai_worker_uninstall();
@@ -66,6 +68,7 @@ delete_option( 'skyphusion_ai_activity' );
 delete_option( 'skyphusion_ai_model_licences' );
 delete_option( 'skyphusion_ai_embed_removed_at' );
 delete_option( 'skyphusion_ai_embed_removal_from' );
+delete_option( 'skyphusion_ai_uninstall_load' );
 delete_transient( 'skyphusion_ai_write_next' );
 delete_transient( 'skyphusion_ai_link_linked' );
 delete_transient( 'skyphusion_ai_models' );
@@ -83,15 +86,33 @@ delete_transient( 'skyphusion_ai_assistant_last' );
  * 7.0), or if WordPress changes these functions, it does nothing and the delete
  * of the plugin continues.
  *
+ * The provider classes load here. If the AI Client on this site does not fit them,
+ * PHP ends the request and no catch can stop that (issue #467). So a marker is saved
+ * before the load. While it is less than one day old, the next delete does not load
+ * the classes, and it can finish.
+ *
  * @return void
  */
 function skyphusion_ai_uninstall_load_token() {
 	if ( ! class_exists( 'WP_Connector_Registry' ) || ! function_exists( '_wp_connectors_pass_default_keys_to_ai_client' ) ) {
 		return;
 	}
+	$marked = false;
 	try {
 		if ( '' !== skyphusion_ai_provider_connector_key() ) {
 			return;
+		}
+		// The saved key can hold the account id, as account-id:token. So a site with a
+		// Worker continues when no account id is known here.
+		if ( '' === skyphusion_ai_embed_credentials()['account_id'] && array() === skyphusion_ai_worker_saved() && 0 === skyphusion_ai_worker_pending() ) {
+			return;
+		}
+		// Classes that are loaded already cannot end the request.
+		if ( ! class_exists( 'Cloudflare_AI_Provider', false ) ) {
+			$marked = skyphusion_ai_uninstall_mark_load();
+			if ( ! $marked ) {
+				return;
+			}
 		}
 		skyphusion_ai_provider_boot();
 		skyphusion_ai_provider_register();
@@ -118,7 +139,29 @@ function skyphusion_ai_uninstall_load_token() {
 	} catch ( \Throwable $error ) {
 		// The delete of the plugin continues. The Worker stays, as without a token.
 		unset( $error );
+	} finally {
+		// PHP does not come here when the load ended the request.
+		if ( $marked ) {
+			delete_option( 'skyphusion_ai_uninstall_load' );
+		}
 	}
+}
+
+/**
+ * Save the time of this load, so that a load that ends the request is not tried again at once.
+ *
+ * @return bool False when a try of the last day did not finish, or when the time was not saved.
+ */
+function skyphusion_ai_uninstall_mark_load() {
+	$now  = time();
+	$last = get_option( 'skyphusion_ai_uninstall_load', 0 );
+	// A value that is not a time, or a time to come, is no marker.
+	$last = is_numeric( $last ) ? (int) $last : 0;
+	if ( $last <= $now && $now - 86400 < $last ) {
+		return false;
+	}
+	update_option( 'skyphusion_ai_uninstall_load', $now, false );
+	return (int) get_option( 'skyphusion_ai_uninstall_load', 0 ) === $now;
 }
 
 /**
@@ -162,11 +205,24 @@ function skyphusion_ai_uninstall_saved_token() {
 }
 
 /**
+ * Delete the saved API token when the request ends before the normal delete of it.
+ *
+ * PHP calls this at the end of the request. It runs only when no other copy of the
+ * plugin is loaded. It sends no request and it does not read the token.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_late_tokens() {
+	if ( ! empty( $GLOBALS['skyphusion_ai_uninstall_tokens_done'] ) ) {
+		return;
+	}
+	skyphusion_ai_uninstall_saved_token();
+	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token' );
+}
+
+/**
  * Remove the prefixed rows and the saved API token of this site and, on a
  * network, of the other sites.
- *
- * It reads at most 1000 sites and stops after about 20 seconds. It sends no
- * request.
  *
  * @param bool $delete_token False when another active copy uses the token.
  * @return void
@@ -177,6 +233,27 @@ function skyphusion_ai_uninstall_all_sites( $delete_token ) {
 		skyphusion_ai_uninstall_saved_token();
 	}
 	skyphusion_ai_uninstall_prefixed_rows();
+	skyphusion_ai_uninstall_other_sites(
+		static function () use ( $delete_token ) {
+			if ( $delete_token ) {
+				skyphusion_ai_uninstall_saved_token();
+			}
+			skyphusion_ai_uninstall_prefixed_rows();
+		}
+	);
+	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
+}
+
+/**
+ * Do one step on each other site of the network. Without a network it does nothing.
+ *
+ * It reads at most 1000 sites and stops after about 20 seconds. It sends no
+ * request.
+ *
+ * @param callable $step The step. It runs while that site is the current one.
+ * @return void
+ */
+function skyphusion_ai_uninstall_other_sites( $step ) {
 	if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
 		return;
 	}
@@ -200,10 +277,7 @@ function skyphusion_ai_uninstall_all_sites( $delete_token ) {
 			}
 			switch_to_blog( (int) $site );
 			try {
-				if ( $delete_token ) {
-					skyphusion_ai_uninstall_saved_token();
-				}
-				skyphusion_ai_uninstall_prefixed_rows();
+				call_user_func( $step );
 			} finally {
 				restore_current_blog();
 			}

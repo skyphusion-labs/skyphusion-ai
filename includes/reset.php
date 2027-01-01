@@ -51,6 +51,7 @@ function skyphusion_ai_reset_option_names() {
 		'skyphusion_ai_gateway_down_run',
 		'skyphusion_ai_activity',
 		'skyphusion_ai_model_licences',
+		'skyphusion_ai_uninstall_load',
 	);
 }
 

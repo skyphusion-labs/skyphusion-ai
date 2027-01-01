@@ -378,6 +378,14 @@ It does not check the other sites for another copy of the plugin. If one of them
 It does not change a token in `wp-config.php` or in the environment.
 The token stays valid at Cloudflare. To end it, delete it in the Cloudflare dashboard.
 
+To use a token that is saved on the Connectors screen, uninstall loads the WordPress AI Client classes of this plugin.
+If the AI Client on the site does not fit this version of the plugin, the first delete can show an error.
+In most cases the saved token is deleted then too, but the settings and the Worker record stay.
+Delete the plugin again.
+For one day after that error, a new delete does not load the AI Client.
+So it finishes, but it cannot use the token and it does not remove the Worker.
+Then look for the Worker in the Cloudflare dashboard, as above.
+
 ### Private posts
 
 Private posts are stored only when the plugin finds no assistant Worker that can read this index.

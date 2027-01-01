@@ -62,6 +62,9 @@ function skyphusion_ai_activate() {
 		add_option( 'skyphusion_ai_settings', skyphusion_ai_defaults() );
 	}
 
+	// A delete that did not finish can leave its marker (issue #467).
+	delete_option( 'skyphusion_ai_uninstall_load' );
+
 	// Deactivation cleared the event that tries waiting removals.
 	skyphusion_ai_embed_removal_ensure();
 
