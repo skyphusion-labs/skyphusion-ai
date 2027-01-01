@@ -13,10 +13,12 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 // When the plugin is loaded from another folder, another copy of it is active and
 // owns the Worker, so this copy leaves it alone. That copy also uses the saved API
 // token. "wp plugin uninstall --deactivate" runs this file with this copy loaded.
+// PHP on Windows mixes back slashes and forward slashes, so normalize both paths.
 $skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' )
-	|| __DIR__ . '/includes/settings.php' === ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName();
+	|| wp_normalize_path( __DIR__ . '/includes/settings.php' ) === wp_normalize_path( ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName() );
 if ( $skyphusion_ai_only_copy ) {
 	require_once __DIR__ . '/skyphusion-ai.php';
+	skyphusion_ai_uninstall_load_token();
 	skyphusion_ai_worker_uninstall();
 }
 
@@ -69,6 +71,52 @@ delete_transient( 'skyphusion_ai_link_linked' );
 delete_transient( 'skyphusion_ai_models' );
 delete_transient( 'skyphusion_ai_embed_store_status' );
 delete_transient( 'skyphusion_ai_assistant_last' );
+
+/**
+ * Let WordPress give the token saved in Settings, then Connectors to the provider.
+ *
+ * The removal of the Worker needs that token. WordPress gives it to the provider
+ * on the init action, which is done before this file runs. This registers the
+ * provider and its connector and asks WordPress to do that step again. The plugin
+ * does not read the saved option. Without the Connectors screen (before WordPress
+ * 7.0), or if WordPress changes these functions, it does nothing and the delete
+ * of the plugin continues.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_load_token() {
+	if ( ! class_exists( 'WP_Connector_Registry' ) || ! function_exists( '_wp_connectors_pass_default_keys_to_ai_client' ) ) {
+		return;
+	}
+	try {
+		if ( '' !== skyphusion_ai_provider_connector_key() ) {
+			return;
+		}
+		skyphusion_ai_provider_boot();
+		skyphusion_ai_provider_register();
+		$connectors = WP_Connector_Registry::get_instance();
+		if ( null === $connectors ) {
+			return;
+		}
+		if ( ! $connectors->is_registered( 'skyphusion-ai' ) ) {
+			$connectors->register(
+				'skyphusion-ai',
+				array(
+					'name'           => 'Skyphusion AI',
+					'type'           => 'ai_provider',
+					'authentication' => array(
+						'method'       => 'api_key',
+						'setting_name' => 'connectors_ai_skyphusion_ai_api_key',
+					),
+				)
+			);
+		}
+		_wp_connectors_pass_default_keys_to_ai_client();
+	} catch ( \Throwable $error ) {
+		// The delete of the plugin continues. The Worker stays, as without a token.
+		unset( $error );
+	}
+}
 
 /**
  * Remove prefixed rows and invalidate any matching transient cache entries.

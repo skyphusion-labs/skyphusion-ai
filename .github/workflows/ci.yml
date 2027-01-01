@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: uninstall with this copy and with another copy loaded
-        run: php tests/uninstall-path-test.php
+        run: php tests/uninstall-paths.php
 
   runtime:
     name: WordPress ${{ matrix.wordpress }} and PHP ${{ matrix.php }}
