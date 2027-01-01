@@ -155,6 +155,7 @@ require __DIR__ . '/reset-test.php';
 require __DIR__ . '/activity-test.php';
 require __DIR__ . '/nopaid-test.php';
 require __DIR__ . '/agent-tools-test.php';
+require __DIR__ . '/changelog-test.php';
 require __DIR__ . '/search-ability-test.php';
 require __DIR__ . '/abilities-test.php';
 require __DIR__ . '/gateway-route-test.php';
