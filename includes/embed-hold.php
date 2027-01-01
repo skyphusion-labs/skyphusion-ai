@@ -573,6 +573,78 @@ function skyphusion_ai_embed_hold_confirm() {
 }
 
 /**
+ * The single options that show that this site can have something at Cloudflare.
+ *
+ * These are the copied options, without the three that a site with nothing
+ * there also writes, plus the install id and the note of a copy.
+ *
+ * @return array<int, string>
+ */
+function skyphusion_ai_embed_hold_record_options() {
+	$other = array( 'skyphusion_ai_embed_update_check', 'skyphusion_ai_embed_count', 'skyphusion_ai_embed_estimate' );
+	return array_merge(
+		array_values( array_diff( skyphusion_ai_embed_copy_options(), $other ) ),
+		array( 'skyphusion_ai_embed_install', skyphusion_ai_embed_copied_name() )
+	);
+}
+
+/**
+ * True only when each record is read from the database and each one is empty.
+ *
+ * @return bool False also when a read failed.
+ */
+function skyphusion_ai_embed_hold_nothing_kept() {
+	global $wpdb;
+	$config = skyphusion_ai_embed_option_name();
+	$names  = skyphusion_ai_embed_hold_record_options();
+	$read   = skyphusion_ai_embed_hold_options( array_merge( $names, array( $config ) ) );
+	if ( null === $read ) {
+		return false;
+	}
+	foreach ( $names as $name ) {
+		// A row that cannot be unserialized reads as false, and it holds.
+		if ( array_key_exists( $name, $read ) && '' !== $read[ $name ] && array() !== $read[ $name ] ) {
+			return false;
+		}
+	}
+	if ( array_key_exists( $config, $read ) ) {
+		$saved = $read[ $config ];
+		if ( ! is_array( $saved ) || ! empty( $saved['created'] ) || ! empty( $saved['account'] ) || ! empty( $saved['account_seen'] ) ) {
+			return false;
+		}
+	}
+	$meta = skyphusion_ai_embed_hold_query( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s, %s, %s) LIMIT %d", array_merge( skyphusion_ai_embed_copy_meta(), array( 1 ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Five keys and one limit.
+	if ( array() !== $meta ) {
+		return false;
+	}
+	$rows = skyphusion_ai_embed_hold_query( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s LIMIT %d", array_merge( skyphusion_ai_embed_copy_prefixes(), array( 1 ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Three patterns and one limit.
+	return array() === $rows;
+}
+
+/**
+ * A site with no index, no Worker and no record of them confirms a changed
+ * address itself. Nothing is sent.
+ *
+ * The callers run for a person who can manage the plugin, or on WP-CLI. A
+ * visitor request does not come here. With the bridge of a host, the host
+ * has the records, so this site cannot know that nothing is there.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_hold_self_confirm() {
+	if ( skyphusion_ai_embed_hold_bridge() || 'address' !== skyphusion_ai_embed_hold_reason() ) {
+		return;
+	}
+	// Another request can have given an answer since the value was kept.
+	skyphusion_ai_embed_hold_saved( true );
+	if ( 'address' !== skyphusion_ai_embed_hold_reason() || ! skyphusion_ai_embed_hold_nothing_kept() ) {
+		return;
+	}
+	// A value that is not read back leaves the hold.
+	skyphusion_ai_embed_hold_confirm();
+}
+
+/**
  * The error of an answer that the database did not keep.
  *
  * @return WP_Error
@@ -934,6 +1006,7 @@ function skyphusion_ai_embed_hold_notice() {
 	if ( ! skyphusion_ai_embed_admin_allowed() ) {
 		return;
 	}
+	skyphusion_ai_embed_hold_self_confirm();
 	$reason   = skyphusion_ai_embed_hold_reason();
 	$settings = skyphusion_ai_embed_hold_on_settings();
 	$bridge   = skyphusion_ai_embed_hold_bridge();
@@ -989,6 +1062,9 @@ function skyphusion_ai_embed_hold_home_follows() {
  */
 function skyphusion_ai_embed_hold_tests( $tests ) {
 	$tests = is_array( $tests ) ? $tests : array();
+	if ( skyphusion_ai_embed_admin_allowed() ) {
+		skyphusion_ai_embed_hold_self_confirm();
+	}
 	if ( skyphusion_ai_embed_site_hold() || skyphusion_ai_embed_hold_home_follows() ) {
 		$tests['direct']['skyphusion_ai_site_hold'] = array(
 			'label' => __( 'Skyphusion AI site address', 'skyphusion-ai' ),
@@ -1004,6 +1080,9 @@ function skyphusion_ai_embed_hold_tests( $tests ) {
  * @return array<string, mixed>
  */
 function skyphusion_ai_embed_hold_health() {
+	if ( skyphusion_ai_embed_admin_allowed() ) {
+		skyphusion_ai_embed_hold_self_confirm();
+	}
 	$reason = skyphusion_ai_embed_hold_reason();
 	$lines  = '' === $reason ? array() : skyphusion_ai_embed_hold_lines( $reason );
 	if ( skyphusion_ai_embed_hold_home_follows() ) {
@@ -1028,6 +1107,7 @@ function skyphusion_ai_embed_hold_health() {
  * @return void
  */
 function skyphusion_ai_embed_hold_cli_state() {
+	skyphusion_ai_embed_hold_self_confirm();
 	$reason = skyphusion_ai_embed_hold_reason();
 	$keys   = skyphusion_ai_embed_hold_keys();
 	WP_CLI::log( 'embed_hold=' . ( '' === $reason ? 'none' : $reason ) );
@@ -1049,6 +1129,7 @@ function skyphusion_ai_embed_hold_cli_state() {
  * @return bool True when the command must stop.
  */
 function skyphusion_ai_embed_hold_cli_stops() {
+	skyphusion_ai_embed_hold_self_confirm();
 	if ( ! skyphusion_ai_embed_site_hold() ) {
 		return false;
 	}

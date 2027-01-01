@@ -3095,6 +3095,59 @@ skyphusion_ai_embed_hash_set(4355, '');
 skyphusion_ai_embed_part_set(4355, 0);
 expect('435 a request that was sent ends the mark', array($pl_state, $pl_marked, skyphusion_ai_embed_unsent(4355)), array('embedded', '', false));
 
+// Issue 447: one test for each guard of a record that no other test needs.
+
+// A record of a delete with another top does not give its position to this delete.
+pl_large(120);
+update_option(skyphusion_ai_embed_sent_name(1, $pl_a, 'skyphusion-ai'), '0123456789abcdef:350:250:5');
+pl_groups();
+$pl_state = skyphusion_ai_embed_delete_ids(array_slice(skyphusion_ai_embed_passage_ids(1, 320), 200), $pl_a, 'skyphusion-ai', (string) skyphusion_ai_embed_credentials()['token'], 1);
+expect('447 N40 a record with another top: all 120 ids are sent', array($pl_state, $GLOBALS['pl_sizes']), array('removed', array(100, 20)));
+
+// A read position of one index is not used in another one.
+pl_fresh();
+$GLOBALS['skyphusion_ai_embed_clock'] = static function () {
+    return 1000.0;
+};
+$pl_read_here = static function ($index) use ($pl_a) {
+    $seek = array('key' => skyphusion_ai_embed_place_key($pl_a, 'skyphusion-ai'), 'next' => 60, 'found' => false);
+    // The time is used after one read.
+    return skyphusion_ai_embed_ids_here(4358, 200, $pl_a, $index, (string) skyphusion_ai_embed_credentials()['token'], $seek, 0.0)['seek']['next'];
+};
+$pl_step = SKYPHUSION_AI_EMBED_READ_IDS;
+expect('447 N42 a read position is used again only in its own index', array($pl_read_here('skyphusion-ai'), $pl_read_here('other-index')), array(60 + $pl_step, $pl_step));
+
+// A save inside a longer call does not make the time limit of that call longer.
+pl_fresh();
+pl_write(4359, 1);
+$pl_limits = array();
+$GLOBALS['skyphusion_ai_embed_send_until'] = 1002.0;
+$GLOBALS['cfais_body_from_request'] = static function () use (&$pl_limits) {
+    $pl_limits[] = $GLOBALS['skyphusion_ai_embed_send_until'] ?? null;
+    return $GLOBALS['pl_answer']();
+};
+$pl_state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][4359])['state'];
+$GLOBALS['cfais_body_from_request'] = $GLOBALS['pl_answer'];
+expect('447 N44 a save keeps the shorter limit of the outer call', array($pl_state, array_values(array_unique($pl_limits)), $GLOBALS['skyphusion_ai_embed_send_until']), array('embedded', array(1002.0), 1002.0));
+unset($GLOBALS['skyphusion_ai_embed_send_until'], $GLOBALS['skyphusion_ai_embed_clock']);
+
+// The never-sent mark does not end a removal of 0.9.6 that already waits, for a post with no place.
+pl_fresh();
+pl_write(4361, 1);
+skyphusion_ai_embed_unsent_note(4361);
+skyphusion_ai_embed_pending_write(4361, '', 'skyphusion-ai', 1);
+skyphusion_ai_embed_removal_pending(4361, 7);
+$pl_row = skyphusion_ai_embed_pending_read(skyphusion_ai_embed_pending_name(4361, '', 'skyphusion-ai'));
+expect('447 N43 a waiting row of 0.9.6 is kept up to date despite the mark', (int) ($pl_row['count'] ?? 0), 7);
+
+// A post with a place gets no mark, and an old mark does not count for it.
+pl_fresh();
+pl_store(4362, 1);
+skyphusion_ai_embed_unsent_note(4362);
+expect('447 N43 a post with a place gets no mark', get_post_meta(4362, skyphusion_ai_embed_unsent_key(), true), '');
+update_post_meta(4362, skyphusion_ai_embed_unsent_key(), '1');
+expect('447 N43 a mark does not count for a post with a place', skyphusion_ai_embed_unsent(4362), false);
+
 // Issue 430 (N45): no record of a large delete stays behind.
 $pl_a_account = str_repeat('a', 32);
 pl_large(150, 4300);

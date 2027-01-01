@@ -199,6 +199,8 @@ require __DIR__ . '/embed-hooks-test.php';
 // writes. It also loads skyphusion-ai.php, which this process never does.
 require __DIR__ . '/settings-migrate-test.php';
 require __DIR__ . '/uninstall-names-test.php';
+// Uses the names that the file above reads from the code.
+require __DIR__ . '/hold-names-test.php';
 // Last: its stand-ins for wp_die, the nonce check and the redirect throw, so no
 // earlier file may inherit them.
 require __DIR__ . '/connection-check-test.php';

@@ -128,7 +128,8 @@ function skyphusion_ai_uninstall_approval() {
  * The provider classes load here. If the AI Client on this site does not fit them,
  * PHP ends the request and no catch can stop that (issue #467). So a marker is saved
  * before the load. While it is less than one day old, the next delete does not load
- * the classes, and it can finish.
+ * the classes, and it can finish. After that day they load again, because the owner can
+ * have repaired the site by then (issue #496).
  *
  * @return void
  */
@@ -372,7 +373,7 @@ function skyphusion_ai_uninstall_note_worker() {
 	// Another loaded copy can be of an older version.
 	$GLOBALS['skyphusion_ai_uninstall_workers'][ get_current_blog_id() ] = array(
 		'account' => function_exists( 'skyphusion_ai_provider_account_id' ) ? skyphusion_ai_provider_account_id( $account ) : '',
-		'address' => function_exists( 'skyphusion_ai_worker_url_clean' ) ? skyphusion_ai_worker_url_clean( $address ) : '',
+		'address' => function_exists( 'skyphusion_ai_worker_url_shown' ) ? skyphusion_ai_worker_url_shown( $address ) : '',
 	);
 }
 

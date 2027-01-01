@@ -76,7 +76,8 @@ It reads the selected posts, and also each post that has a record of a store, of
 It first prints `embed_outside_selection=`, the number of posts with a record that the settings leave out, and then sends removals.
 `wp skyphusion-ai embed reconcile --dry-run` prints that number and `embed_state=counted`, and changes nothing. Run it first. A removal that was wrong costs neurons to store again.
 When the saved list of post types is empty, the command says so in one line.
-For a post that the settings leave out, and for a post with no text, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. A site that is on hold removes nothing.
+While an assistant Worker is live, reconcile also removes the entries of a post that is not public, as a save does. `embed_outside_selection=` does not count those posts.
+For a post that reconcile removes, entries that were stored under another site address are kept, such as entries from before a change of the address, or of the original of a copied site. `embed_kept_other_site=` gives the number of those posts. This protects only records written by version 0.9.5 or later. An older record has no site key, so its entries are removed. A site that is on hold removes nothing.
 **On a copy of a site, read [A copy of a site, or a changed address](#a-copy-of-a-site-or-a-changed-address) first.**
 
 After a change of your own Site Address, the entries that were stored under the old address stay for those posts. `embed_kept_other_site=` then stays above 0, and `embed_state=reconciled` prints next to it.
@@ -235,6 +236,8 @@ The button and the REST step also turn embeddings on when the index is ready. Af
 A copy, such as a staging copy, has the records of the original. With them it could remove and replace the index entries of the original.
 So the plugin saves the confirmed address of the site: the host, the port and the path of the Site Address. A change from http to https is not a change of the address.
 When the address of now is not the confirmed one, the site is on hold.
+
+A site that has no index, no Worker and no record of them has nothing to protect. It confirms the new address by itself, and shows no question. This happens only on an admin screen or in Site Health, for a person who can manage the plugin, and on WP-CLI. A visitor request does not do it. The plugin reads each record from the database. One record, or one read that fails, keeps the hold. After Reset, the install id stays, so the question stays too. With the bridge of a host, the site does not confirm by itself.
 
 During the hold:
 
