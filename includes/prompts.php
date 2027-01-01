@@ -425,9 +425,10 @@ function skyphusion_ai_prompt_test( $key ) {
 	$response = wp_remote_post(
 		$url,
 		array(
-			'timeout' => 30,
-			'headers' => $headers,
-			'body'    => wp_json_encode( $body ),
+			'timeout'     => 30,
+			'redirection' => 0,
+			'headers'     => $headers,
+			'body'        => wp_json_encode( $body ),
 		)
 	);
 	if ( is_wp_error( $response ) ) {

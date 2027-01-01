@@ -140,6 +140,8 @@ State the limit next to the capability. The plugin fee is $0. Cloudflare plan li
 
 Do not put a secret in a tracked file, a log, a test trace, or an issue. Do not print a Cloudflare API token.
 
+Each HTTP call of the plugin sets `'redirection' => 0` as a literal. The AI Client request sets `setMaxRedirects( 0 )`. `tests/redirect-test.php` checks this.
+
 ## Release
 
 A published GitHub Release deploys that tag to WordPress.org. The workflow is [`.github/workflows/wporg-deploy.yml`](.github/workflows/wporg-deploy.yml). A version moves only in a release pull request. Feature work does not bump the version. Fix work does not bump the version.

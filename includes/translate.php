@@ -277,9 +277,10 @@ function skyphusion_ai_translate( $text, $target, $source = '', $regenerate = fa
 	$response = wp_remote_post(
 		$url,
 		array(
-			'timeout' => 30,
-			'headers' => $headers,
-			'body'    => wp_json_encode( $payload ),
+			'timeout'     => 30,
+			'redirection' => 0,
+			'headers'     => $headers,
+			'body'        => wp_json_encode( $payload ),
 		)
 	);
 	if ( is_wp_error( $response ) ) {

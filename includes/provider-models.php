@@ -49,6 +49,7 @@ use WordPress\AiClient\Providers\Enums\ProviderTypeEnum;
 use WordPress\AiClient\Providers\Http\Contracts\WithRequestAuthenticationInterface;
 use WordPress\AiClient\Providers\Http\DTO\ApiKeyRequestAuthentication;
 use WordPress\AiClient\Providers\Http\DTO\Request;
+use WordPress\AiClient\Providers\Http\DTO\RequestOptions;
 use WordPress\AiClient\Providers\Http\Enums\HttpMethodEnum;
 use WordPress\AiClient\Providers\Http\Enums\RequestAuthenticationMethod;
 use WordPress\AiClient\Providers\Http\Traits\WithRequestAuthenticationTrait;
@@ -259,8 +260,12 @@ function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $route, arra
 		skyphusion_ai_gateway_transport_headers( $route, $credentials['token'] ),
 		$payload
 	);
-	$response     = $model->getHttpTransporter()->send( $request, $model->getRequestOptions() );
-	$data         = skyphusion_ai_neuron_note( $response->getData() );
+	// A redirect is an error. The clone keeps the timeout and does not change the object of the caller.
+	$options = $model->getRequestOptions();
+	$options = null === $options ? new RequestOptions() : clone $options;
+	$options->setMaxRedirects( 0 );
+	$response = $model->getHttpTransporter()->send( $request, $options );
+	$data     = skyphusion_ai_neuron_note( $response->getData() );
 	if ( ! $response->isSuccessful() ) {
 		if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {
 			$skyphusion_ai_gateway_feature = 'text';

@@ -665,13 +665,14 @@ function skyphusion_ai_worker_api( $method, $url, $token, $body, $content_type, 
 	$response = wp_remote_request(
 		$url,
 		array(
-			'method'  => $method,
-			'timeout' => $timeout,
-			'headers' => array(
+			'method'      => $method,
+			'timeout'     => $timeout,
+			'redirection' => 0,
+			'headers'     => array(
 				'Authorization' => 'Bearer ' . $token,
 				'Content-Type'  => $content_type,
 			),
-			'body'    => $body,
+			'body'        => $body,
 		)
 	);
 	if ( is_wp_error( $response ) ) {
@@ -1640,12 +1641,13 @@ function skyphusion_ai_worker_retrieve( $question ) {
 	$response = wp_remote_post(
 		$url,
 		array(
-			'timeout' => 20,
-			'headers' => array(
+			'timeout'     => 20,
+			'redirection' => 0,
+			'headers'     => array(
 				'Content-Type'        => 'application/json',
 				'x-skyphusion-worker' => skyphusion_ai_worker_secret(),
 			),
-			'body'    => wp_json_encode(
+			'body'        => wp_json_encode(
 				array(
 					'action'   => 'retrieve',
 					'question' => skyphusion_ai_worker_question( $question ),
@@ -1654,6 +1656,10 @@ function skyphusion_ai_worker_retrieve( $question ) {
 		)
 	);
 	if ( is_wp_error( $response ) ) {
+		return array( 'state' => 'blocked' );
+	}
+	$status = (int) wp_remote_retrieve_response_code( $response );
+	if ( $status < 200 || $status >= 300 ) {
 		return array( 'state' => 'blocked' );
 	}
 	$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );

@@ -5,6 +5,7 @@
  * The smoke test copies this file into mu-plugins before it deletes the plugin.
  * It writes one line for each request and no request leaves the machine. The
  * line names the fixture token that the request had. It does not hold the token.
+ * It also names the redirect limit of the request (issue 451).
  */
 
 add_filter(
@@ -20,7 +21,7 @@ add_filter(
 		);
 		$token = isset( $names[ $sent ] ) ? $names[ $sent ] : 'other-token';
 		$path  = (string) wp_parse_url( $url, PHP_URL_PATH );
-		file_put_contents( WP_CONTENT_DIR . '/worker-requests.log', $args['method'] . ' ' . $path . ' ' . $token . "\n", FILE_APPEND );
+		file_put_contents( WP_CONTENT_DIR . '/worker-requests.log', $args['method'] . ' ' . $path . ' ' . $token . ' redirection=' . (int) $args['redirection'] . "\n", FILE_APPEND );
 		return array(
 			'response' => array( 'code' => 200 ),
 			'headers'  => array(),

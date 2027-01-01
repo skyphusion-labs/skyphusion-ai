@@ -1737,13 +1737,14 @@ function skyphusion_ai_vectorize_request( $method, $url, $token, $body, $content
 		return new WP_Error( 'skyphusion_ai_embed', 'Add the Cloudflare account ID and API token before embedding text.' );
 	}
 	$args = array(
-		'method'  => $method,
-		'timeout' => 20,
-		'headers' => array(
+		'method'      => $method,
+		'timeout'     => 20,
+		'redirection' => 0,
+		'headers'     => array(
 			'Authorization' => 'Bearer ' . $token,
 			'Content-Type'  => $content_type,
 		),
-		'body'    => $body,
+		'body'        => $body,
 	);
 	if ( ! function_exists( 'wp_remote_request' ) ) {
 		return new WP_Error( 'skyphusion_ai_embed_unreached', 'The site could not reach Cloudflare.' );

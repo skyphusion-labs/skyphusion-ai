@@ -150,6 +150,10 @@ if (!function_exists('wp_remote_post')) {
         if (isset($GLOBALS['cfais_chat_error']) && false !== strpos((string) $url, '/chat/completions')) {
             return $GLOBALS['cfais_chat_error'];
         }
+        // A test can act while the request is open, as the progress action does.
+        if (isset($GLOBALS['cfais_on_post'])) {
+            call_user_func($GLOBALS['cfais_on_post'], $url, $args);
+        }
         return array('url' => $url, 'args' => $args);
     }
 }
