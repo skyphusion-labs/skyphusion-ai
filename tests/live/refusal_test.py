@@ -3,6 +3,7 @@
 
 usage: python3 tests/live/refusal_test.py
 """
+import builtins
 import contextlib
 import io
 import json
@@ -10,6 +11,7 @@ import os
 import shutil
 import socket
 import subprocess
+import symtable
 import sys
 import tempfile
 import traceback
@@ -313,6 +315,20 @@ $hooks['http_api_debug']( $reply, 'response', '', array( 'method' => 'GET' ), 'h
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('WP-CLI', done.stdout)
         self.assertNotIn('-FILE', done.stdout + done.stderr)
+
+    def test_each_global_name_of_the_live_modules_exists(self):
+        # No test runs the groups, so a removed import shows only on an account.
+        groups = run.load_groups()
+        bad = []
+        for module in [api, run, safety, wpsite] + list(groups.values()):
+            with open(module.__file__) as f:
+                tables = [symtable.symtable(f.read(), module.__file__, 'exec')]
+            while tables:
+                table = tables.pop()
+                tables += table.get_children()
+                names = [s.get_name() for s in table.get_symbols() if s.is_referenced() and (s.is_global() or table.get_type() == 'module')]
+                bad += [(module.__name__, n) for n in names if not hasattr(module, n) and not hasattr(builtins, n)]
+        self.assertEqual(bad, [])
 
     def test_list_file(self):
         path = os.path.join(self.dir.name, 'list')

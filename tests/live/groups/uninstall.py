@@ -12,7 +12,7 @@ import urllib.parse
 import zipfile
 
 import api
-from api import CNM, check, cnm, guard, head, poll, say, tail, worker_exists
+from api import CNM, check, cnm, guard, head, poll, run as sh, say, tail, worker_exists
 from wpsite import Site, changes, short
 
 DEFAULT = True
