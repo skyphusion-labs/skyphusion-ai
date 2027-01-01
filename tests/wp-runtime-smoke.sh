@@ -325,8 +325,7 @@ check_worker_requests() {
 	fi
 	if [[ "$(cat "$worker_log")" != "$expected" ]]; then
 		printf '%s did not remove the Worker as expected. Expected:\n%s\nSent:\n%s\n' "$1" "$expected" "$(cat "$worker_log")" >&2
-		red=1
-		return 0
+		exit 1
 	fi
 	printf '%s: Worker requests as expected\n' "$1"
 }
@@ -393,4 +392,3 @@ save_worker
 SKYPHUSION_AI_API_KEY=fixture-env-token wp plugin uninstall skyphusion-ai --deactivate
 check_worker_requests 'Uninstall with --deactivate and a key in the environment' env-token
 check_token_deleted 'Uninstall with --deactivate and a key in the environment'
-[[ -z "${red:-}" ]] || exit 1
