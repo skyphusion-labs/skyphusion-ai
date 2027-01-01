@@ -392,3 +392,98 @@ save_worker
 SKYPHUSION_AI_API_KEY=fixture-env-token wp plugin uninstall skyphusion-ai --deactivate
 check_worker_requests 'Uninstall with --deactivate and a key in the environment' env-token
 check_token_deleted 'Uninstall with --deactivate and a key in the environment'
+
+# An uninstall can end with a PHP error that no catch can stop. WP-CLI then exits
+# in the error handler of WordPress. The saved token must be gone after that
+# first uninstall, and the second one must complete (issue #467). Before
+# WordPress 7.0 there are no connector functions. Uninstall then loads no AI
+# Client and it completes the first time, as the first case above shows.
+late_failures=""
+# failed_uninstall <case> <exit status> <marker, yes or no> <site URL,...> [argument...]
+# Status 1 is WP-CLI in the error handler. Status 255 is PHP, when output came first
+# and WordPress shows no message. The marker shows that the class load ended it.
+failed_uninstall() {
+	local name="$1" expected="$2" marker="$3" sites="$4" status=0 url left shown=no
+	shift 4
+	wp plugin uninstall skyphusion-ai "$@" >"$scratch/uninstall.log" 2>&1 || status=$?
+	redact <"$scratch/uninstall.log"
+	if grep -q 'There has been a critical error' "$scratch/uninstall.log"; then
+		shown=yes
+	fi
+	# shellcheck disable=SC2016
+	left="$(wp eval 'echo false === get_option( "skyphusion_ai_uninstall_load" ) ? "no" : "yes";')"
+	if [[ "$status $shown $left" != "$expected $([[ "$expected" == 1 ]] && echo yes || echo no) $marker" ]]; then
+		printf '%s: could not measure. Exit status, message and marker: %s %s %s\n' "$name" "$status" "$shown" "$left" >&2
+		exit 2
+	fi
+	wp plugin is-installed skyphusion-ai
+	for url in ${sites//,/ }; do
+		# shellcheck disable=SC2016
+		left="$(wp eval 'echo false === get_option( "connectors_ai_skyphusion_ai_api_key" ) ? "deleted" : "saved", " ", get_option( "connectors_ai_other_api_key" );' --url="$url")"
+		printf '%s: first uninstall, %s, token and other token: %s\n' "$name" "$url" "$left"
+		if [[ "$left" != 'deleted fixture-other-token' ]]; then
+			late_failures+="$name, $url"$'\n'
+		fi
+	done
+}
+# second_uninstall <case> <site URL,...>
+second_uninstall() {
+	local url left
+	wp plugin uninstall skyphusion-ai
+	if wp plugin is-installed skyphusion-ai; then
+		printf '%s: the second uninstall did not complete\n' "$1" >&2
+		exit 1
+	fi
+	for url in ${2//,/ }; do
+		# shellcheck disable=SC2016
+		left="$(wp eval 'echo wp_json_encode( array( get_option( "connectors_ai_skyphusion_ai_api_key" ), get_option( "skyphusion_ai_settings" ), get_option( "skyphusion_ai_uninstall_load" ), get_option( "connectors_ai_other_api_key" ) ) );' --url="$url")"
+		test "$left" = '[false,false,false,"fixture-other-token"]' || { printf '%s: %s after the second uninstall: %s\n' "$1" "$url" "$left" >&2; exit 1; }
+	done
+	printf '%s: the second uninstall completed\n' "$1"
+}
+if [[ "$client" == ready ]]; then
+	# The AI Client of WordPress, with a final base class for the models.
+	base="$site/wp-includes/php-ai-client/src/Providers/ApiBasedImplementation/AbstractApiBasedModel.php"
+	cp "$base" "$scratch/base.php"
+	final_base() {
+		sed 's/^abstract class AbstractApiBasedModel/final class AbstractApiBasedModel/' "$scratch/base.php" >"$base"
+		grep -q '^final class AbstractApiBasedModel' "$base"
+	}
+
+	wp plugin install "$scratch/skyphusion-ai.zip"
+	save_worker
+	final_base
+	SMOKE_UNINSTALL_PRINTS=1 failed_uninstall 'Failed uninstall after output' 255 yes "$address"
+	second_uninstall 'Failed uninstall after output' "$address"
+
+	wp plugin install "$scratch/skyphusion-ai.zip"
+	save_worker
+	failed_uninstall 'Failed uninstall' 1 yes "$address"
+	second_uninstall 'Failed uninstall' "$address"
+	cp "$scratch/base.php" "$base"
+
+	# The plugin is loaded here, so its classes are too. The removal of the Worker ends the request.
+	wp plugin install "$scratch/skyphusion-ai.zip" --activate
+	save_worker
+	SMOKE_UNINSTALL_DIES=1 failed_uninstall 'Failed uninstall with --deactivate' 1 no "$address" --deactivate
+	second_uninstall 'Failed uninstall with --deactivate' "$address"
+
+	# A network does not take a port in its address. No page is read after this.
+	network=http://smoke.example.test
+	wp option update home "$network"
+	wp option update siteurl "$network"
+	wp core multisite-convert --title='Skyphusion Smoke Network'
+	wp site create --slug=second
+	wp plugin install "$scratch/skyphusion-ai.zip"
+	save_worker
+	wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token --url="$network/second" >/dev/null
+	wp option update connectors_ai_other_api_key fixture-other-token --url="$network/second" >/dev/null
+	final_base
+	failed_uninstall 'Failed uninstall on a network' 1 yes "$network,$network/second"
+	second_uninstall 'Failed uninstall on a network' "$network,$network/second"
+
+	if [[ -n "$late_failures" ]]; then
+		printf 'The first uninstall must delete the saved token of this plugin only. It did not in these cases:\n%s' "$late_failures" >&2
+		exit 1
+	fi
+fi
