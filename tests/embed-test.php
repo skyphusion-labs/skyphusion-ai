@@ -884,9 +884,21 @@ if (!function_exists('get_the_terms')) {
         return $terms;
     }
 }
+if (!function_exists('wp_suspend_cache_invalidation')) {
+    function wp_suspend_cache_invalidation($suspend = true)
+    {
+        $was = !empty($GLOBALS['cfais_suspend_invalidation']);
+        $GLOBALS['cfais_suspend_invalidation'] = (bool) $suspend;
+        return $was;
+    }
+}
 if (!function_exists('clean_object_term_cache')) {
     function clean_object_term_cache($object_ids, $object_type)
     {
+        // Core returns at once while invalidation is suspended.
+        if (!empty($GLOBALS['cfais_suspend_invalidation'])) {
+            return;
+        }
         foreach ((array) $object_ids as $id) {
             unset($GLOBALS['cfais_wp_term_cache'][(int) $id]);
         }
