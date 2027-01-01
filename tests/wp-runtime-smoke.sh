@@ -266,12 +266,12 @@ save_worker() {
 	wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
 	: >"$worker_log"
 }
-# check_worker_requests <how the plugin was deleted>
+# check_worker_requests <how the plugin was deleted> [name of the token]
 check_worker_requests() {
 	local script=/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workers/scripts/skyphusion-ai
-	local expected=""
+	local expected="" token="${2:-saved-token}"
 	if [[ "$client" == ready ]]; then
-		expected="GET $script/settings saved-token"$'\n'"DELETE $script saved-token"
+		expected="GET $script/settings $token"$'\n'"DELETE $script $token"
 	fi
 	if [[ "$(cat "$worker_log")" != "$expected" ]]; then
 		printf '%s did not remove the Worker as expected. Expected:\n%s\nSent:\n%s\n' "$1" "$expected" "$(cat "$worker_log")" >&2
@@ -305,3 +305,11 @@ wp eval '
 	}
 	WP_CLI::success( "Uninstall with --deactivate deleted the saved token." );
 '
+
+# The key in the environment wins over the saved one, as it does on a page load
+# (issue #466). The plugin is not loaded when WordPress deletes it here.
+wp plugin install "$scratch/skyphusion-ai.zip" --activate
+save_worker
+wp plugin deactivate skyphusion-ai
+SKYPHUSION_AI_API_KEY=fixture-env-token wp plugin uninstall skyphusion-ai
+check_worker_requests 'Uninstall with a key in the environment' env-token
