@@ -420,7 +420,7 @@ A published GitHub Release deploys itself to `plugins.svn.wordpress.org/skyphusi
 
 To release:
 
-1. Bump the version in three places: the `Version:` line in `skyphusion-ai.php`, `SKYPHUSION_AI_VERSION`, and `Stable tag:` in `readme.txt`. Add the changelog. Merge that as a pull request.
+1. Bump the version in three places: the `Version:` line in `skyphusion-ai.php`, `SKYPHUSION_AI_VERSION`, and `Stable tag:` in `readme.txt`. Add the changelog. If `tests/changelog-test.php` says that the section is too long, move the oldest entries to `docs/changelog.md`. Merge that as a pull request.
 2. Tag the merge commit `vX.Y.Z` and publish the GitHub Release.
 3. The `wporg-deploy` run starts on its own. Watch it. Approve it if the `wordpress-org` environment asks for a reviewer.
 
