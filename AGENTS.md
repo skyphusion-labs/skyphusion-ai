@@ -162,7 +162,7 @@ Exit 0 means that each check passed. Exit 1 means that a check failed. Exit 2 me
 
 The run deletes the gateway, the indexes, and the Worker that it made, also when a check fails. At the end it reads the account again and prints what is left. A run that you stop with a signal also does this. A run that you kill with `SIGKILL` does not. Then delete its resources by hand.
 
-These variables are optional: `SKYPHUSION_LIVE_WORK` (the parent of the work folder; keep the path short), `SKYPHUSION_LIVE_WORDPRESS` (the WordPress version, default 7.2), `SKYPHUSION_LIVE_OLD_REF` (the release for the upgrade check, default `v0.9.6`), `SKYPHUSION_LIVE_WP` (the path of WP-CLI). The work folder keeps the results and the request logs. The logs hold the account id. Do not publish them.
+These variables are optional: `SKYPHUSION_LIVE_WORK` (the parent of the work folder; keep the path short), `SKYPHUSION_LIVE_WORDPRESS` (the WordPress version, default 7.2), `SKYPHUSION_LIVE_OLD_REF` (the release for the upgrade check, default `v0.9.6`), `SKYPHUSION_LIVE_WP` (the path of WP-CLI). The work folder keeps the results and the request logs. The logs hold the account id and the `workers.dev` address of the account. For a reply with a status of 300 or more, they hold up to 300 characters of the reply, also of a reply of the Worker. Do not publish them.
 
 The tests do not use a browser. The `uninstall` group saves a token in the option of the Connectors screen, as WordPress does. No group uses that screen.
 

@@ -12,7 +12,7 @@ import urllib.parse
 import zipfile
 
 import api
-from api import CNM, check, cnm, guard, poll, run as sh, say, worker_exists
+from api import CNM, check, cnm, guard, head, poll, run as sh, say, tail, worker_exists
 from wpsite import Site, changes, short
 
 DEFAULT = True
@@ -35,6 +35,11 @@ WORKER = 'skyphusion-ai'
 TOKEN_ROW = 'connectors_ai_skyphusion_ai_api_key'
 # The shape of an API token, which Cloudflare refuses.
 REFUSED = 'x' * 40
+# The refused removal: this sentence of the warning, with the script name and the reason.
+REFUSED_TEXT = 'the removal of the Worker skyphusion-ai is not confirmed. It can still be running. Cloudflare refused a request, or the removal ended with an error.'
+# A Worker record of no account, for the site with the other copy.
+DUMMY_ACCOUNT = 'b' * 32
+DUMMY_HOST = 'skyphusion-ai.live-dummy.workers.dev'
 HOOK = 'skyphusion_ai_embed_hidden_event'
 NO_INDEX = 'The Worker was not deployed. The index does not exist.'
 
@@ -86,7 +91,7 @@ def saved_address(site):
 def deploy(site):
     out = full(site, 'skyphusion-ai', 'worker', 'deploy')[1]
     if not poll(lambda: worker_exists(WORKER), 120, 5) or not saved_address(site):
-        raise CNM('%s: the Worker was not deployed: %s' % (site.name, out[-300:]))
+        raise CNM('%s: the Worker was not deployed: %s' % (site.name, tail(out, 300)))
 
 
 def worker_gone():
@@ -142,7 +147,7 @@ def check_no_index(site):
     say('B: %d requests that can change the account, %d of them a Worker upload, which Cloudflare refuses' % (len(sent), len(uploads)))
     there = worker_exists(WORKER)
     ok = NO_INDEX in cli and NO_INDEX in page and sent == uploads and not accepted and not there
-    check(CHECKS[0], ok, (NO_INDEX in cli, NO_INDEX in page, short(sent), accepted, there, cli[-200:]))
+    check(CHECKS[0], ok, (NO_INDEX in cli, NO_INDEX in page, short(sent), accepted, there, tail(cli, 200)))
 
 
 def missing_texts(site, limits):
@@ -176,7 +181,7 @@ def check_site(w):
     gone = worker_gone()
     left = (rows(c), events(c))
     ok = had[0] and had[1] > 3 and had[2] and code == 0 and gone and 'Warning:' not in out and left == ([], False)
-    check(CHECKS[3], ok, (had, code, gone, left, out[-300:]))
+    check(CHECKS[3], ok, (had, code, gone, left, tail(out, 300)))
 
 
 # ---------------------------------------------------------------- D: a network
@@ -228,7 +233,8 @@ def check_network(w):
     # Another copy of the plugin, in a second folder, is on the list of site 4 only.
     plugins = one.dir + '/wp-content/plugins'
     sh(['cp', '-R', plugins + '/skyphusion-ai', plugins + '/skyphusion-ai-copy'], check=True)
-    _, copy_table, copy_number = sites[3]
+    four, copy_table, copy_number = sites[3]
+    four.php("update_option(skyphusion_ai_worker_option_name(),array('account_id'=>'%s','url'=>'https://%s'));" % (DUMMY_ACCOUNT, DUMMY_HOST))
     other = 'skyphusion-ai-copy/skyphusion-ai.php'
     w.sql("UPDATE %s.%s SET option_value='a:1:{i:0;s:%d:\"%s\";}' WHERE option_name='active_plugins'" % (one.db, copy_table, len(other), other))
     kept = rows(one, copy_table)
@@ -242,11 +248,12 @@ def check_network(w):
     still = worker_exists(WORKER)
     ok = (all(t and e for t, e in had) and code == 0 and left == [([], False)] * 3 and not network
           and others == [['connectors_ai_other_api_key', 'otherplugin_keep']] * 4 and all(names) and still
-          and api.token() not in out)
-    check(CHECKS[4], ok, (had, code, left, network, others, names, still, out[-300:]))
+          and api.token() not in out and REFUSED not in out)
+    check(CHECKS[4], ok, (had, code, left, network, others, names, still, tail(out, 300)))
     now = rows(one, copy_table)
-    ok = TOKEN_ROW in kept and now == kept and events(one, copy_table) and 'site %s of this network' % copy_number not in out
-    check(CHECKS[5], ok, (kept, now))
+    named = [t for t in ('site %s of this network' % copy_number, DUMMY_ACCOUNT, DUMMY_HOST) if t in out]
+    ok = TOKEN_ROW in kept and 'skyphusion_ai_worker' in kept and now == kept and events(one, copy_table) and not named
+    check(CHECKS[5], ok, (kept, now, len(named)))
 
 
 # ---------------------------------------------------------------- E: a refused removal
@@ -261,13 +268,19 @@ def check_refused(w):
     address = saved_address(e)
     save_token(e, REFUSED)
     add_event(e)
-    code, out = uninstall(e)
+    e.wp('plugin', 'deactivate', 'skyphusion-ai')
+    m = e.mark()
+    code, out = full(e, 'plugin', 'uninstall', 'skyphusion-ai')
+    replies = [(shape(r['method'], r['url']), r.get('status')) for r in e.rows(m) if r['ev'] == 'got' and 'api.cloudflare.com' in r['url']]
+    say('E: replies to the uninstall: %s' % (replies,))
+    refused = [s for what, s in replies if '/workers/scripts/{script}' in what and s in (401, 403)]
     left = (rows(e), events(e))
-    names = (WORKER in out, api.ACCOUNT[0] in out, address in out)
-    clean = api.token() not in out and REFUSED not in out
+    reason = REFUSED_TEXT in out
+    names = (api.ACCOUNT[0] in out, address in out)
+    clean = REFUSED not in out
     still = worker_exists(WORKER)
-    ok = code == 0 and left == ([], False) and 'is not confirmed' in out and all(names) and clean and still
-    check(CHECKS[6], ok, (code, left, names, clean, still, out[-300:]))
+    ok = code == 0 and left == ([], False) and bool(refused) and reason and all(names) and clean and still
+    check(CHECKS[6], ok, (code, left, replies, reason, names, clean, still, tail(out, 300)))
     delete_worker()
 
 
@@ -281,14 +294,15 @@ def check_final_base(w):
     with open(f.dir + '/wp-content/mu-plugins/final-base.php', 'w') as out:
         out.write('<?php\nnamespace WordPress\\AiClient\\Providers\\ApiBasedImplementation;\nfinal class AbstractApiBasedModel {}\n')
     had = TOKEN_ROW in rows(f)
+    starts = full(f, 'option', 'get', 'siteurl')[0]
     first, text = full(f, 'plugin', 'uninstall', 'skyphusion-ai')
     fatal = first != 0 and 'final class' in text
     token_left = TOKEN_ROW in rows(f)
     second, again = full(f, 'plugin', 'uninstall', 'skyphusion-ai')
     left = rows(f)
     gone = not os.path.exists(f.dir + '/wp-content/plugins/skyphusion-ai')
-    ok = had and fatal and not token_left and second == 0 and gone and left == []
-    check(CHECKS[7], ok, (had, first, text[-200:], token_left, second, again[-200:], gone, left))
+    ok = had and starts == 0 and fatal and not token_left and second == 0 and gone and left == []
+    check(CHECKS[7], ok, (had, starts, first, tail(text, 200), token_left, second, tail(again, 200), gone, left))
 
 
 # ---------------------------------------------------------------- H: real SQL

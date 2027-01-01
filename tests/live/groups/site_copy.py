@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from api import CNM, by_ids, check, cnm, guard, inventory, poll, say, vector_ids
+from api import CNM, by_ids, check, cnm, guard, head, inventory, poll, say, tail, vector_ids
 from wpsite import Site, changes, settled, short, snapshot, status_value
 
 DEFAULT = True
@@ -73,7 +73,7 @@ def check1(w):
     check('1.each published post of A has a vector after the run', not missing, (len(want), len(missing), missing[:20]))
     check('1.index A has the vectors of at least 250 posts', len(ids) >= 390, len(ids))
     out = a.wp('skyphusion-ai', 'worker', 'deploy', ok=False)
-    check('1.Worker of A deployed', 'skyphusion-ai' in inventory()['workers'], out[-300:])
+    check('1.Worker of A deployed', 'skyphusion-ai' in inventory()['workers'], tail(out, 300))
     a.wp('post', 'create', '--post_title=live extra', '--post_content=A heron stands by the sluice.', '--post_status=publish', '--porcelain', '--user=admin').strip()
     a.cron_due()
     longid = a.post_id('live long')
@@ -176,7 +176,7 @@ def check2(w, a, control):
     b.serve()
     b.login()
     st = status_text(b)
-    check('2.B is on hold before an answer', status_value(st, 'embed_hold') == 'address', st[-200:])
+    check('2.B is on hold before an answer', status_value(st, 'embed_hold') == 'address', tail(st, 200))
     held_actions(w, b)
     rows = b.rows()
     bad = changes(rows)
@@ -219,7 +219,7 @@ def check3(w, b, before):
         if status_value(status_text(b), 'embed_hold') is None:
             break
     st = status_text(b)
-    check('5.the copy answer through the admin form, with its nonce', code == 200 and status_value(st, 'embed_hold') is None, (code, st[-200:]))
+    check('5.the copy answer through the admin form, with its nonce', code == 200 and status_value(st, 'embed_hold') is None, (code, tail(st, 200)))
     check('3.the copy answer sends no change', not changes(b.rows(m)), short(changes(b.rows(m))))
     meta = w.sql("SELECT COUNT(*) FROM %s.wp_postmeta WHERE meta_key LIKE '\\_skyphusion\\_ai\\_embed%%'" % b.db).strip()
     opts = w.sql("SELECT GROUP_CONCAT(option_name) FROM %s.wp_options WHERE option_name LIKE 'skyphusion\\_ai\\_embed\\_unremoved%%' OR option_name LIKE 'skyphusion\\_ai\\_embed\\_sent%%' OR option_name IN ('skyphusion_ai_worker','skyphusion_ai_worker_pending','skyphusion_ai_embed_copy_clearing','skyphusion_ai_embed_pin')" % b.db).strip()
@@ -238,12 +238,12 @@ def check3(w, b, before):
     b.cron_due()
     found = poll(lambda: (lambda t: t if re.search(r'^p%s ' % pid, t, re.M) else None)(b.embed('search', 'bell', 'rings', 'twice')), 420, 15) or b.embed('search', 'bell', 'rings', 'twice')
     ups = [r for r in changes(b.rows(m))]
-    check('3.B works normally: a new post is stored and search answers', any('/%s/upsert' % index in r['url'] or '/%s/insert' % index in r['url'] for r in ups) and bool(re.search(r'^p%s ' % pid, found, re.M)), (pid, found[:200]))
+    check('3.B works normally: a new post is stored and search answers', any('/%s/upsert' % index in r['url'] or '/%s/insert' % index in r['url'] for r in ups) and bool(re.search(r'^p%s ' % pid, found, re.M)), (pid, head(found, 200)))
     check('3.no request of B names the index of A', not [r for r in changes(b.rows(m)) if '/%s/' % ia in r['url'] or r['url'].endswith('/' + ia)], '')
     out = b.wp('skyphusion-ai', 'worker', 'deploy', ok=False)
     after = snapshot(w, ia)
     diff = [k for k in before if before[k] != after[k]]
-    check('3.A is unchanged, its Worker too after a deploy try on B', not diff, (diff, out[-200:]))
+    check('3.A is unchanged, its Worker too after a deploy try on B', not diff, (diff, tail(out, 200)))
 
 
 def check4(w, a):
@@ -260,7 +260,7 @@ def check4(w, a):
     check('4.a removal waits on C before the answer, with no request', not changes(c.rows(m)), short(changes(c.rows(m))))
     out = c.embed('site', 'moved', '--confirmed=%s' % shown[0], '--now=%s' % shown[1])
     st = status_text(c)
-    check('5.the address changed answer through WP-CLI', status_value(st, 'embed_hold') is None and 'Success' in out, (out[-200:],))
+    check('5.the address changed answer through WP-CLI', status_value(st, 'embed_hold') is None and 'Success' in out, (tail(out, 200),))
     m2 = c.mark()
     poll(lambda: c.cron_due() or any('delete_by_ids' in r['url'] for r in changes(c.rows(m))), 420, 30)
     after = poll(lambda: (lambda ids: ids if len(ids) < len(before) else None)(vector_ids(ia)), 300, 10)
@@ -299,11 +299,11 @@ def run(w):
         c.login()
         def deploy():
             out = c.wp('skyphusion-ai', 'worker', 'deploy', '--replace=' + a.url.split('//')[1], ok=False).strip()
-            say('C deploy: ' + out[:200])
+            say('C deploy: ' + head(out, 200))
             return 'Wait five minutes' not in out
 
         poll(deploy, 420, 60)
-        say('C remove: ' + c.wp('skyphusion-ai', 'worker', 'remove', ok=False).strip()[:200])
+        say('C remove: ' + head(c.wp('skyphusion-ai', 'worker', 'remove', ok=False).strip(), 200))
         c.embed('delete-index', '--yes')
         seen = [r for r in changes(c.rows(m)) if r['method'] == 'DELETE']
         check('2.control: the recorder sees a Worker remove and an index delete', any('/workers/' in r['url'] for r in seen) and any('/vectorize/' in r['url'] for r in seen), short(seen))

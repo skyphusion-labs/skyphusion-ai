@@ -1,7 +1,7 @@
 """Check 9: upgrade a site from an older release."""
 import os
 
-from api import check, guard, say
+from api import check, guard, head, say, tail
 from wpsite import Site, changes, settled, short, snapshot, status_value
 
 DEFAULT = True
@@ -31,7 +31,7 @@ def check9(w):
     pid = u1.post_id('live post 3')
     u1.wp('post', 'update', pid, '--post_content=Upgraded at the same address.', '--user=admin')
     u1.cron_due()
-    check('9.same address after the upgrade: no hold, a save is stored', status_value(st, 'embed_hold') is None and any('/%s/upsert' % iup in r['url'] for r in changes(u1.rows(m))), (status_value(st, 'embed_hold'), st[:200], short(changes(u1.rows(m)))))
+    check('9.same address after the upgrade: no hold, a save is stored', status_value(st, 'embed_hold') is None and any('/%s/upsert' % iup in r['url'] for r in changes(u1.rows(m))), (status_value(st, 'embed_hold'), head(st, 200), short(changes(u1.rows(m)))))
     settled(w, iup)
     before = snapshot(w, iup)
     st = u2.embed('status')
@@ -40,7 +40,7 @@ def check9(w):
     u2.wp('post', 'delete', pid, '--user=admin')
     u2.cron_due()
     after = snapshot(w, iup)
-    check('9.changed address after the upgrade: hold, and no change', status_value(st, 'embed_hold') == 'address' and not changes(u2.rows(m)) and before['sample'] == after['sample'] and before['ids'] == after['ids'], (st[-150:], short(changes(u2.rows(m)))))
+    check('9.changed address after the upgrade: hold, and no change', status_value(st, 'embed_hold') == 'address' and not changes(u2.rows(m)) and before['sample'] == after['sample'] and before['ids'] == after['ids'], (tail(st, 150), short(changes(u2.rows(m)))))
 
 
 def run(w):

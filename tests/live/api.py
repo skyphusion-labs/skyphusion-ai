@@ -46,6 +46,16 @@ def redact(text):
     return re.sub(r'\.[a-z0-9-]+\.workers\.dev', '.[subdomain].workers.dev', text)
 
 
+def head(text, n):
+    """The first n characters. Redact first: redact() does not find a part of a value."""
+    return redact(text)[:n]
+
+
+def tail(text, n):
+    """The last n characters. Redact first: redact() does not find a part of a value."""
+    return redact(text)[-n:]
+
+
 def say(msg):
     with LOCK:
         print(redact('%s %s' % (time.strftime('%H:%M:%S'), msg)), flush=True)
@@ -59,12 +69,12 @@ def result(state, name, detail=''):
 
 
 def check(name, ok, detail=''):
-    result('PASS' if ok else 'FAIL', name, '' if ok else str(detail)[:400])
+    result('PASS' if ok else 'FAIL', name, '' if ok else head(detail, 400))
     return ok
 
 
 def cnm(name, why):
-    result('CNM', name, 'could not measure: ' + str(why)[:400])
+    result('CNM', name, 'could not measure: ' + head(why, 400))
 
 
 def stopped():
@@ -103,7 +113,7 @@ def cf(method, path, body=None, raw=False, content_type='application/json'):
     try:
         return code, json.loads(out)
     except ValueError:
-        return code, {'success': False, 'raw': out[:200].decode('utf-8', 'replace')}
+        return code, {'success': False, 'raw': head(out.decode('utf-8', 'replace'), 200)}
 
 
 def get(path):
@@ -155,7 +165,7 @@ def create_gateway(name, **settings):
     MADE['gateways'].add(name)
     code, d = cf('POST', '/ai-gateway/gateways', body)
     if code not in (200, 201):
-        raise CNM('the gateway was not made: %s %s' % (code, json.dumps(d)[:300]))
+        raise CNM('the gateway was not made: %s %s' % (code, head(json.dumps(d), 300)))
 
 
 def poll(fn, seconds=300, step=3):

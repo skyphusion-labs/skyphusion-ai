@@ -3,7 +3,7 @@ import json
 import secrets
 import time
 
-from api import CNM, cf, check, cnm, create_gateway, guard, poll, say
+from api import CNM, cf, check, cnm, create_gateway, guard, head, poll, say, tail
 from wpsite import Site, ai_calls, settled, short
 
 DEFAULT = True
@@ -91,7 +91,7 @@ def run(w):
                 sent, got, out, rows = one_call(g, code)
                 wanted = [(s, r) for s, r in zip(sent, got) if (name == 'chat') == ('/chat/completions' in s['url'])]
                 if not wanted:
-                    raise CNM('no call was sent: ' + out[-200:])
+                    raise CNM('no call was sent: ' + tail(out, 200))
                 s, r = wanted[-1]
                 once = len([x for x in sent if x['url'] == s['url']]) == 1 and r.get('status') == 200
                 if not check(title + ' goes through on the first try', once, (short(sent), [x.get('status') for x in got], r.get('body'))):
@@ -113,7 +113,7 @@ def check7(g):
     code = "$r=skyphusion_ai_translate('A red boat waits at quay %s.','fr','en',true);var_export($r);" % tag
     s1, r1, out, _ = one_call(g, code)
     if not s1 or not r1:
-        raise CNM('no call: ' + out[-200:])
+        raise CNM('no call: ' + tail(out, 200))
     time.sleep(3)
     s2, r2, _, _ = one_call(g, code)
     states = (r1[-1]['h'].get('cf-aig-cache-status'), r2[-1]['h'].get('cf-aig-cache-status'))
@@ -132,7 +132,7 @@ def check8(g, none):
     s, r, out, _ = one_call(g, "$r=skyphusion_ai_translate('The tide turns at noon.','fr','en',true);var_export($r);")
     first = [x for x in r if x.get('status') != 200]
     body = first[0].get('body', '') if first else ''
-    check('8.the run call to a gateway that does not exist gives 400 with 2001', bool(first) and first[0]['status'] == 400 and '2001' in body, ([x.get('status') for x in r], body[:200]))
+    check('8.the run call to a gateway that does not exist gives 400 with 2001', bool(first) and first[0]['status'] == 400 and '2001' in body, ([x.get('status') for x in r], head(body, 200)))
     state = json.loads(g.php("echo json_encode(array(skyphusion_ai_gateway_fallback_active('run'),skyphusion_ai_gateway_fallback_active('chat'),skyphusion_ai_gateway_fallback_until('run'),skyphusion_ai_gateway_notice_text(),time()));"))
     check('8.the run fallback starts and the chat fallback does not', state[0] is True and state[1] is False, state[:2])
     until = time.strftime('%Y-%m-%d %H:%M', time.gmtime(state[2]))
