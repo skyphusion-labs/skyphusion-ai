@@ -68,6 +68,7 @@ function skyphusion_ai_reset_transient_names() {
 		'skyphusion_ai_write_next',
 		'skyphusion_ai_embed_store_status',
 		'skyphusion_ai_link_linked',
+		'cfais_lead_calls',
 	);
 }
 
@@ -133,7 +134,7 @@ function skyphusion_ai_reset_delete_transient( $name ) {
 }
 
 /**
- * Delete transients whose names start with skyphusion_ai_.
+ * Delete transients whose names start with skyphusion_ai_ or cfais_lead_.
  *
  * A database sweep runs when WordPress exposes $wpdb. The in-memory
  * store is the test stand-in and is also cleared.
@@ -149,7 +150,7 @@ function skyphusion_ai_reset_sweep_transients() {
 	if ( isset( $GLOBALS['cfais_store'] ) && is_array( $GLOBALS['cfais_store'] ) ) {
 		foreach ( array_keys( $GLOBALS['cfais_store'] ) as $name ) {
 			$name = (string) $name;
-			if ( 0 !== strpos( $name, 'skyphusion_ai_' ) ) {
+			if ( 0 !== strpos( $name, 'skyphusion_ai_' ) && 0 !== strpos( $name, 'cfais_lead_' ) ) {
 				continue;
 			}
 			skyphusion_ai_reset_delete_transient( $name );
@@ -161,8 +162,9 @@ function skyphusion_ai_reset_sweep_transients() {
 		return $deleted;
 	}
 	$like = $wpdb->esc_like( '_transient_skyphusion_ai_' ) . '%';
+	$lead = $wpdb->esc_like( '_transient_cfais_lead_' ) . '%';
 	// Transient names are not a cached query. The list exists so reset can delete them.
-	$names = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $like ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$names = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $like, $lead ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	if ( ! is_array( $names ) ) {
 		return $deleted;
 	}

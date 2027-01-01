@@ -1133,7 +1133,7 @@ putenv('CLOUDFLARE_API_KEY=' . $worker_key);
 $worker_uninstall_run = static function ($case) {
     $lines = array();
     $code = 1;
-    $off = str_starts_with($case, 'nointl') ? ' -d disable_functions=idn_to_ascii' : '';
+    $off = str_starts_with($case, 'nointl') ? ' -d disable_functions=idn_to_ascii' : ('network_slow' === $case ? ' -d disable_functions=microtime' : '');
     exec(escapeshellarg(PHP_BINARY) . $off . ' ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' ' . escapeshellarg($case) . ' 2>&1', $lines, $code);
     $result = json_decode((string) end($lines), true);
     if (0 !== $code || !is_array($result)) {
@@ -1178,7 +1178,7 @@ foreach (array('network_held' => 0, 'network_site_held' => 2) as $worker_case =>
     expect('N45 uninstall, ' . $worker_case . ': the delete finishes on its own site', array($worker_ran['options'], $worker_ran['blog'] ?? 0), array(array(), 1));
     expect('N45 uninstall, ' . $worker_case . ': no waiting removal of another site is left', array_values(preg_grep('/^skyphusion_ai_embed_(unremoved|sent|count)_/', $worker_ran['other'] ?? array('skyphusion_ai_embed_unremoved_x'))), array());
     expect('N45 uninstall, ' . $worker_case . ': no saved token of another site is left', in_array('connectors_ai_skyphusion_ai_api_key', $worker_ran['other'] ?? array('connectors_ai_skyphusion_ai_api_key'), true), false);
-    expect('N45 uninstall, ' . $worker_case . ': the hold of another site does not end', in_array('skyphusion_ai_embed_confirmed_site', $worker_ran['other'] ?? array(), true), 'network_site_held' === $worker_case);
+    expect('N45 uninstall, ' . $worker_case . ': the saved address of another site goes too (issue #442)', in_array('skyphusion_ai_embed_confirmed_site', $worker_ran['other'] ?? array('skyphusion_ai_embed_confirmed_site'), true), false);
 }
 
 // Issue #467. The token is on the Connectors screen only, so the provider classes load at uninstall.
@@ -1219,6 +1219,32 @@ foreach (array('once' => 1, 'network_once' => 3) as $worker_case => $worker_coun
 }
 $worker_ran = $worker_uninstall_run('credentials_throw');
 expect('#467 an error in the credentials check does not stop the delete', array($worker_ran['calls'], $worker_ran['options']), array(array(), array()));
+
+// Issue #442. On a network each site is clean. The data of other plugins stays.
+$worker_hooks = array('skyphusion_ai_backfill_hourly', 'skyphusion_ai_embed_step_event', 'skyphusion_ai_embed_removal_event', 'skyphusion_ai_embed_hidden_event');
+$worker_kept = array('other_plugin_row', '_transient_cfais_other', 'active_plugins', 'wpai_connector_approvals');
+$worker_own = basename(dirname(__DIR__)) . '/skyphusion-ai.php';
+$worker_ran = $worker_uninstall_run('network_full');
+expect('#442 each site keeps the data of other plugins only', array($worker_ran['options'], $worker_ran['other'] ?? null, $worker_ran['third'] ?? null, $worker_ran['blog'] ?? 0), array(array(), $worker_kept, $worker_kept, 1));
+expect('#442 the events of each site are cleared', $worker_ran['cleared'] ?? null, array(1 => $worker_hooks, 2 => $worker_hooks, 3 => $worker_hooks));
+expect('#442 the approval of this plugin goes, and no other one', $worker_ran['approvals'] ?? null, array(array('other/other.php' => array('skyphusion-ai' => true)), array($worker_own => array('other' => false))));
+expect('#442 only the approvals are saved, where they change', $worker_ran['option_saves'] ?? null, array(2 => array('wpai_connector_approvals'), 3 => array('wpai_connector_approvals')));
+expect('#442 the cached answers go from each site', array(in_array('cfais_lead_abc', $worker_ran['transients'][2] ?? array(), true), in_array('cfais_lead_calls', $worker_ran['transients'][3] ?? array(), true)), array(true, true));
+expect('#442 no request is sent for another site, and there is no warning', array(array_column($worker_ran['calls'], 'method'), $worker_ran['warnings'] ?? null), array(array('GET', 'DELETE'), array()));
+// Another copy is active on site 2, or in the network of site 3. That site keeps all its data.
+foreach (array('network_other_copy' => array('other', 'third', 2), 'network_other_copy_wide' => array('third', 'other', 3)) as $worker_case => list($worker_used, $worker_clean, $worker_site)) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#442 ' . $worker_case . ': a site that uses another copy keeps its data', array(count($worker_ran[$worker_used] ?? array()), $worker_ran['tokens'] ?? null, isset($worker_ran['cleared'][$worker_site]), isset($worker_ran['option_saves'][$worker_site])), array(15, array($worker_site), false, false));
+    expect('#442 ' . $worker_case . ': the other one is clean', array($worker_ran[$worker_clean] ?? null, $worker_ran['warnings'] ?? null), array($worker_kept, array()));
+}
+$worker_ran = $worker_uninstall_dies('network_other_copy_dies');
+expect('#442 the late delete keeps the token of a site that uses another copy', array($worker_ran['died'], $worker_ran['tokens'] ?? null), array(true, array(2)));
+// The limit. Each token goes before the other data of any other site.
+$worker_ran = $worker_uninstall_run('network_slow');
+expect('#442 the limit of time keeps no token and leaves the other data of the last site', array($worker_ran['tokens'] ?? null, $worker_ran['other'] ?? null, in_array('skyphusion_ai_settings', $worker_ran['third'] ?? array(), true)), array(array(), $worker_kept, true));
+expect('#442 WP-CLI gives the number of the clean sites', array(count($worker_ran['warnings'] ?? array()), str_contains($worker_ran['warnings'][0] ?? '', ' cleaned: 1. ')), array(1, true));
+$worker_ran = $worker_uninstall_run('network_large');
+expect('#442 the limit of sites gives one warning too', array(count($worker_ran['warnings'] ?? array()), str_contains($worker_ran['warnings'][0] ?? '', ' cleaned: 999. ')), array(1, true));
 
 // Issue #336. With no intl, a site can still remove its own Worker.
 $worker_ran = $worker_uninstall_run('nointl_ours');
@@ -1894,9 +1920,9 @@ expect('no new code reads the pending flag', $worker_readers, array(
     // It names the option to delete. It does not read it.
     'embed-hold.php:skyphusion_ai_embed_copy_options:skyphusion_ai_worker_pending_name',
     'reset.php:skyphusion_ai_reset_option_names:skyphusion_ai_worker_pending',
-    'uninstall.php::skyphusion_ai_worker_pending',
     // It decides if the token is asked for, not if the Worker is removed (issue #467).
     'uninstall.php:skyphusion_ai_uninstall_load_token:skyphusion_ai_worker_pending',
+    'uninstall.php:skyphusion_ai_uninstall_site:skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_clear_pending:skyphusion_ai_worker_pending_name',
     'worker.php:skyphusion_ai_worker_deploy_locked:skyphusion_ai_worker_pending',
     'worker.php:skyphusion_ai_worker_mark_pending:skyphusion_ai_worker_pending',

@@ -382,7 +382,7 @@ It also stays in these cases:
 - Another copy of the plugin is active on the site.
 
 On a network, uninstall removes the Worker of one site only: the site where uninstall runs.
-The Workers of the other sites stay, and their saved tokens are deleted.
+The Workers of the other sites stay, and their records and saved tokens are deleted.
 Before you uninstall on a network, remove the Worker on each site that has one.
 
 There can be other causes, so always check.
@@ -394,9 +394,11 @@ The hourly trigger goes with the Worker.
 Uninstall then deletes the API token that is saved for this plugin on the Connectors screen.
 If you install the plugin again, save the token again.
 It keeps the token while another copy of the plugin is active on the site where you uninstall.
-On a network it deletes the token of each site that it reads, at most 1000 sites in about 20 seconds.
-Sites that it did not reach keep the token.
-It does not check the other sites for another copy of the plugin. If one of them uses another copy, save the token there again.
+On a network it deletes the token, the settings and the events of each site that it reads, at most 1000 sites in about 20 seconds.
+It deletes the tokens of all these sites first.
+Sites that it did not reach can keep their settings, events and token. WP-CLI then shows a warning with the number of clean sites.
+A site where another copy of the plugin is active keeps its settings, events and token.
+Text and records that the plugin saved with your posts stay on each site.
 It does not change a token in `wp-config.php` or in the environment.
 The token stays valid at Cloudflare. To end it, delete it in the Cloudflare dashboard.
 

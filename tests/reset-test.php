@@ -63,6 +63,7 @@ $GLOBALS['cfais_options']['wpai_connector_approvals'] = array(
     'other/plugin.php' => array('cloudflare' => true),
 );
 $GLOBALS['cfais_store']['skyphusion_ai_models'] = array('value' => array('ok' => 1), 'expires' => 0, 'ttl' => 0);
+$GLOBALS['cfais_store']['cfais_lead_abc'] = array('value' => 'cached answer', 'expires' => 0, 'ttl' => 0);
 $GLOBALS['cfais_store']['skyphusion_ai_pc_abc'] = array('value' => array('text' => 'cached'), 'expires' => 0, 'ttl' => 0);
 $GLOBALS['cfais_embed_meta'][4]['_yoast_wpseo_metadesc'] = 'A description already written.';
 $GLOBALS['cfais_embed_meta'][4]['_wp_attachment_image_alt'] = 'Alt already written.';
@@ -132,6 +133,7 @@ expect('the per-user running count is cleared', isset($GLOBALS['cfais_options'][
 expect('assistant settings are cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_assistant']), false);
 expect('assistant chats are cleared', isset($GLOBALS['cfais_options']['skyphusion_ai_assistant_chats']), false);
 expect('the model list cache is cleared', isset($GLOBALS['cfais_store']['skyphusion_ai_models']), false);
+expect('a cached lead answer is cleared', isset($GLOBALS['cfais_store']['cfais_lead_abc']), false);
 expect('a prompt cache row is cleared', isset($GLOBALS['cfais_store']['skyphusion_ai_pc_abc']), false);
 expect('the connector credential option stays', $GLOBALS['cfais_options']['connectors_ai_cloudflare_api_key'], $reset_secret);
 expect('another plugin approval stays', !empty($GLOBALS['cfais_options']['wpai_connector_approvals']['other/plugin.php']['cloudflare']), true);
