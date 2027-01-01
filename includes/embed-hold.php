@@ -495,6 +495,9 @@ function skyphusion_ai_embed_hold_check( $answer, $saved, $now ) {
 /**
  * Answer the question of the hold.
  *
+ * The answer is checked before the locks, so a wrong one takes none. It is
+ * checked again under the last lock, on the state that it will change.
+ *
  * @param string $answer moved or copy.
  * @param string $saved  Confirmed address that the person saw.
  * @param string $now    Address of now that the person saw.
@@ -505,7 +508,7 @@ function skyphusion_ai_embed_hold_answer( $answer, $saved, $now ) {
 	if ( is_wp_error( $checked ) ) {
 		return $checked;
 	}
-	$busy    = new WP_Error( 'skyphusion_ai_embed_hold_busy', __( 'Another task of Skyphusion AI is running. Nothing was changed. Try again in a few minutes.', 'skyphusion-ai' ) );
+	$busy    = new WP_Error( 'skyphusion_ai_embed_hold_busy', __( 'Another task of Skyphusion AI holds a lock. Nothing was changed. Try again. A request that ended early can leave its lock for up to 15 minutes.', 'skyphusion-ai' ) );
 	$removal = skyphusion_ai_embed_removal_lock_name();
 	$step    = skyphusion_ai_embed_lock_take();
 	if ( '' === $step ) {
@@ -520,15 +523,20 @@ function skyphusion_ai_embed_hold_answer( $answer, $saved, $now ) {
 		register_shutdown_function( 'skyphusion_ai_embed_lock_release', $held, $removal );
 		try {
 			if ( 'moved' === $answer ) {
-				return skyphusion_ai_embed_hold_moved();
+				$checked = skyphusion_ai_embed_hold_check( $answer, $saved, $now );
+				return is_wp_error( $checked ) ? $checked : skyphusion_ai_embed_hold_moved();
 			}
 			if ( ! skyphusion_ai_worker_lock() ) {
 				return $busy;
 			}
+			// A fatal error skips the finally block, so the end of the request releases too.
+			$GLOBALS['skyphusion_ai_embed_hold_worker_lock'] = true;
+			register_shutdown_function( 'skyphusion_ai_embed_hold_worker_release' );
 			try {
-				return skyphusion_ai_embed_hold_copy();
+				$checked = skyphusion_ai_embed_hold_check( $answer, $saved, $now );
+				return is_wp_error( $checked ) ? $checked : skyphusion_ai_embed_hold_copy();
 			} finally {
-				WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
+				skyphusion_ai_embed_hold_worker_release();
 			}
 		} finally {
 			skyphusion_ai_embed_lock_release( $held, $removal );
@@ -536,6 +544,20 @@ function skyphusion_ai_embed_hold_answer( $answer, $saved, $now ) {
 	} finally {
 		skyphusion_ai_embed_lock_release( $step );
 	}
+}
+
+/**
+ * Release the Worker lock that this request took for an answer. Once only, so
+ * a later holder of the lock keeps it.
+ *
+ * @return void
+ */
+function skyphusion_ai_embed_hold_worker_release() {
+	if ( empty( $GLOBALS['skyphusion_ai_embed_hold_worker_lock'] ) ) {
+		return;
+	}
+	unset( $GLOBALS['skyphusion_ai_embed_hold_worker_lock'] );
+	WP_Upgrader::release_lock( 'skyphusion_ai_worker_deploy' );
 }
 
 /**
