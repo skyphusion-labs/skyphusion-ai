@@ -134,7 +134,7 @@ def held_actions(w, b):
         for k, v in values.items():
             if isinstance(v, (str, int, float)) and v is not False:
                 data['skyphusion_ai_settings[%s]' % k] = '1' if v is True else str(v)
-        data['skyphusion_ai_settings[endpoint]'] = 'https://live-test.search.ai.cloudflare.com/'
+        data['skyphusion_ai_settings[endpoint]'] = 'https://%s.search.ai.cloudflare.com/' % w.prefix
         code, out = b.http('/wp-admin/options.php', data)
         saved = code == 200 and 'link you followed has expired' not in out
     check('2.control: the settings form with the AI Search address was saved on B', saved, bool(nonce))

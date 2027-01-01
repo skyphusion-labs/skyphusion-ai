@@ -20,6 +20,14 @@ TOKEN = re.compile(r'\A[A-Za-z0-9_-]+\Z')
 CHILD_DROPS = ('CLOUDFLARE_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'SKYPHUSION_AI_API_KEY')
 
 
+# The variables of WP-CLI that the started programs keep. Each other WP_CLI_
+# variable can change what a command does, so no child process gets it.
+WP_CLI_KEEPS = ('WP_CLI_CACHE_DIR', 'WP_CLI_PHP')
+# No system file, no file of the user and no package of the user. The project
+# file has no variable: see World.wp().
+WP_CLI_OFF = {'WP_CLI_SYSTEM_SETTINGS_PATH': os.devnull, 'WP_CLI_CONFIG_PATH': os.devnull, 'WP_CLI_PACKAGES_DIR': os.devnull}
+
+
 class Refused(Exception):
     pass
 
@@ -29,6 +37,9 @@ def child_env(base=None, **more):
     env = dict(os.environ if base is None else base, **more)
     for name in CHILD_DROPS:
         env.pop(name, None)
+    for name in [n for n in env if n.startswith('WP_CLI_') and n not in WP_CLI_KEEPS]:
+        del env[name]
+    env.update(WP_CLI_OFF)
     return env
 
 

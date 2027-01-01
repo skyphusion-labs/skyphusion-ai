@@ -147,8 +147,9 @@ def worker_exists(name):
     if code == 200:
         return True
     errors = d.get('errors') if isinstance(d, dict) else None
+    first = errors[0] if isinstance(errors, list) and errors else None
     # 10007 is the Cloudflare code for a script that is not on the account.
-    if code == 404 and errors and errors[0].get('code') == 10007:
+    if code == 404 and isinstance(first, dict) and first.get('code') == 10007:
         return False
     raise CNM('the read of the Worker %s gave %s' % (name, code))
 

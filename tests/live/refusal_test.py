@@ -5,7 +5,9 @@ usage: python3 tests/live/refusal_test.py
 """
 import contextlib
 import io
+import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,6 +30,8 @@ OTHER = '0' * 31 + '2'
 # that a name that is removed from safety.py makes the tests fail.
 CHOOSERS = ('CLOUDFLARE_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'SKYPHUSION_AI_API_KEY')
 REAL_URLOPEN = urllib.request.urlopen
+REAL_POPEN = subprocess.Popen
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class Network(BaseException):
@@ -179,7 +183,10 @@ class RefusalTest(unittest.TestCase):
         self.assertIn('has a Worker named', out)
 
     def test_worker_read_not_clear(self):
-        for status, reply in ((403, {'errors': [{'code': 10000}]}), (404, {'success': False}), (0, {})):
+        replies = [(403, {'errors': [{'code': 10000}]}), (404, {'success': False}), (0, {})]
+        # An error that is not an object, and errors that are not a list.
+        replies += [(404, {'errors': e}) for e in (['not found'], [None], 'not found', {'code': 10007})]
+        for status, reply in replies:
             code, out = self.worker_read(status, reply)
             self.assertEqual(code, 2, out)
             self.assertIn('could not measure', out)
@@ -219,6 +226,93 @@ class RefusalTest(unittest.TestCase):
                     site.wp('option', 'get', 'x')
             seen += str(caught.exception)
         self.assertNoPart(seen, account, token)
+
+    def recorded(self, status, body):
+        """The row that tests/live/mu.php writes for one reply."""
+        log = os.path.join(self.dir.name, 'rows.log')
+        code = r'''<?php
+$hooks = array();
+function add_filter() {}
+function add_action( $name, $fn ) { $GLOBALS['hooks'][ $name ] = $fn; }
+function is_wp_error( $r ) { return false; }
+function wp_remote_retrieve_response_code( $r ) { return $r['status']; }
+function wp_remote_retrieve_headers( $r ) { return array(); }
+function wp_remote_retrieve_body( $r ) { return $r['body']; }
+define( 'SKYPHUSION_LIVE_LOG', $argv[2] );
+require $argv[1];
+$reply = array( 'status' => (int) $argv[3], 'body' => stream_get_contents( STDIN ) );
+$hooks['http_api_debug']( $reply, 'response', '', array( 'method' => 'GET' ), 'https://api.cloudflare.com/x' );
+'''
+        stub = os.path.join(self.dir.name, 'stub.php')
+        with open(stub, 'w') as f:
+            f.write(code)
+        with mock.patch.object(subprocess, 'Popen', REAL_POPEN):
+            subprocess.run(['php', stub, os.path.join(HERE, 'mu.php'), log, str(status)], input=body, text=True, check=True)
+        with open(log) as f:
+            return json.loads(f.read().splitlines()[-1])
+
+    def test_reply_body_that_is_cut_across_an_account_or_a_subdomain(self):
+        account = '0123456789abcdef' * 2
+        name = 'live-secret-name.workers.dev'
+        self.configure()
+        api.configure(account, self.token)
+        self.addCleanup(api.RESULTS.clear)
+        # The value starts before character 300 of the body and ends after it.
+        for value, part in ((account, account), ('https://w.' + name, 'live-secret-name')):
+            body = 'y' * (290 - value.find(part[0])) + value + ' and more'
+            row = self.recorded(403, body)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                api.check('c', False, (403, row['body']))
+            # The forms in which the groups print a body.
+            seen = out.getvalue() + api.head(row['body'], 300) + api.tail(row['body'], 300) + api.redact(row['body'])
+            self.assertNoPart(seen, part)
+            self.assertIn('and more', seen, 'the control: the body is read')
+
+    def wp_world(self):
+        """A work folder below a folder that holds a project file of WP-CLI."""
+        project = os.path.join(self.dir.name, 'project')
+        home = os.path.join(self.dir.name, 'home')
+        work = os.path.join(project, 'work')
+        os.makedirs(work)
+        os.makedirs(os.path.join(home, '.wp-cli'))
+        files = ((os.path.join(home, '.wp-cli', 'config.yml'), 'USER-FILE'), (os.path.join(project, 'wp-cli.yml'), 'PROJECT-FILE'), (os.path.join(home, 'system.yml'), 'SYSTEM-FILE'), (os.path.join(home, 'named.yml'), 'NAMED-FILE'))
+        for path, mark in files:
+            php = os.path.join(home, mark + '.php')
+            with open(php, 'w') as f:
+                f.write("<?php fwrite( STDERR, '%s' );\n" % mark)
+            with open(path, 'w') as f:
+                f.write('require:\n  - %s\n' % php)
+        shell = {'HOME': home, 'WP_CLI_SYSTEM_SETTINGS_PATH': os.path.join(home, 'system.yml')}
+        return project, work, home, shell
+
+    def test_wp_cli_reads_no_config_of_the_user(self):
+        project, work, home, shell = self.wp_world()
+        shell.update(WP_CLI_CONFIG_PATH=os.path.join(home, 'named.yml'), WP_CLI_STRICT_ARGS_MODE='1', WP_CLI_CACHE_DIR=home)
+        env = safety.child_env(shell)
+        self.assertEqual({k: v for k, v in env.items() if k.startswith('WP_CLI_')}, {'WP_CLI_CACHE_DIR': home, 'WP_CLI_SYSTEM_SETTINGS_PATH': os.devnull, 'WP_CLI_CONFIG_PATH': os.devnull, 'WP_CLI_PACKAGES_DIR': os.devnull})
+        world = wpsite.World(work, 'HEAD', 'live-x')
+        with mock.patch.object(wpsite, 'run') as started_run:
+            world.wp(['cli', 'version'])
+        self.assertEqual(started_run.call_args.kwargs['cwd'], work)
+        self.assertEqual(os.path.getsize(os.path.join(work, 'wp-cli.yml')), 0)
+
+    # CI has no WP-CLI, so there the test above stands alone.
+    @unittest.skipUnless(shutil.which('wp'), 'WP-CLI is not installed')
+    def test_wp_cli_itself_reads_no_config_of_the_user(self):
+        project, work, home, shell = self.wp_world()
+        before = os.getcwd()
+        os.chdir(project)
+        self.addCleanup(os.chdir, before)
+        with mock.patch.object(subprocess, 'Popen', REAL_POPEN), mock.patch.dict(os.environ, shell):
+            # The control: a plain start reads the files.
+            plain = subprocess.run(['wp', 'cli', 'version'], capture_output=True, text=True).stderr
+            done = wpsite.World(work, 'HEAD', 'live-x').wp(['cli', 'version'])
+        self.assertIn('PROJECT-FILE', plain)
+        self.assertIn('USER-FILE', plain)
+        self.assertIn('SYSTEM-FILE', plain)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('WP-CLI', done.stdout)
+        self.assertNotIn('-FILE', done.stdout + done.stderr)
 
     def test_list_file(self):
         path = os.path.join(self.dir.name, 'list')
