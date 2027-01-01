@@ -1309,10 +1309,14 @@ foreach (array(
     'flag_missing' => array('The Worker is not on this Cloudflare account.', $worker_no_address),
     'empty_record_missing' => array('The Worker is not on this Cloudflare account.', $worker_no_address),
     // Issue #504. The warning shows a host name only.
-    'address_path' => array('The plugin could not read the Worker', str_replace('skyphusion-ai.example-sub', 'a', $worker_account)),
-    'address_plain_path' => array('The plugin could not read the Worker', str_replace('skyphusion-ai.example-sub', 'a', $worker_account)),
+    'address_path' => array('The plugin could not read the Worker', str_replace('example-sub', 'a', $worker_account)),
+    'address_plain_path' => array('The plugin could not read the Worker', str_replace('example-sub', 'a', $worker_account)),
     'address_host' => array('The plugin could not read the Worker', $worker_no_address),
     'address_percent' => array('The plugin could not read the Worker', $worker_no_address),
+    // Issue #531. The warning shows only the form that a deploy saves.
+    'address_words' => array('The plugin could not read the Worker', $worker_no_address),
+    'address_dots' => array('The plugin could not read the Worker', $worker_no_address),
+    'address_port' => array('The plugin could not read the Worker', $worker_no_address),
 ) as $worker_case => list($worker_why, $worker_where)) {
     $worker_ran = $worker_uninstall_run($worker_case);
     $worker_text = $worker_ran['warnings'][0] ?? '';
@@ -1352,7 +1356,29 @@ $worker_lines = $worker_ran['warnings'] ?? array();
 expect('#478 a network names at most 20 Workers, then gives the number of the rest', array(count($worker_lines), count(preg_grep('/^Skyphusion AI: site \d+ of this network had a saved Worker, skyphusion-ai\. /', $worker_lines)), str_contains(end($worker_lines) ?: '', 'also had a saved Worker: 5. ')), array(21, 20, true));
 expect('#478 a line gives the account and the address of that site', str_contains($worker_lines[2] ?? '', 'site 4 of') && str_contains($worker_lines[2] ?? '', 'Cloudflare account: ' . str_repeat('c', 32) . '. Address: https://skyphusion-ai.site-4.workers.dev. '), true);
 expect('#478 a flag alone and a damaged record give no account and no address', array(str_contains($worker_lines[0] ?? '', 'account: not saved. Address: not saved.'), str_contains($worker_lines[1] ?? '', 'account: not saved. Address: not saved.')), array(true, true));
-expect('#504 a line shows no other text of a saved address', array(str_contains($worker_lines[3] ?? '', ' Address: https://a.workers.dev. Look for it'), str_contains($worker_lines[4] ?? '', ' Address: not saved. Look for it')), array(true, true));
+expect('#504 a line shows no other text of a saved address', array(str_contains($worker_lines[3] ?? '', ' Address: https://skyphusion-ai.a.workers.dev. Look for it'), str_contains($worker_lines[4] ?? '', ' Address: not saved. Look for it')), array(true, true));
+expect('#531 a line for another site shows no host of another form and no address with a port', array(str_contains($worker_lines[5] ?? '', ' Address: not saved. Look for it'), str_contains($worker_lines[6] ?? '', ' Address: not saved. Look for it')), array(true, true));
+// Issue #531. The name of the script comes from the function that the deploy uses.
+$worker_host = 'https://' . skyphusion_ai_worker_script_name() . '.';
+$worker_label = str_repeat('a', 63);
+foreach (array(
+    $worker_host . $worker_label . '.workers.dev' => $worker_host . $worker_label . '.workers.dev',
+    ' HTTPS://Skyphusion-AI.Example-Sub.workers.dev/ ' => $worker_host . 'example-sub.workers.dev',
+    $worker_host . 'a' . $worker_label . '.workers.dev' => '',
+    $worker_host . 'a.b.workers.dev' => '',
+    $worker_host . '.workers.dev' => '',
+    $worker_host . 'workers.dev' => '',
+    $worker_host . 'a.workers.dev.evil.example' => '',
+    $worker_host . "a.workers.dev\nmore" => '',
+    $worker_host . 'a.workers.dev:443' => '',
+    'https://user@skyphusion-ai.a.workers.dev' => '',
+    'http://skyphusion-ai.a.workers.dev' => '',
+    'https://other.a.workers.dev' => '',
+    'https://-.workers.dev' => '',
+) as $worker_url => $worker_want) {
+    expect('#531 the address in a warning: ' . json_encode($worker_url), skyphusion_ai_worker_url_shown($worker_url), $worker_want);
+}
+expect('#531 a saved value that is not text', skyphusion_ai_worker_url_shown(array('x')), '');
 // Issue #505. The record names the account or its address, or the Worker was there, or nothing was saved.
 foreach (array('record_missing', 'old_record_missing', 'flag_ours', 'no_worker_missing') as $worker_case) {
     $worker_gone_ran = $worker_uninstall_run($worker_case);

@@ -72,7 +72,9 @@ if ('empty_record_missing' === $case) {
     $GLOBALS['options']['skyphusion_ai_worker'] = array('revision' => 1);
 }
 // Issue #504. Other text in the saved address.
-$addresses = array('address_path' => 'https://a.workers.dev/. Error: text', 'address_host' => 'https://some text here.workers.dev', 'address_percent' => 'https://a%20text.workers.dev', 'address_plain_path' => 'https://a.workers.dev/path');
+$addresses = array('address_path' => 'https://skyphusion-ai.a.workers.dev/. Error: text', 'address_host' => 'https://some text here.workers.dev', 'address_percent' => 'https://a%20text.workers.dev', 'address_plain_path' => 'https://skyphusion-ai.a.workers.dev/path');
+// Issue #531. Hosts that no deploy saves.
+$addresses += array('address_words' => 'https://error-all-data-is-lost.run-this-now.workers.dev', 'address_dots' => 'https://a..b.workers.dev', 'address_port' => 'https://skyphusion-ai.a.workers.dev:8443');
 if (isset($addresses[$case])) {
     $GLOBALS['options']['skyphusion_ai_worker']['url'] = $addresses[$case];
 }
@@ -370,8 +372,11 @@ if (str_starts_with($case, 'network')) {
             $GLOBALS['tables'][$site]['skyphusion_ai_worker'] = array('url' => 'https://skyphusion-ai.site-' . $site . '.workers.dev', 'account_id' => str_repeat('c', 32));
         }
         // Issue #504.
-        $GLOBALS['tables'][5]['skyphusion_ai_worker']['url'] = 'https://a.workers.dev/. Error: text';
+        $GLOBALS['tables'][5]['skyphusion_ai_worker']['url'] = 'https://skyphusion-ai.a.workers.dev/. Error: text';
         $GLOBALS['tables'][6]['skyphusion_ai_worker']['url'] = 'https://some text here.workers.dev';
+        // Issue #531.
+        $GLOBALS['tables'][7]['skyphusion_ai_worker']['url'] = 'https://error-all-data-is-lost.run-this-now.workers.dev';
+        $GLOBALS['tables'][8]['skyphusion_ai_worker']['url'] = 'https://skyphusion-ai.a.workers.dev:8443';
         $GLOBALS['tables'][2]['skyphusion_ai_worker_pending'] = 1700000000;
         $GLOBALS['tables'][3]['skyphusion_ai_worker'] = array('url' => array('x'), 'account_id' => 'uninstall-saved-token');
     }
