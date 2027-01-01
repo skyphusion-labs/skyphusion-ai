@@ -67,7 +67,9 @@ def public_assistant(site):
 
 
 def add_event(site):
-    site.wp('cron', 'event', 'schedule', HOOK, '+1 hour')
+    """Add the event only when the plugin has not made it: WordPress refuses a second one near it."""
+    if site.wp('cron', 'event', 'list', '--hook=' + HOOK, '--format=count').strip() == '0':
+        site.wp('cron', 'event', 'schedule', HOOK, '+1 hour')
 
 
 def rows(site, table='wp_options'):
