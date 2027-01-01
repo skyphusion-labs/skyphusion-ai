@@ -78,7 +78,8 @@ delete_transient( 'skyphusion_ai_assistant_last' );
  * The removal of the Worker needs that token. WordPress gives it to the provider
  * on the init action, which is done before this file runs. This registers the
  * provider and its connector and asks WordPress to do that step again. The plugin
- * does not read the saved option. Without the Connectors screen (before WordPress
+ * does not read the saved option. As on a page load, a key in the environment or
+ * in a constant wins over the saved one. Without the Connectors screen (before WordPress
  * 7.0), or if WordPress changes these functions, it does nothing and the delete
  * of the plugin continues.
  *
@@ -105,8 +106,10 @@ function skyphusion_ai_uninstall_load_token() {
 					'name'           => 'Skyphusion AI',
 					'type'           => 'ai_provider',
 					'authentication' => array(
-						'method'       => 'api_key',
-						'setting_name' => 'connectors_ai_skyphusion_ai_api_key',
+						'method'        => 'api_key',
+						'setting_name'  => 'connectors_ai_skyphusion_ai_api_key',
+						'constant_name' => 'SKYPHUSION_AI_API_KEY',
+						'env_var_name'  => 'SKYPHUSION_AI_API_KEY',
 					),
 				)
 			);
