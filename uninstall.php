@@ -16,12 +16,14 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 // PHP on Windows mixes back slashes and forward slashes, so normalize both paths.
 $skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' )
 	|| wp_normalize_path( __DIR__ . '/includes/settings.php' ) === wp_normalize_path( ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName() );
+
+$skyphusion_ai_worker_left = array();
 if ( $skyphusion_ai_only_copy ) {
 	// A class or a file that does not load can end the request. The saved token goes then too.
 	register_shutdown_function( 'skyphusion_ai_uninstall_late_tokens' );
 	require_once __DIR__ . '/skyphusion-ai.php';
 	skyphusion_ai_uninstall_load_token();
-	skyphusion_ai_worker_uninstall();
+	$skyphusion_ai_worker_left = skyphusion_ai_worker_uninstall();
 }
 
 /**
@@ -279,20 +281,100 @@ function skyphusion_ai_uninstall_all_sites( $delete_token ) {
 	skyphusion_ai_uninstall_site();
 	$until = microtime( true ) + 20;
 	// Each other site has its own check for another copy, so $delete_token does not count here.
-	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', $until );
+	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_other_token', $until );
 	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
 
 	$run = skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_site', $until );
-	if ( $run['all'] || ! class_exists( 'WP_CLI', false ) || ! is_callable( array( 'WP_CLI', 'warning' ) ) ) {
+	if ( $run['all'] ) {
 		return;
 	}
-	WP_CLI::warning(
+	skyphusion_ai_uninstall_warn(
 		sprintf(
 			/* translators: %d: number of sites. */
 			__( 'Skyphusion AI: uninstall stopped at its limit of 1000 sites or about 20 seconds. Number of other sites that it cleaned: %d. The remaining sites can keep their settings, events and saved API token.', 'skyphusion-ai' ),
 			$run['done']
 		)
 	);
+}
+
+/**
+ * First step on another site: delete its saved token, then note its Worker.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_other_token() {
+	skyphusion_ai_uninstall_saved_token();
+	skyphusion_ai_uninstall_note_worker();
+}
+
+/**
+ * Keep the saved account id and address of a Worker of another site, for the warning at the end.
+ *
+ * It reads the Worker record and the flag of an unconfirmed deploy, and saves nothing.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_note_worker() {
+	$record = get_option( 'skyphusion_ai_worker', array() );
+	$record = is_array( $record ) ? $record : array();
+	if ( array() === $record && 0 === (int) get_option( 'skyphusion_ai_worker_pending', 0 ) ) {
+		return;
+	}
+	$account = isset( $record['account_id'] ) && is_string( $record['account_id'] ) ? $record['account_id'] : '';
+	$address = isset( $record['url'] ) && is_string( $record['url'] ) ? $record['url'] : '';
+
+	// Another loaded copy can be of an older version.
+	$GLOBALS['skyphusion_ai_uninstall_workers'][ get_current_blog_id() ] = array(
+		'account' => function_exists( 'skyphusion_ai_provider_account_id' ) ? skyphusion_ai_provider_account_id( $account ) : '',
+		'address' => function_exists( 'skyphusion_ai_worker_url_clean' ) ? skyphusion_ai_worker_url_clean( $address ) : '',
+	);
+}
+
+/**
+ * Show a warning in WP-CLI. Anywhere else it does nothing, because other text can
+ * damage the reply of the Plugins screen.
+ *
+ * @param string $text Plain text.
+ * @return void
+ */
+function skyphusion_ai_uninstall_warn( $text ) {
+	if ( '' !== $text && class_exists( 'WP_CLI', false ) && is_callable( array( 'WP_CLI', 'warning' ) ) ) {
+		WP_CLI::warning( $text );
+	}
+}
+
+/**
+ * Warn about each Worker that can still run: that of this site, then those of
+ * the other sites of a network, at most 20 of them by name.
+ *
+ * @param string $own The text for the Worker of this site, or an empty string.
+ * @return void
+ */
+function skyphusion_ai_uninstall_warn_workers( $own ) {
+	skyphusion_ai_uninstall_warn( $own );
+	$workers = isset( $GLOBALS['skyphusion_ai_uninstall_workers'] ) ? $GLOBALS['skyphusion_ai_uninstall_workers'] : array();
+	$saved   = __( 'not saved', 'skyphusion-ai' );
+	foreach ( array_slice( $workers, 0, 20, true ) as $site => $worker ) {
+		skyphusion_ai_uninstall_warn(
+			sprintf(
+				/* translators: 1: a site number. 2: the name of the Worker script. 3: a Cloudflare account id. 4: the address of the Worker. */
+				__( 'Skyphusion AI: site %1$d of this network had a saved Worker, %2$s. Uninstall sends no request for that site, so the Worker can still be running. Cloudflare account: %3$s. Address: %4$s. Look for it under Workers and Pages in the Cloudflare dashboard. It can serve another site now, so check which site it serves before you delete it.', 'skyphusion-ai' ),
+				$site,
+				'skyphusion-ai',
+				'' === $worker['account'] ? $saved : $worker['account'],
+				'' === $worker['address'] ? $saved : $worker['address']
+			)
+		);
+	}
+	if ( 20 < count( $workers ) ) {
+		skyphusion_ai_uninstall_warn(
+			sprintf(
+				/* translators: %d: number of sites. */
+				__( 'Skyphusion AI: number of other sites of this network that also had a saved Worker: %d. Check Workers and Pages in the Cloudflare dashboard of each account that these sites used.', 'skyphusion-ai' ),
+				count( $workers ) - 20
+			)
+		);
+	}
 }
 
 /**
@@ -372,3 +454,5 @@ function skyphusion_ai_uninstall_other_copy( $site ) {
 	return false;
 }
 skyphusion_ai_uninstall_all_sites( $skyphusion_ai_only_copy );
+// Last, so that no warning can stop the delete of the data.
+skyphusion_ai_uninstall_warn_workers( array() === $skyphusion_ai_worker_left ? '' : skyphusion_ai_worker_left_text( $skyphusion_ai_worker_left ) );
