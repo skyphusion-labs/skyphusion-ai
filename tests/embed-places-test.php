@@ -1629,6 +1629,34 @@ skyphusion_ai_embed_rebuild_start();
 skyphusion_ai_embed_step_now();
 expect('S6 a rebuild of this version clears the notice', skyphusion_ai_embed_schema_behind(), false);
 
+/** A rebuild pass in which each store fails. */
+function pl_failed_rebuild($ids)
+{
+    pl_fresh();
+    $GLOBALS['skyphusion_ai_embed_posts'] = array();
+    foreach ($ids as $id) {
+        pl_write($id, 1);
+        $GLOBALS['skyphusion_ai_embed_posts'][] = $GLOBALS['cfais_posts_by_id'][$id];
+    }
+    delete_option('skyphusion_ai_embed_cursor');
+    skyphusion_ai_embed_rebuild_start();
+    update_option(skyphusion_ai_embed_schema_option(), 2, false);
+    $GLOBALS['pl_fail'] = array('upsert' => 'refused');
+    $state = skyphusion_ai_embed_step_now()['state'];
+    return array($state, skyphusion_ai_embed_schema_behind());
+}
+expect('439 a rebuild pass with failed posts keeps the notice', pl_failed_rebuild(array(720, 721)), array('failed', true));
+skyphusion_ai_embed_cli(array('retry'), array());
+expect('439 a retry that stores nothing keeps the notice', skyphusion_ai_embed_schema_behind(), true);
+$GLOBALS['pl_fail'] = array();
+skyphusion_ai_embed_cli(array('retry'), array());
+expect('439 a retry that stores each failed post clears the notice', array(skyphusion_ai_embed_cursor()['state'], skyphusion_ai_embed_schema_behind()), array('done', false));
+pl_failed_rebuild(array(722));
+$GLOBALS['skyphusion_ai_embed_posts'][] = pl_write(723, 1);
+$GLOBALS['pl_fail'] = array();
+skyphusion_ai_embed_cli(array('retry'), array());
+expect('439 a post with no entry keeps the notice after the retry', array(skyphusion_ai_embed_cursor()['state'], skyphusion_ai_embed_schema_behind()), array('done', true));
+
 pl_fresh();
 pl_write(715, 1);
 skyphusion_ai_embed_pending_write(715, $pl_a, 'skyphusion-ai', 1);
