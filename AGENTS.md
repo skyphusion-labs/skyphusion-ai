@@ -154,7 +154,7 @@ You can put the list in the file `tests/live/test-accounts.local` in place of th
 python3 tests/live/run.py
 ```
 
-The run tests the release zip of `HEAD`. `--ref` names a different commit. `--list` prints each group and its checks. To run some groups only, name them. A full run takes about 40 minutes.
+The run tests the release zip of `HEAD`. `--ref` names a different commit. `--list` prints each group and its checks. To run some groups only, name them. A full run takes about 35 minutes.
 
 Exit 0 means that each check passed. Exit 1 means that a check failed. Exit 2 means that the run was refused, or that a check could not measure. Treat exit 2 as a failed run. Do not weaken a check that fails on a plugin defect. Report the defect.
 
