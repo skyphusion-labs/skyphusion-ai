@@ -401,21 +401,21 @@ check_token_deleted 'Uninstall with --deactivate and a key in the environment'
 late_failures=""
 # failed_uninstall <case> <exit status> <marker, yes or no> <site URL,...> [argument...]
 # Status 1 is WP-CLI in the error handler. WP-CLI runs its plugin commands as an admin
-# page, and there WordPress shows its message also after output. With --context=cli it
-# shows none after output, so status 255 comes from PHP. The marker shows that the
+# page, and there the handler ends in wp_die() also after output. With --context=cli
+# it does not after output, so status 255 comes from PHP. The marker shows that the
 # load of the classes ended the command.
 failed_uninstall() {
-	local name="$1" expected="$2" marker="$3" sites="$4" status=0 url left shown=no
+	local name="$1" expected="$2" marker="$3" sites="$4" status=0 url left seen=no
 	shift 4
 	wp plugin uninstall skyphusion-ai "$@" >"$scratch/uninstall.log" 2>&1 || status=$?
 	redact <"$scratch/uninstall.log"
-	if grep -q 'There has been a critical error' "$scratch/uninstall.log"; then
-		shown=yes
+	if grep -q 'cannot extend final class' "$scratch/uninstall.log"; then
+		seen=yes
 	fi
 	# shellcheck disable=SC2016
 	left="$(wp eval 'echo false === get_option( "skyphusion_ai_uninstall_load" ) ? "no" : "yes";')"
-	if [[ "$status $shown $left" != "$expected $([[ "$expected" == 1 ]] && echo yes || echo no) $marker" ]]; then
-		printf '%s: could not measure. Exit status, message and marker: %s %s %s\n' "$name" "$status" "$shown" "$left" >&2
+	if [[ "$status $seen $left" != "$expected yes $marker" ]]; then
+		printf '%s: could not measure. Exit status, planted error and marker: %s %s %s\n' "$name" "$status" "$seen" "$left" >&2
 		exit 2
 	fi
 	wp plugin is-installed skyphusion-ai
@@ -467,6 +467,17 @@ if [[ "$client" == ready ]]; then
 	save_worker
 	failed_uninstall 'Failed uninstall' 1 yes "$address"
 	second_uninstall 'Failed uninstall' "$address"
+
+	# MEASURE ONCE: the question that WP-CLI can ask first. This goes before review.
+	for answer in n y; do
+		wp plugin install "$scratch/skyphusion-ai.zip" --force >/dev/null
+		save_worker
+		wp option delete skyphusion_ai_uninstall_load || true
+		status=0
+		WP_CLI_ERROR_RERUN=prompt wp plugin uninstall skyphusion-ai <<<"$answer" || status=$?
+		wp eval 'echo "MEASURED answer '"$answer"' status '"$status"' token ", false === get_option( "connectors_ai_skyphusion_ai_api_key" ) ? "deleted" : "saved", " plugin ", is_dir( WP_PLUGIN_DIR . "/skyphusion-ai" ) ? "installed" : "gone", "\n";'
+	done
+	wp plugin is-installed skyphusion-ai && wp plugin uninstall skyphusion-ai
 	cp "$scratch/base.php" "$base"
 
 	# The plugin is loaded here, so its classes are too. The removal of the Worker ends the request.
