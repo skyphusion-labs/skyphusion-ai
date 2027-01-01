@@ -40,18 +40,6 @@ You can also add a stock_quantity number field on the AI Search instance. That f
 
 The assistant and the chat button do not add a product to the cart. Checkout stays a person.
 
-= Compared with other plugins =
-
-This plugin does three jobs, and it does not charge a license for any of them.
-
-Search. The box is Cloudflare AI Search. The card shows the product image, the title, and the description. SearchWP, FiboSearch, Relevanssi, and YITH WooCommerce Ajax Search are keyword or instant search. They charge a license. They are not this search.
-
-Chat. The chat button answers in a sentence from the index. The site assistant streams its answer. A product answer shows the image, and it links to the product. It adds the SKU, the stock status, and the managed count only when the Publish WooCommerce stock setting allows that product. It is not a staff inbox. Tidio is a help desk. AIPCF is a free Cloudflare provider with its own site assistant.
-
-Agents. Call Workers AI through the AI Client with `using_provider( 'skyphusion-ai' )`. You can expand those calls with Workers AI or with AI Gateway. This plugin does not edit posts by default. AI Engine Pro starts at a yearly license and you still pay the model vendor. Here the plugin fee is $0. Embeddings stay in Cloudflare Vectorize.
-
-The tables, the renewal figures, and the page each price came from are in the Compared section of README.md. Every price was read on 2026-10-25 from that vendor's own page.
-
 Shortcode: `[cloudflare_ai_search]`
 
 Example:
@@ -90,21 +78,7 @@ What it is: an optional proxy for the same Workers AI calls. It can log, cache a
 
 What is sent and when: only when you save a gateway id. The same Workers AI requests then use this gateway. Chat requests go to gateway.ai.cloudflare.com. Embedding, text tool, image and speech requests go to api.cloudflare.com and name the gateway. Each request also sends a tag with the site, the feature, the model, the user id, and the tool. A visitor sends an empty user id. The tag does not contain the prompt. With Log prompts off, the plugin and the assistant Worker ask AI Gateway not to store the prompt or the response. With Log prompts on, AI Gateway can store them. For the calls of the plugin, your gateway settings decide if there is a log entry, except for the paid calls named below. The assistant Worker uses the Log prompts choice from its last deploy. With that choice on, it asks for a log of its text calls also when logging is off in your gateway. With that choice off, it asks for no log entry. For embeddings, both always ask AI Gateway not to store the text. AI Gateway can still keep a log entry with no prompt and no response. A call paid through Unified Billing is logged even when logging is off in your gateway or the Worker asks for no log. Cloudflare says that such an entry holds no prompt and no response. A Logpush job on your gateway exports the encrypted prompts and responses whatever you choose.
 
-These Workers AI calls use this gateway when you save a gateway id.
-The calls are the AI Client, the PHP assistant, embeddings, and backfill.
-Translate, prompts, links, and insights use it too.
-The assistant Worker uses it after you deploy that id.
-A saved dynamic route sends text and chat calls on the chat path.
-The model id is dynamic/ plus the route.
-Image, speech, and embeddings stay on the run route.
-The Worker does the same for its text calls.
-Vectorize stays on the Vectorize binding.
-AI Search does not use this gateway id.
-Retry and timeout headers stay blank until you set them.
-Image and speech do not send those headers until you opt in.
-If the gateway refuses a call with a refusal code, calls of that kind go direct to Workers AI for one hour.
-Chat calls also do this when the connection fails with no reply. A timeout does not.
-A direct call gets no log, cache, rate limit, guardrail or spend rule of the gateway.
+The Workers AI calls of the plugin use this gateway, and the assistant Worker uses it after you deploy that id. Vectorize and AI Search do not. If the gateway refuses a call with a refusal code, calls of that kind go direct to Workers AI for one hour. A direct call gets no log, cache, rate limit, guardrail or spend rule of the gateway. See "Which calls use my AI Gateway?" in the FAQ.
 
 = Cloudflare Vectorize =
 
@@ -122,7 +96,11 @@ The assistant Worker reads the visitor's IP address on each chat request. It giv
 
 An assistant Worker does not apply every setting of the site. It does not apply blocked topics, the check of the question, extra instructions, Turnstile, the daily neuron budget, the daily assistant limits, a saved assistant prompt or saved chats.
 
-A plugin update, a reset or a changed setting does not change a live Worker. After a plugin update, deploy the Worker again. The old script stays live until you do. The site does not send visitors or member search to a Worker that version 0.9.1 or earlier deployed, or that was deployed for another Site Address. The settings screen says when the live Worker is behind. To remove the Worker, select Remove the Worker on the settings screen, or run `wp skyphusion-ai worker remove`. The removal reads the Worker settings at api.cloudflare.com and then deletes the script. For a record that an older version saved, the removal and the deploy first read your workers.dev name there and compare it with the saved address. If you cannot reach the account, or you already deleted the Worker, select Forget this Worker or run `wp skyphusion-ai worker forget`. That only clears the saved record. It does not stop a live Worker. Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted. Uninstalling the plugin tries the same removal once, with the saved account id and API token. The Worker can stay, for example if Cloudflare does not answer or the token is not valid. On a network, uninstall removes the Worker of one site only, so remove the Workers of the other sites first. While a Worker is saved, the Plugins screen shows a notice below the row of the active plugin. If you uninstall with WP-CLI, it shows a warning when the removal is not confirmed. Uninstall also deletes the settings, the events and the saved API token of each site of the network, up to 1000 sites in about 20 seconds. Sites that it did not reach can keep them. Another site of the network where another copy of the plugin is active keeps them. The site where you uninstall then keeps only its token. Text and records that the plugin saved with your posts stay. Always check under Workers and Pages in the Cloudflare dashboard.
+To remove the Worker, select Remove the Worker on the settings screen, or run `wp skyphusion-ai worker remove`. Then always check under Workers and Pages in the Cloudflare dashboard. The Worker can stay, for example if Cloudflare does not answer or the token is not valid. On a network, uninstall removes the Worker of one site only, so remove the Workers of the other sites first. Uninstalling the plugin tries the removal once, with the saved account id and API token. While a Worker is saved, the Plugins screen shows a notice below the row of the active plugin. If you uninstall with WP-CLI, it shows a warning when the removal is not confirmed. Uninstall on a network also has limits for settings and tokens. See "What does uninstall remove on a network?" in the FAQ.
+
+The removal reads the Worker settings at api.cloudflare.com and then deletes the script. For a record that an older version saved, the removal and the deploy first read your workers.dev name there and compare it with the saved address. If you cannot reach the account, or you already deleted the Worker, select Forget this Worker or run `wp skyphusion-ai worker forget`. That only clears the saved record. It does not stop a live Worker. Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted.
+
+A plugin update, a reset or a changed setting does not change a live Worker. After a plugin update, deploy the Worker again. The old script stays live until you do. The site does not send visitors or member search to a Worker that version 0.9.1 or earlier deployed, or that was deployed for another Site Address. The settings screen says when the live Worker is behind.
 
 == Screenshots ==
 
@@ -301,6 +279,44 @@ The Wrangler commands are documented at https://developers.cloudflare.com/ai-sea
 = Does this replace another AI provider? =
 
 No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. You can expand those calls with Workers AI or with AI Gateway. The four agent tools sit next to WooCommerce in docs/agent-tools.md. The plugin registers four read-only abilities. See docs/search-ability.md.
+
+= What does uninstall remove on a network? =
+
+Remove the Worker on each site first, with Remove the Worker. Uninstall removes the Worker of one site only: the site where uninstall runs. Then always check under Workers and Pages in the Cloudflare dashboard.
+
+Uninstall also deletes the settings, the events and the saved API token of each site of the network. It reads at most 1000 sites in about 20 seconds. Sites that it did not reach can keep them. Another site of the network where another copy of the plugin is active keeps them. If another copy is active on the site where you uninstall, that site keeps its token and its Worker, and loses its settings.
+
+The check for another copy reads the lists of active plugins. It does not see a copy that a must-use plugin loads. With `wp --skip-plugins`, it does not see another copy on the site where you uninstall. If PHP stops the request during the uninstall, a site with another copy can still lose its token. In the Network Admin, the notice on the Plugins screen reads the main site only. Text and records that the plugin saved with your posts stay.
+
+= Which calls use my AI Gateway? =
+
+Workers AI calls use your gateway when you save a gateway id.
+The calls are the AI Client, the PHP assistant, embeddings, and backfill.
+Translate, prompts, links, and insights use it too.
+The assistant Worker uses it after you deploy that id.
+A saved dynamic route sends text and chat calls on the chat path.
+The model id is dynamic/ plus the route.
+Image, speech, and embeddings stay on the run route.
+The Worker does the same for its text calls.
+Vectorize stays on the Vectorize binding.
+AI Search does not use this gateway id.
+Retry and timeout headers stay blank until you set them.
+Image and speech do not send those headers until you opt in.
+If the gateway refuses a call with a refusal code, calls of that kind go direct to Workers AI for one hour.
+Chat calls also do this when the connection fails with no reply. A timeout does not.
+A direct call gets no log, cache, rate limit, guardrail or spend rule of the gateway.
+
+= How does it compare with other plugins? =
+
+This plugin does three jobs, and it does not charge a license for any of them.
+
+Search. The box is Cloudflare AI Search. The card shows the product image, the title, and the description. SearchWP, FiboSearch, Relevanssi, and YITH WooCommerce Ajax Search are keyword or instant search. They charge a license. They are not this search.
+
+Chat. The chat button answers in a sentence from the index. The site assistant streams its answer. A product answer shows the image, and it links to the product. It adds the SKU, the stock status, and the managed count only when the Publish WooCommerce stock setting allows that product. It is not a staff inbox. Tidio is a help desk. AIPCF is a free Cloudflare provider with its own site assistant.
+
+Agents. Call Workers AI through the AI Client with `using_provider( 'skyphusion-ai' )`. You can expand those calls with Workers AI or with AI Gateway. This plugin does not edit posts by default. AI Engine Pro starts at a yearly license and you still pay the model vendor. Here the plugin fee is $0. Embeddings stay in Cloudflare Vectorize.
+
+The tables, the renewal figures, and the page each price came from are in the Compared section of README.md. Every price was read on 2026-10-25 from that vendor's own page.
 
 == Changelog ==
 
