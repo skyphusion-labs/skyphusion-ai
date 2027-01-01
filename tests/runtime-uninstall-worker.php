@@ -16,8 +16,9 @@ add_filter(
 		}
 		$sent  = isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '';
 		$names = array(
-			'Bearer fixture-saved-token' => 'saved-token',
-			'Bearer fixture-env-token'   => 'env-token',
+			'Bearer fixture-saved-token'    => 'saved-token',
+			'Bearer fixture-env-token'      => 'env-token',
+			'Bearer fixture-constant-token' => 'constant-token',
 		);
 		$token = isset( $names[ $sent ] ) ? $names[ $sent ] : 'other-token';
 		$path  = (string) wp_parse_url( $url, PHP_URL_PATH );

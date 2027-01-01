@@ -329,6 +329,15 @@ check_worker_requests() {
 	fi
 	printf '%s: Worker requests as expected\n' "$1"
 }
+# check_token_deleted <how the plugin was deleted>
+check_token_deleted() {
+	wp eval '
+		if ( false !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || "fixture-other-token" !== get_option( "connectors_ai_other_api_key" ) ) {
+			WP_CLI::error( "Uninstall must delete the saved token of this plugin only." );
+		}
+	'
+	printf '%s: saved token deleted\n' "$1"
+}
 save_worker
 wp option update connectors_ai_other_api_key fixture-other-token >/dev/null
 wp plugin deactivate skyphusion-ai
@@ -363,3 +372,23 @@ save_worker
 wp plugin deactivate skyphusion-ai
 SKYPHUSION_AI_API_KEY=fixture-env-token wp plugin uninstall skyphusion-ai
 check_worker_requests 'Uninstall with a key in the environment' env-token
+check_token_deleted 'Uninstall with a key in the environment'
+
+# A key in a constant wins over the saved one too (issue #470). The plugin is not
+# loaded here. The constant is removed after this case.
+wp plugin install "$scratch/skyphusion-ai.zip" --activate
+save_worker
+wp plugin deactivate skyphusion-ai
+wp config set SKYPHUSION_AI_API_KEY fixture-constant-token
+wp plugin uninstall skyphusion-ai
+wp config delete SKYPHUSION_AI_API_KEY
+check_worker_requests 'Uninstall with a key in a constant' constant-token
+check_token_deleted 'Uninstall with a key in a constant'
+
+# One process deactivates and uninstalls with the key in the environment. The
+# plugin is loaded, so WordPress gives that key to the provider at the start.
+wp plugin install "$scratch/skyphusion-ai.zip" --activate
+save_worker
+SKYPHUSION_AI_API_KEY=fixture-env-token wp plugin uninstall skyphusion-ai --deactivate
+check_worker_requests 'Uninstall with --deactivate and a key in the environment' env-token
+check_token_deleted 'Uninstall with --deactivate and a key in the environment'
