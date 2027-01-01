@@ -344,7 +344,20 @@ After an update from 0.9.1, press Run before you use Reset, because a run record
 Uninstall tries the removal once, with a short time limit.
 It needs the account id and the API token.
 The token can be in the environment, in `wp-config.php` or on the Connectors screen.
-The Worker can stay if Cloudflare does not answer, or if the token is no longer valid.
+The Worker stays if Cloudflare does not answer, or if the token is no longer valid.
+It also stays in these cases:
+
+- The site is on hold, because its address changed or it is a copy.
+- A deploy or a removal is running.
+- The account id in the settings is not the account of the saved Worker.
+- The Worker serves another site, or does not name its site.
+- Another copy of the plugin is active on the site.
+
+On a network, uninstall removes the Worker of one site only: the site where uninstall runs.
+The Workers of the other sites stay, and their saved tokens are deleted.
+Before you uninstall on a network, remove the Worker on each site that has one.
+
+There can be other causes, so always check.
 To check, open the Cloudflare dashboard.
 Open Workers and Pages and look for `skyphusion-ai`.
 If it is there and it is yours, delete it in its settings.

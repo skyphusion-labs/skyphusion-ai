@@ -297,7 +297,7 @@ expect(
  * fails.
  */
 $cold_path_delete = "\tdelete_option( 'connectors_ai_skyphusion_ai_api_key' );\n";
-$cold_path_setting = "\t\t\t\t\t\t'setting_name' => 'connectors_ai_skyphusion_ai_api_key',\n";
+$cold_path_setting = "\t\t\t\t\t\t'setting_name'  => 'connectors_ai_skyphusion_ai_api_key',\n";
 $cold_path_shipped = array_merge(
     glob(dirname(__DIR__) . '/includes/*.php'),
     array(dirname(__DIR__) . '/skyphusion-ai.php', dirname(__DIR__) . '/uninstall.php')
