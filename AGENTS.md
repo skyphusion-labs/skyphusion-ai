@@ -164,9 +164,11 @@ The run deletes the gateway, the indexes, and the Worker that it made, also when
 
 These variables are optional: `SKYPHUSION_LIVE_WORK` (the parent of the work folder; keep the path short), `SKYPHUSION_LIVE_WORDPRESS` (the WordPress version, default 7.2), `SKYPHUSION_LIVE_OLD_REF` (the release for the upgrade check, default `v0.9.6`), `SKYPHUSION_LIVE_WP` (the path of WP-CLI). The work folder keeps the results and the request logs. The logs hold the account id. Do not publish them.
 
-The tests do not use a browser. They do not cover a token that you save on the Connectors screen.
+The tests do not use a browser. The `uninstall` group saves a token in the option of the Connectors screen, as WordPress does. No group uses that screen.
 
-To add a job, add a module to `tests/live/groups/`. The module needs `DEFAULT`, `CHECKS` (the title of each check), and `run(world)`. A title in `CHECKS` with no result counts as "could not measure". Set `DEFAULT = False` for a job that must run only when you name it. `Site(..., token_constant=False)` makes a site with no token in `wp-config.php`.
+The `uninstall` group checks the removal of the plugin: a deploy with no index, the screens, one site, a network, a refused Worker removal, a class that ends the request, the lead rows, and redirects. An account has one Worker name, so this group runs alone after the other groups (`LAST = True`). It deletes a Worker that an earlier group left. Its redirect check reads the requests of all the groups in the run, so run the full set for that check.
+
+To add a job, add a module to `tests/live/groups/`. The module needs `DEFAULT`, `CHECKS` (the title of each check), and `run(world)`. A title in `CHECKS` with no result counts as "could not measure". Set `LAST = True` for a job that cannot run at the same time as another job. Set `DEFAULT = False` for a job that must run only when you name it. `Site(..., token_constant=False)` makes a site with no token in `wp-config.php`.
 
 ## Docs
 
