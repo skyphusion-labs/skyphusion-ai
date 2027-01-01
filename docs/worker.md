@@ -5,6 +5,12 @@ You use the button on the settings screen.
 You can also run `wp skyphusion-ai worker deploy`.
 Both actions call the same function.
 
+The Worker needs the embedding index.
+Press Run the embedding sync before the first deploy.
+If the index does not exist, the deploy stops and names this step.
+`wp skyphusion-ai embed run` does the same sync only when embeddings are on.
+It does not turn them on.
+
 A successful deploy saves a `workers.dev` address.
 A failed deploy does not save an address.
 A blank address keeps the call on your site.

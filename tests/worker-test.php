@@ -1404,6 +1404,78 @@ expect('a lost race saves no new deploy', isset(get_option('skyphusion_ai_worker
 $worker_result = $worker_run($worker_ok_bodies, '', array(200, 200, 200, 200, 200, 502));
 expect('a failed second read does not fail the deploy', is_wp_error($worker_result), false);
 
+// Issue #474. A refused upload with no index names the embedding sync. The
+// Cloudflare text speaks of a deleted index, also when none was ever made.
+$worker_index_text = 'The Worker was not deployed. The index does not exist. In Settings, Skyphusion AI, press Run the embedding sync. Then deploy the Worker again.';
+$worker_index_cf = 'Vectorize binding VECTORIZE references an index which has been deleted.';
+$worker_index_url = 'https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/vectorize/v2/indexes/skyphusion-ai';
+$worker_index_bodies = static function ($code) use ($worker_ours, $worker_index_cf) {
+    return array(
+        $worker_ours,
+        json_encode(array('success' => false, 'errors' => array(array('code' => 10021, 'message' => $worker_index_cf)))),
+        json_encode(array('success' => false, 'errors' => array(array('code' => $code, 'message' => 'index reply')))),
+    );
+};
+$worker_index_run = static function ($status, $code) use ($worker_index_bodies) {
+    unset($GLOBALS['cfais_options']['skyphusion_ai_worker'], $GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
+    $GLOBALS['cfais_bodies'] = $worker_index_bodies($code);
+    $GLOBALS['cfais_statuses'] = array(200, 400, $status);
+    $GLOBALS['cfais_calls'] = 0;
+    $GLOBALS['cfais_request_urls'] = array();
+    $result = skyphusion_ai_worker_deploy();
+    $GLOBALS['cfais_statuses'] = array();
+    unset($GLOBALS['cfais_bodies']);
+    return $result;
+};
+$worker_prev_pin = $GLOBALS['cfais_options']['skyphusion_ai_embed_pin'] ?? null;
+unset($GLOBALS['cfais_options']['skyphusion_ai_embed_pin']);
+foreach (array(404 => 3000, 410 => 3005) as $worker_status => $worker_code) {
+    $worker_result = $worker_index_run($worker_status, $worker_code);
+    $worker_case = 'no index, status ' . $worker_status;
+    expect($worker_case . ' names the sync step', is_wp_error($worker_result) ? $worker_result->message : '', $worker_index_text);
+    expect($worker_case . ' reads the index once after the upload', array($GLOBALS['cfais_calls'], $GLOBALS['cfais_request_urls'][2] ?? ''), array(3, $worker_index_url));
+    expect($worker_case . ' keeps no record and no flag', array(isset($GLOBALS['cfais_options']['skyphusion_ai_worker']), isset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending'])), array(false, false));
+}
+$worker_index_could = $GLOBALS['cfais_can'] ?? array();
+$GLOBALS['cfais_can']['manage_options'] = true;
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker']);
+$GLOBALS['cfais_bodies'] = $worker_index_bodies(3000);
+$GLOBALS['cfais_statuses'] = array(200, 400, 404);
+skyphusion_ai_worker_handle_deploy();
+expect('no index, the button shows the text', get_transient(skyphusion_ai_worker_notice_key())['message'] ?? '', 'The Worker deploy failed. ' . $worker_index_text);
+delete_transient(skyphusion_ai_worker_notice_key());
+$GLOBALS['cfais_bodies'] = $worker_index_bodies(3000);
+$GLOBALS['cfais_statuses'] = array(200, 400, 404);
+$GLOBALS['cfais_cli_error'] = '';
+skyphusion_ai_worker_cli_deploy();
+expect('no index, WP-CLI shows the text', $GLOBALS['cfais_cli_error'], $worker_index_text);
+$GLOBALS['cfais_statuses'] = array();
+unset($GLOBALS['cfais_bodies']);
+$GLOBALS['cfais_can'] = $worker_index_could;
+// Each other reply to the index read proves nothing.
+$worker_index_other = array(
+    'the index is there' => array(200, 0),
+    'a 403' => array(403, 10000),
+    'a 404 with another code' => array(404, 7003),
+    'a 410 that is not ready' => array(410, 40027),
+    'a 429' => array(429, 971),
+    'a 500' => array(500, 1000),
+);
+foreach ($worker_index_other as $worker_case => $worker_how) {
+    $worker_result = $worker_index_run($worker_how[0], $worker_how[1]);
+    expect($worker_case . ' on the index read keeps the Cloudflare text', is_wp_error($worker_result) ? $worker_result->message : '', $worker_index_cf);
+}
+$GLOBALS['cfais_options']['skyphusion_ai_embed_pin'] = array('account' => str_repeat('a', 32), 'index' => 'skyphusion-ai', 'created_on' => gmdate('Y-m-d\\TH:i:s', time() - 30));
+$worker_result = $worker_index_run(404, 3000);
+expect('a new index keeps the Cloudflare text', array(is_wp_error($worker_result) ? $worker_result->message : '', $GLOBALS['cfais_calls']), array($worker_index_cf, 2));
+if (null === $worker_prev_pin) {
+    unset($GLOBALS['cfais_options']['skyphusion_ai_embed_pin']);
+} else {
+    $GLOBALS['cfais_options']['skyphusion_ai_embed_pin'] = $worker_prev_pin;
+}
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+unset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
+
 // N8. WP-CLI replaces only with the address of the message.
 $worker_cli = static function (array $assoc) use ($worker_other, $worker_upload, $worker_record) {
     $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
