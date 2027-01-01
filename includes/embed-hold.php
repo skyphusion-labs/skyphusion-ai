@@ -627,7 +627,9 @@ function skyphusion_ai_embed_hold_nothing_kept() {
  *
  * The callers run for a person who can manage the plugin, or on WP-CLI. A
  * visitor request does not come here. With the bridge of a host, the host
- * has the records, so this site cannot know that nothing is there.
+ * has the records, so this site cannot know that nothing is there. While
+ * WP_HOME follows the request host, the address of now is the host of this
+ * request and not one that a person chose, so the question stays (issue 536).
  *
  * @return void
  */
@@ -637,7 +639,7 @@ function skyphusion_ai_embed_hold_self_confirm() {
 	}
 	// Another request can have given an answer since the value was kept.
 	skyphusion_ai_embed_hold_saved( true );
-	if ( 'address' !== skyphusion_ai_embed_hold_reason() || ! skyphusion_ai_embed_hold_nothing_kept() ) {
+	if ( 'address' !== skyphusion_ai_embed_hold_reason() || skyphusion_ai_embed_hold_home_follows() || ! skyphusion_ai_embed_hold_nothing_kept() ) {
 		return;
 	}
 	// A value that is not read back leaves the hold.

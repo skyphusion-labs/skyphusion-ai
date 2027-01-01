@@ -1015,6 +1015,30 @@ expect('#453 embed status on WP-CLI confirms', array(in_array('embed_hold=none',
 ho_bare();
 expect('#453 a command on WP-CLI is not stopped', array(skyphusion_ai_embed_hold_cli_stops(), ho_answered()), array(false, array('', 'copy.example')));
 
+// Issue 536. WP_HOME follows the request host: the rule does not confirm.
+$_SERVER['HTTP_HOST'] = 'copy.example';
+ho_bare();
+$GLOBALS['wpdb'] = new class () extends Ho_Db {
+    public function get_results($query)
+    {
+        $rows = parent::get_results($query);
+        foreach ($rows as $row) {
+            if ('home' === ($row->option_name ?? '')) {
+                $row->option_value = 'https://original.example';
+            }
+        }
+        return $rows;
+    }
+};
+ho_notice_of_screen();
+$ho_health = skyphusion_ai_embed_hold_health();
+skyphusion_ai_embed_hold_tests(array());
+expect('#536 an address that follows the request is not confirmed by the rule', array(ho_answered(), false !== strpos($ho_health['description'], 'cannot tell a copy from its original')), array(array('address', 'shop.example'), true));
+ho_bare();
+ho_notice_of_screen();
+expect('#536 a request on the saved address still confirms', ho_answered(), array('', 'copy.example'));
+unset($_SERVER['HTTP_HOST']);
+
 // With the bridge of a host the rule reads nothing. The constant needs its own process.
 $ho_code = 'define("ABSPATH", "/"); define("SKYPHUSION_AI_CF_BRIDGE", true);'
     . ' function skyphusion_worker_call() {} function add_action() {} function add_filter() {}'
