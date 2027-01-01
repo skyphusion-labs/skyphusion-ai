@@ -1300,7 +1300,7 @@ foreach (array(
 // A record with other text in it. No part of it is shown.
 $worker_text = $worker_uninstall_run('bad_record')['warnings'][0] ?? '';
 expect('#478 a damaged record shows no part of itself', array(str_contains($worker_text, 'not confirmed'), str_contains($worker_text, 'evil.example'), str_contains($worker_text, 'uninstall-saved-token')), array(true, false, false));
-foreach (array('ours', 'record_missing', 'old_record_missing', 'flag_ours', 'no_worker_missing', 'loaded', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
+foreach (array('ours', 'loaded', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('#478 ' . $worker_case . ': no warning, and the delete finishes', array($worker_ran['warnings'] ?? null, array_values(array_diff($worker_ran['options'], array('connectors_ai_skyphusion_ai_api_key')))), array(array(), array()));
 }
@@ -1310,6 +1310,11 @@ expect('#478 a network names at most 20 Workers, then gives the number of the re
 expect('#478 a line gives the account and the address of that site', str_contains($worker_lines[2] ?? '', 'site 4 of') && str_contains($worker_lines[2] ?? '', 'Cloudflare account: ' . str_repeat('c', 32) . '. Address: https://skyphusion-ai.site-4.workers.dev. '), true);
 expect('#478 a flag alone and a damaged record give no account and no address', array(str_contains($worker_lines[0] ?? '', 'account: not saved. Address: not saved.'), str_contains($worker_lines[1] ?? '', 'account: not saved. Address: not saved.')), array(true, true));
 expect('#504 a line shows no other text of a saved address', array(str_contains($worker_lines[3] ?? '', ' Address: https://a.workers.dev. Look for it'), str_contains($worker_lines[4] ?? '', ' Address: not saved. Look for it')), array(true, true));
+// Issue #505. The record names the account or its address, or the Worker was there, or nothing was saved.
+foreach (array('record_missing', 'old_record_missing', 'flag_ours', 'no_worker_missing') as $worker_case) {
+    $worker_gone_ran = $worker_uninstall_run($worker_case);
+    expect('#505 ' . $worker_case . ': no warning, and the delete finishes', array($worker_gone_ran['warnings'] ?? null, $worker_gone_ran['options']), array(array(), array()));
+}
 expect('#478 no line holds a token, and no request is sent for another site', array(preg_match('/uninstall-s/', implode(' ', $worker_lines)), count($worker_ran['calls'])), array(0, 2));
 expect('#478 the notice is on the row of this plugin', in_array('after_plugin_row_' . basename(dirname(__DIR__)) . '/skyphusion-ai.php', $worker_ran['hooks'] ?? array(), true), true);
 
