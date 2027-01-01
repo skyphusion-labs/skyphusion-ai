@@ -342,8 +342,9 @@ Reset also does not run while a deploy or a removal is running.
 After an update from 0.9.1, press Run before you use Reset, because a run records the places.
 
 Uninstall tries the removal once, with a short time limit.
-It needs the account id and a token that it can read at that time.
-A token saved only on the Connectors screen may not be available then.
+It needs the account id and the API token.
+The token can be in the environment, in `wp-config.php` or on the Connectors screen.
+The Worker can stay if Cloudflare does not answer, or if the token is no longer valid.
 To check, open the Cloudflare dashboard.
 Open Workers and Pages and look for `skyphusion-ai`.
 If it is there and it is yours, delete it in its settings.

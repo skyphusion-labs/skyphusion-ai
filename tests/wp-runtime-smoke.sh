@@ -255,10 +255,35 @@ wp eval '
 	}
 	WP_CLI::success( "The upgrade preserved search settings." );
 '
-wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
+# The plugin is deleted with the token saved on the Connectors screen only, and
+# with a saved Worker. Only WordPress 7.0 and later have that screen (issue #461).
+cp "$root/tests/runtime-uninstall-worker.php" "$site/wp-content/mu-plugins/"
+worker_log="$site/wp-content/worker-requests.log"
+save_worker() {
+	local account=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	wp option update skyphusion_ai_settings "{\"account_id\":\"$account\"}" --format=json >/dev/null
+	wp option update skyphusion_ai_worker "{\"url\":\"https://skyphusion-ai.fixture.workers.dev\",\"account_id\":\"$account\"}" --format=json >/dev/null
+	wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
+	: >"$worker_log"
+}
+# check_worker_requests <how the plugin was deleted>
+check_worker_requests() {
+	local script=/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workers/scripts/skyphusion-ai
+	local expected=""
+	if [[ "$client" == ready ]]; then
+		expected="GET $script/settings saved-token"$'\n'"DELETE $script saved-token"
+	fi
+	if [[ "$(cat "$worker_log")" != "$expected" ]]; then
+		printf '%s did not remove the Worker as expected. Expected:\n%s\nSent:\n%s\n' "$1" "$expected" "$(cat "$worker_log")" >&2
+		exit 1
+	fi
+	printf '%s: Worker requests as expected\n' "$1"
+}
+save_worker
 wp option update connectors_ai_other_api_key fixture-other-token >/dev/null
 wp plugin deactivate skyphusion-ai
 wp plugin uninstall skyphusion-ai
+check_worker_requests Uninstall
 wp eval '
 	if ( false !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || "fixture-other-token" !== get_option( "connectors_ai_other_api_key" ) ) {
 		WP_CLI::error( "Uninstall must delete the saved token of this plugin and keep the token of another provider." );
@@ -271,8 +296,9 @@ wp eval '
 
 # One process deactivates and uninstalls, so the plugin is still loaded.
 wp plugin install "$scratch/skyphusion-ai.zip" --activate
-wp option update connectors_ai_skyphusion_ai_api_key fixture-saved-token >/dev/null
+save_worker
 wp plugin uninstall skyphusion-ai --deactivate
+check_worker_requests 'Uninstall with --deactivate'
 wp eval '
 	if ( false !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || "fixture-other-token" !== get_option( "connectors_ai_other_api_key" ) ) {
 		WP_CLI::error( "Uninstall with --deactivate must delete the saved token of this plugin only." );

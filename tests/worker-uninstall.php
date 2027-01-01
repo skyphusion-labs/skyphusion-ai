@@ -117,6 +117,10 @@ function plugin_basename($file)
 {
     return basename(dirname($file)) . '/' . basename($file);
 }
+function wp_normalize_path($path)
+{
+    return str_replace('\\', '/', $path);
+}
 function __($text, $domain = '')
 {
     return $text;
