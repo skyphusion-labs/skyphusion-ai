@@ -873,6 +873,11 @@ function skyphusion_ai_worker_deploy_locked( $replace = '' ) {
 		}
 		if ( 'refused' === $uploaded->get_error_data() ) {
 			skyphusion_ai_worker_unmark( $record, $pending );
+			// Only a read of the index by name proves that it is not there. A read
+			// can miss a new index for a short time, so a new one is not read.
+			if ( ! skyphusion_ai_embed_index_is_new( $account, $index ) && skyphusion_ai_embed_index_missing( $account, $index, $token ) ) {
+				return new WP_Error( 'skyphusion_ai_worker', __( 'The Worker was not deployed. The index does not exist. In Settings, Skyphusion AI, press Run the embedding sync. Then deploy the Worker again.', 'skyphusion-ai' ) );
+			}
 		}
 		// The upload holds the new secret, so an error text could repeat it.
 		return new WP_Error( $uploaded->get_error_code(), str_replace( $secret, '', $uploaded->get_error_message() ) );
