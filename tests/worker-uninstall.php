@@ -260,7 +260,7 @@ if ($loads) {
     }
 }
 
-if (in_array($case, array('loaded', 'loaded_dies'), true)) {
+if (in_array($case, array('loaded', 'loaded_dies', 'network_other_copy_loaded'), true)) {
     function skyphusion_ai_settings()
     {
         return array();
@@ -308,7 +308,7 @@ if (str_starts_with($case, 'network')) {
             'other/other.php' => array('skyphusion-ai' => true),
         ),
     );
-    if (in_array($case, array('network_full', 'network_slow', 'network_other_copy', 'network_other_copy_wide', 'network_other_copy_dies'), true)) {
+    if (in_array($case, array('network_full', 'network_slow', 'network_other_copy', 'network_other_copy_wide', 'network_other_copy_dies', 'network_other_copy_loaded'), true)) {
         $GLOBALS['tables'][2] += $full;
         $GLOBALS['tables'][3] += $full;
         $GLOBALS['tables'][3]['wpai_connector_approvals'] = array(basename(dirname(__DIR__)) . '/skyphusion-ai.php' => array('skyphusion-ai' => true, 'other' => false));

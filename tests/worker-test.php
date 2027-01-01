@@ -1237,6 +1237,9 @@ foreach (array('network_other_copy' => array('other', 'third', 2), 'network_othe
     expect('#442 ' . $worker_case . ': a site that uses another copy keeps its data', array(count($worker_ran[$worker_used] ?? array()), $worker_ran['tokens'] ?? null, isset($worker_ran['cleared'][$worker_site]), isset($worker_ran['option_saves'][$worker_site])), array(15, array($worker_site), false, false));
     expect('#442 ' . $worker_case . ': the other one is clean', array($worker_ran[$worker_clean] ?? null, $worker_ran['warnings'] ?? null), array($worker_kept, array()));
 }
+// Another copy is active on this site and on site 2. This site keeps its token. Site 3 has no other copy.
+$worker_ran = $worker_uninstall_run('network_other_copy_loaded');
+expect('#442 another copy on this site: only the site with no other copy loses its token', array($worker_ran['options'], $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), $worker_ran['third'] ?? null), array(array('connectors_ai_skyphusion_ai_api_key'), array(2, 1), 15, $worker_kept));
 $worker_ran = $worker_uninstall_dies('network_other_copy_dies');
 expect('#442 the late delete keeps the token of a site that uses another copy', array($worker_ran['died'], $worker_ran['tokens'] ?? null), array(true, array(2)));
 // The limit. Each token goes before the other data of any other site.

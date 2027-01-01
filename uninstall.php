@@ -268,7 +268,7 @@ function skyphusion_ai_uninstall_late_tokens() {
  * The tokens of the other sites go before their other data, so that the limit
  * of time cuts the settings and not the tokens.
  *
- * @param bool $delete_token False when another active copy uses the token.
+ * @param bool $delete_token False when another active copy uses the token of this site.
  * @return void
  */
 function skyphusion_ai_uninstall_all_sites( $delete_token ) {
@@ -278,9 +278,8 @@ function skyphusion_ai_uninstall_all_sites( $delete_token ) {
 	}
 	skyphusion_ai_uninstall_site();
 	$until = microtime( true ) + 20;
-	if ( $delete_token ) {
-		skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', $until );
-	}
+	// Each other site has its own check for another copy, so $delete_token does not count here.
+	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', $until );
 	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
 
 	$run = skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_site', $until );
