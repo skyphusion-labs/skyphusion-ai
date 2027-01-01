@@ -3774,21 +3774,32 @@ function skyphusion_ai_embed_sync_within( $post ) {
 	if ( empty( $config['created'] ) && ( $included || ! skyphusion_ai_embed_may_be_held( $post_id ) ) ) {
 		return array( 'state' => 'not_created' );
 	}
-	if ( skyphusion_ai_embed_site_hold() ) {
-		// With a failed term read it is not known that the post must leave.
-		return skyphusion_ai_embed_hold_sync( $post_id, $included || $unread );
-	}
+	// What must leave is decided in full before the hold, so that it can wait.
+	$hold = skyphusion_ai_embed_site_hold();
+	// Under a hold a save sends no request, so only the Worker record answers.
+	$live = static function () use ( $hold ) {
+		return $hold ? skyphusion_ai_embed_worker_in_use() : 'live' === skyphusion_ai_embed_private_rule();
+	};
+	// True when the terms could not be read and no rule says that the post leaves.
+	$unruled = false;
 	if ( $unread ) {
 		// A post that a live assistant Worker could read leaves, whatever its terms are.
-		if ( skyphusion_ai_embed_is_public( $post_id ) || ! skyphusion_ai_embed_may_be_held( $post_id ) || 'live' !== skyphusion_ai_embed_private_rule() ) {
-			skyphusion_ai_embed_fail_set( $post_id, true );
-			return array( 'state' => 'blocked' );
+		if ( skyphusion_ai_embed_is_public( $post_id ) || ! skyphusion_ai_embed_may_be_held( $post_id ) || ! $live() ) {
+			if ( ! $hold ) {
+				skyphusion_ai_embed_fail_set( $post_id, true );
+				return array( 'state' => 'blocked' );
+			}
+			$unruled = true;
 		}
 		$included = false;
 	}
 	// A stored post that an assistant Worker could now read is removed, not kept.
-	if ( $included && ! skyphusion_ai_embed_is_public( $post_id ) && skyphusion_ai_embed_may_be_held( $post_id ) && 'live' === skyphusion_ai_embed_private_rule() ) {
+	if ( $included && ! skyphusion_ai_embed_is_public( $post_id ) && skyphusion_ai_embed_may_be_held( $post_id ) && $live() ) {
 		$included = false;
+	}
+	if ( $hold ) {
+		// With no ruling it is not known that the post must leave.
+		return skyphusion_ai_embed_hold_sync( $post_id, $included || $unruled );
 	}
 	$hash    = '' === $text ? '' : hash( 'sha256', $text );
 	$stored  = skyphusion_ai_embed_hash_get( $post_id );

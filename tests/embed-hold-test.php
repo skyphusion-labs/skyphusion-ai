@@ -22,6 +22,8 @@ class Ho_Db extends Pl_Record_Db
     public $meta_batches = 0;
     /** What another request does after this number of batches of post records. */
     public $after_batch = null;
+    /** What another request does after a lock row is written. */
+    public $on_insert = null;
     public function prepare($query, ...$args)
     {
         $this->given = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
@@ -87,6 +89,11 @@ class Ho_Db extends Pl_Record_Db
     }
     public function query($query)
     {
+        if (strpos($query, 'INSERT IGNORE') === 0 && null !== $this->on_insert) {
+            $added = parent::query($query);
+            ($this->on_insert)($this->given[0]);
+            return $added;
+        }
         if (strpos($query, 'DELETE FROM wp_postmeta WHERE meta_id') !== 0) {
             return parent::query($query);
         }
@@ -857,3 +864,73 @@ $GLOBALS['cfais_can'] = $ho_can;
 $GLOBALS['skyphusion_ai_embed_proof'] = array();
 unset($GLOBALS['skyphusion_ai_embed_posts'], $GLOBALS['ho_blog'], $GLOBALS['ho_sent']);
 hold_off();
+
+// Issue 454. The answer is checked again under the last lock that it takes.
+$ho_answers_late = static function ($answer) {
+    ho_fresh();
+    pl_store(1, 2);
+    ho_moved();
+    $keys = skyphusion_ai_embed_hold_keys();
+    $change = static function () {
+        $GLOBALS['cfais_options']['skyphusion_ai_embed_confirmed_site'] = 'other.example';
+    };
+    if ('copy' === $answer) {
+        // The Worker lock is the last one of the copy answer.
+        $GLOBALS['cfais_on_lock'] = $change;
+    } else {
+        // The removal lock is the last one of the other answer.
+        $GLOBALS['wpdb']->on_insert = static function ($name) use ($change) {
+            if (skyphusion_ai_embed_removal_lock_name() === $name) {
+                $change();
+            }
+        };
+    }
+    $result = skyphusion_ai_embed_hold_answer($answer, $keys['saved'], $keys['now']);
+    unset($GLOBALS['cfais_on_lock']);
+    $GLOBALS['wpdb']->on_insert = null;
+    return array(ho_code($result), $GLOBALS['cfais_options']['skyphusion_ai_embed_confirmed_site'], count($GLOBALS['cfais_embed_meta'][1]) > 0, preg_grep('/lock/', array_keys($GLOBALS['cfais_options'])), $GLOBALS['cfais_locks']);
+};
+foreach (array('moved', 'copy') as $ho_word) {
+    expect('454 a state that changes before the last lock makes the answer stale: ' . $ho_word, $ho_answers_late($ho_word), array('skyphusion_ai_embed_hold_stale', 'other.example', true, array(), array()));
+}
+ho_fresh();
+ho_moved();
+$GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy'] = 600;
+$ho_keys = skyphusion_ai_embed_hold_keys();
+$ho_busy = skyphusion_ai_embed_hold_answer('copy', $ho_keys['saved'], $ho_keys['now']);
+expect('454 a busy answer gives the true time, and keeps the lock of the other task', array($ho_busy->get_error_code(), strpos($ho_busy->get_error_message(), 'up to 15 minutes') !== false, isset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy'])), array('skyphusion_ai_embed_hold_busy', true, true));
+unset($GLOBALS['cfais_locks']['skyphusion_ai_worker_deploy']);
+
+// A request that ends hard runs no finally block. This needs its own process.
+$ho_hard = static function ($mode) {
+    return trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/hold-lock.php') . ' ' . escapeshellarg($mode) . ' 2>&1'));
+};
+expect('454 a request that ends in the answer releases the Worker lock', $ho_hard('die'), 'released');
+expect('454 it releases no lock that it did not take', $ho_hard('busy'), '');
+expect('454 it releases its lock once, so a later holder keeps it', $ho_hard('done'), 'released');
+
+// Issue 455. What must leave is decided before the hold.
+$ho_leaves = static function ($status, $fail, $worker) {
+    ho_fresh();
+    unset($GLOBALS['cfais_wp_term_fail']);
+    pf_config(array('tax_mode' => 'include', 'terms' => array('news')));
+    pl_private_on();
+    $GLOBALS['cfais_wp_terms'] = array(1 => array('category' => array('news')));
+    pl_store(1, 1);
+    ho_moved();
+    unset($GLOBALS['skyphusion_ai_embed_private_rule']);
+    if ($worker) {
+        $GLOBALS['cfais_options']['skyphusion_ai_worker'] = array('url' => 'https://w.example', 'secret' => 'x', 'site_key' => 'shop.example');
+    }
+    $GLOBALS['cfais_posts_by_id'][1]['post_status'] = $status;
+    $GLOBALS['cfais_wp_term_fail'] = $fail ? array('category' => 'error') : array();
+    $state = skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1]);
+    $found = array(!empty($state['held']), $GLOBALS['cfais_calls'], array_keys(ho_waiting()), skyphusion_ai_embed_failed(1));
+    rp_terms_end();
+    return $found;
+};
+expect('455 a stored post that a live Worker can read waits', $ho_leaves('private', false, true), array(true, 0, array(1), false));
+expect('455 and also with a failed term read', $ho_leaves('private', true, true), array(true, 0, array(1), false));
+expect('455 a public post with a failed term read does not wait', $ho_leaves('publish', true, true), array(true, 0, array(), false));
+expect('455 with no Worker on record the same post stays', $ho_leaves('private', false, false), array(true, 0, array(), false));
+

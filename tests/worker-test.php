@@ -76,6 +76,10 @@ if (!class_exists('WP_Upgrader')) {
                 return false;
             }
             $GLOBALS['cfais_locks'][$name] = $timeout;
+            // A test can change the saved state right after a lock is taken.
+            if (isset($GLOBALS['cfais_on_lock'])) {
+                ($GLOBALS['cfais_on_lock'])($name);
+            }
             return true;
         }
         public static function release_lock($name)
