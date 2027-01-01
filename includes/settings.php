@@ -541,7 +541,7 @@ function skyphusion_ai_field_account_id() {
 		'<input type="text" class="regular-text code" name="skyphusion_ai_settings[account_id]" value="%s" maxlength="32" spellcheck="false" autocomplete="off" />',
 		esc_attr( $settings['account_id'] )
 	);
-	echo '<p class="description">' . wp_kses( __( '32 hex characters from the Cloudflare dashboard. You can also set <code>CLOUDFLARE_ACCOUNT_ID</code>, or put the account id in front of the token on Connectors as <code>account-id:api-token</code>. Only the token half is sent.', 'skyphusion-ai' ), array( 'code' => array() ) ) . '</p>';
+	echo '<p class="description">' . wp_kses( __( '32 hex characters from the Cloudflare dashboard. You can also set <code>CLOUDFLARE_ACCOUNT_ID</code>, or put the account id in front of the token as <code>account-id:api-token</code>. Only the token half is sent.', 'skyphusion-ai' ), array( 'code' => array() ) ) . '</p>';
 }
 
 function skyphusion_ai_field_gateway_id() {

@@ -158,7 +158,7 @@ Set `CLOUDFLARE_API_KEY` in the environment, or as a PHP constant. You can put t
 
 On the Connectors screen, Connected does not mean that Cloudflare accepted the token. The check of a token that you type there tests only its form: it is not empty, it has no space, and an account ID is known. It sends no request to Cloudflare.
 
-With `CLOUDFLARE_API_KEY` set, that screen shows Connected, also when no token is saved there. **Remove** deletes only the saved token. The screen then says that the provider is disconnected, but Workers AI stays connected through `CLOUDFLARE_API_KEY`, and the screen shows Connected again after a reload. A token that you save there is kept, but it is not used while `CLOUDFLARE_API_KEY` is set.
+With `CLOUDFLARE_API_KEY` set and an account ID known, that screen shows Connected, also when no token is saved there. **Remove** deletes only the saved token. The screen then says that the provider is disconnected, but Workers AI stays connected through `CLOUDFLARE_API_KEY`, and the screen shows Connected again after a reload. A token that you save there is kept, but it is not used while `CLOUDFLARE_API_KEY` is set.
 
 = Do Cloudflare free plans work? =
 
