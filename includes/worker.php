@@ -101,17 +101,31 @@ function skyphusion_ai_worker_url_clean( $url ) {
 }
 
 /**
+ * The workers.dev name of the account, from a Worker address in the form that a deploy saves.
+ *
+ * That form is the script name, one label, then workers.dev. A path after the host is permitted.
+ *
+ * @param string $url Worker URL in lower case.
+ * @return string Empty when the address has another form, such as one with a port.
+ */
+function skyphusion_ai_worker_url_subdomain( $url ) {
+	$pattern = '#^https://' . preg_quote( skyphusion_ai_worker_script_name(), '#' ) . '\.([a-z0-9-]{1,63})\.workers\.dev(/|$)#D';
+	return 1 === preg_match( $pattern, $url, $found ) ? $found[1] : '';
+}
+
+/**
  * The saved address for a warning in a terminal: the host only, and no path.
  *
  * The saved option can hold other text, and a person could read that as a part of
- * the warning (issue #504).
+ * the warning (issues #504 and #531). Give it the saved value, because
+ * skyphusion_ai_worker_url_clean() removes a port with no sign.
  *
  * @param mixed $url Raw URL.
- * @return string Empty when the host has other characters than those of a name.
+ * @return string Empty when the address does not have the form that a deploy saves.
  */
 function skyphusion_ai_worker_url_shown( $url ) {
-	$host = (string) wp_parse_url( skyphusion_ai_worker_url_clean( $url ), PHP_URL_HOST );
-	return 1 === preg_match( '/^[a-z0-9.-]{1,240}\.workers\.dev$/D', $host ) ? 'https://' . $host : '';
+	$name = is_string( $url ) ? skyphusion_ai_worker_url_subdomain( strtolower( trim( $url ) ) ) : '';
+	return '' === $name ? '' : 'https://' . skyphusion_ai_worker_script_name() . '.' . $name . '.workers.dev';
 }
 
 /**
@@ -1350,8 +1364,8 @@ function skyphusion_ai_worker_check_address( $account, $token, $timeout = 30 ) {
 	if ( '' !== skyphusion_ai_worker_saved_account() || empty( $saved['url'] ) ) {
 		return true;
 	}
-	$pattern = '#^https://' . preg_quote( skyphusion_ai_worker_script_name(), '#' ) . '\.([a-z0-9-]{1,63})\.workers\.dev(/|$)#';
-	if ( ! preg_match( $pattern, skyphusion_ai_worker_url_clean( $saved['url'] ), $found ) ) {
+	$name = skyphusion_ai_worker_url_subdomain( skyphusion_ai_worker_url_clean( $saved['url'] ) );
+	if ( '' === $name ) {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker address is not a workers.dev address of this plugin, so it cannot be compared with Cloudflare account %s. Nothing was changed.', 'skyphusion-ai' ), $account ) );
 	}
@@ -1360,7 +1374,7 @@ function skyphusion_ai_worker_check_address( $account, $token, $timeout = 30 ) {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The workers.dev name of Cloudflare account %s could not be read, so the saved Worker cannot be matched to it. Nothing was changed.', 'skyphusion-ai' ), $account ) );
 	}
-	if ( strtolower( (string) $reply['result']['subdomain'] ) !== $found[1] ) {
+	if ( strtolower( (string) $reply['result']['subdomain'] ) !== $name ) {
 		/* translators: %s: a Cloudflare account id. */
 		return skyphusion_ai_worker_refusal( sprintf( __( 'The saved Worker address does not belong to Cloudflare account %s. Set the account id that deployed it and a token for it. Nothing was changed.', 'skyphusion-ai' ), $account ), 'skyphusion_ai_worker_not_account' );
 	}
@@ -1555,9 +1569,10 @@ function skyphusion_ai_worker_uninstall() {
 	$known = true;
 	try {
 		// Read first, because a removal clears the record.
-		$known             = array() !== skyphusion_ai_worker_saved() || 0 < skyphusion_ai_worker_pending();
+		$record            = skyphusion_ai_worker_saved();
+		$known             = array() !== $record || 0 < skyphusion_ai_worker_pending();
 		$address           = skyphusion_ai_worker_url();
-		$result['address'] = skyphusion_ai_worker_url_shown( $address );
+		$result['address'] = skyphusion_ai_worker_url_shown( $record['url'] ?? '' );
 		$account           = skyphusion_ai_worker_saved_account();
 		$result['account'] = skyphusion_ai_provider_account_id( '' !== $account ? $account : skyphusion_ai_embed_credentials()['account_id'] );
 		if ( array() === skyphusion_ai_worker_credentials() ) {

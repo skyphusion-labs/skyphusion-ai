@@ -399,7 +399,7 @@ In the Network Admin, the notice always shows, also when no site has a Worker. I
 
 When you uninstall with WP-CLI, it shows a warning if the removal is not confirmed.
 The warning gives the reason, the script name, the account id and the address.
-It shows only the host name of the address, or "not saved" if the saved host is not a normal name.
+It shows the address without a path, and only in the form that a deploy saves: `https://skyphusion-ai.<name>.workers.dev`. For all other values, and for an address with a port, it shows "not saved".
 On a network it also names the saved Workers of the other sites, at most 20, and then gives the number of the rest.
 It names only the sites that uninstall read.
 If you delete the plugin on the Plugins screen, there is no such warning after the delete.
