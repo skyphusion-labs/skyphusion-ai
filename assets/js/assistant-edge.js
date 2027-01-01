@@ -95,6 +95,10 @@
 										var image = row.image || "";
 										if (image.indexOf("https://") === 0 || image.indexOf("http://") === 0) {
 											var pic = document.createElement("img");
+											pic.className = "skyphusion-ai-assistant-thumb";
+											pic.width = 64;
+											pic.height = 64;
+											pic.loading = "lazy";
 											pic.src = image;
 											pic.alt = title;
 											item.appendChild(pic);
