@@ -168,8 +168,6 @@ function skyphusion_ai_uninstall_load_token() {
 					'authentication' => array(
 						'method'        => 'api_key',
 						'setting_name'  => 'connectors_ai_skyphusion_ai_api_key',
-						'constant_name' => 'SKYPHUSION_AI_API_KEY',
-						'env_var_name'  => 'SKYPHUSION_AI_API_KEY',
 					),
 				)
 			);
