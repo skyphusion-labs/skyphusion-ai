@@ -138,7 +138,9 @@ if [[ "$client" == ready ]]; then
 	printf '%s\n' "$noted"
 	grep -qx 'connectors case done' <<<"$noted"
 	# The AI Client sends its own request. It is checked with the others below.
-	asked="$(wp eval-file "$root/tests/runtime-client.php" --user=smoke)" || { printf '%s\n' "$asked"; exit 1; }
+	# The AI Client reads its key from SKYPHUSION_AI_API_KEY or from Connectors.
+	# It does not read CLOUDFLARE_API_KEY, which issue #494 covers.
+	asked="$(SKYPHUSION_AI_API_KEY=fixture-client-key wp eval-file "$root/tests/runtime-client.php" --user=smoke)" || { printf '%s\n' "$asked"; exit 1; }
 	printf '%s\n' "$asked"
 	grep -qx 'client case done' <<<"$asked"
 fi
