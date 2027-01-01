@@ -1,0 +1,83 @@
+<?php
+// Live test: record each request of the WordPress HTTP layer. No token is written.
+function skyphusion_live_row( $row ) {
+	$row['t'] = microtime( true );
+	file_put_contents( SKYPHUSION_LIVE_LOG, json_encode( $row ) . "\n", FILE_APPEND | LOCK_EX );
+}
+function skyphusion_live_aig( $headers ) {
+	$out = array();
+	foreach ( (array) $headers as $k => $v ) {
+		if ( 0 === stripos( (string) $k, 'cf-aig-' ) && 'cf-aig-authorization' !== strtolower( $k ) ) {
+			$out[ strtolower( $k ) ] = is_array( $v ) ? implode( ',', $v ) : (string) $v;
+		}
+	}
+	return (object) $out;
+}
+add_filter(
+	'pre_http_request',
+	function ( $pre, $args, $url ) {
+		if ( false === strpos( $url, 'cloudflare' ) && false === strpos( $url, 'workers.dev' ) ) {
+			return $pre;
+		}
+		$row = array(
+			'ev'     => 'send',
+			'method' => $args['method'],
+			'url'    => $url,
+			'h'      => skyphusion_live_aig( $args['headers'] ),
+		);
+		if ( false !== strpos( $url, 'delete_by_ids' ) || false !== strpos( $url, 'deleteByIds' ) ) {
+			$body       = json_decode( (string) $args['body'], true );
+			$row['ids'] = isset( $body['ids'] ) ? count( $body['ids'] ) : -1;
+		}
+		skyphusion_live_row( $row );
+		return $pre;
+	},
+	PHP_INT_MAX,
+	3
+);
+add_action(
+	'http_api_debug',
+	function ( $response, $context, $class, $args, $url ) {
+		if ( false === strpos( $url, 'cloudflare' ) ) {
+			return;
+		}
+		$row = array(
+			'ev'     => 'got',
+			'method' => $args['method'],
+			'url'    => $url,
+		);
+		if ( is_wp_error( $response ) ) {
+			$row['error'] = $response->get_error_message();
+		} else {
+			$row['status'] = (int) wp_remote_retrieve_response_code( $response );
+			$all           = wp_remote_retrieve_headers( $response );
+			$row['h']      = skyphusion_live_aig( is_object( $all ) ? $all->getAll() : $all );
+			$sent = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+			if ( isset( $sent['result']['mutationId'] ) ) {
+				$row['mutation'] = $sent['result']['mutationId'];
+			}
+			if ( $row['status'] >= 300 ) {
+				$row['body'] = substr( (string) wp_remote_retrieve_body( $response ), 0, 300 );
+			}
+		}
+		skyphusion_live_row( $row );
+	},
+	10,
+	5
+);
+foreach ( array( 'skyphusion_ai_backfill_hourly', 'skyphusion_ai_embed_step_event', 'skyphusion_ai_embed_removal_event', 'skyphusion_ai_embed_hidden_event' ) as $skyphusion_live_hook ) {
+	add_action(
+		$skyphusion_live_hook,
+		function () use ( $skyphusion_live_hook ) {
+			skyphusion_live_row( array( 'ev' => 'hook', 'hook' => $skyphusion_live_hook, 'via' => defined( 'WP_CLI' ) ? 'cli' : ( defined( 'DOING_CRON' ) ? 'wp-cron' : 'other' ) ) );
+		},
+		0
+	);
+}
+add_action(
+	'wp_ajax_live_nonce',
+	function () {
+		echo esc_html( wp_create_nonce( sanitize_key( $_GET['a'] ) ) );
+		wp_die();
+	}
+);

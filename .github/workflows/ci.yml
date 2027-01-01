@@ -31,6 +31,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: plugin checks
         run: php tests/endpoint-test.php
+      # The live tests change a Cloudflare account, so CI does not run them. This
+      # checks that they refuse an account that is not a test account. No network.
+      - name: live test refusal
+        run: python3 tests/live/refusal_test.py
       # The assistant accessibility page in headless Chrome (preinstalled on
       # ubuntu-latest). Fails unless #result starts with PASS. Exit 2 (could not
       # measure) also fails the step. Prove it can go red with ASSISTANT_A11Y_PLANT.
