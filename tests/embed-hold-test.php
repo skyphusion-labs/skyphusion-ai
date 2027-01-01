@@ -861,6 +861,22 @@ $GLOBALS['wpdb'] = new class () extends Ho_Db {
 expect('S3 an address that follows the request is told', array(skyphusion_ai_embed_hold_home_follows(), skyphusion_ai_embed_hold_health()['status'], strpos(skyphusion_ai_embed_hold_health()['description'], 'cannot tell a copy from its original') !== false), array(true, 'recommended', true));
 unset($_SERVER['HTTP_HOST']);
 
+// Issue 530. After the answer moved, the hidden-post check runs soon.
+foreach (array('moved', 'copy') as $ho_word) {
+    ho_fresh();
+    pl_private_on();
+    pl_store(1, 1);
+    ho_moved();
+    unset($GLOBALS['skyphusion_ai_embed_private_rule']);
+    $GLOBALS['cfais_posts_by_id'][1]['post_status'] = 'private';
+    skyphusion_ai_embed_sync_post($GLOBALS['cfais_posts_by_id'][1]);
+    $ho_kept = ho_waiting();
+    $GLOBALS['step_cron'] = array();
+    $ho_state = ho_answer($ho_word);
+    $ho_when = $GLOBALS['step_cron'][skyphusion_ai_embed_hidden_hook()] ?? 0;
+    expect('530 the answer ' . $ho_word . ' and the hidden-post check', array($ho_kept, $ho_state, $ho_when > time() && $ho_when <= time() + 300), 'moved' === $ho_word ? array(array(), 'moved', true) : array(array(), 'copied', false));
+}
+
 // #453. A site with no index, no Worker and no record of them confirms a new address itself.
 $ho_records = array(
     'skyphusion_ai_embed_install', 'skyphusion_ai_embed_pin', 'skyphusion_ai_embed_site', 'skyphusion_ai_worker', 'skyphusion_ai_worker_pending',

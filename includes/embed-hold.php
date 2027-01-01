@@ -673,6 +673,13 @@ function skyphusion_ai_embed_hold_moved() {
 	if ( ! empty( $cursor['active'] ) && skyphusion_ai_embed_on( skyphusion_ai_embed_config() ) ) {
 		skyphusion_ai_embed_schedule( 'step' );
 	}
+	// Under the hold, only the local Worker record said if a Worker can read a
+	// post. So check the hidden posts soon, not at the daily time (issue 530).
+	// A single event keeps the daily one. WordPress refuses it when the same
+	// hook is due in the next 10 minutes, and then that run does the check.
+	if ( function_exists( 'wp_schedule_single_event' ) ) {
+		wp_schedule_single_event( time() + 300, skyphusion_ai_embed_hidden_hook() );
+	}
 	return array( 'state' => 'moved' );
 }
 
