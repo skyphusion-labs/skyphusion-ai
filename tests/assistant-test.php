@@ -141,6 +141,7 @@ $assistant_screen = (string) ob_get_clean();
 expect('the screen offers the assistant switch', strpos($assistant_screen, 'name="skyphusion_ai_assistant_enabled"') !== false, true);
 expect('the screen says the chat button stays', strpos($assistant_screen, 'The chat button stays as it is.') !== false, true);
 expect('the screen does not show the token', strpos($assistant_screen, $assistant_token) === false, true);
+expect('the screen says what the model gets', strpos($assistant_screen, 'The model gets the question and the page titles. It does not get the text of the pages.') !== false, true);
 
 $assistant_form = skyphusion_ai_assistant_shortcode();
 expect('the shortcode prints a form when the assistant is on', strpos($assistant_form, 'skyphusion_ai_assistant_question') !== false, true);

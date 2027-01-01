@@ -1,6 +1,7 @@
 <?php
 /**
- * Site assistant. It answers from stored pages and cites them.
+ * Site assistant. It finds matching pages, sends their titles with the question
+ * and lists the pages. It does not send the text of the pages.
  *
  * The control is off until an admin turns it on. The chat button is a
  * separate snippet and stays as it is. A saved chat needs consent.
@@ -1394,6 +1395,7 @@ function skyphusion_ai_assistant_render() {
 	echo '<hr />';
 	echo '<h2>' . esc_html__( 'Site assistant', 'skyphusion-ai' ) . '</h2>';
 	echo '<p>' . esc_html__( 'This assistant is off until you turn it on. The chat button stays as it is.', 'skyphusion-ai' ) . '</p>';
+	echo '<p>' . esc_html__( 'The model gets the question and the page titles. It does not get the text of the pages. So an answer can hold facts that are not on your site.', 'skyphusion-ai' ) . '</p>';
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	echo '<input type="hidden" name="action" value="skyphusion_ai_assistant_save" />';
 	if ( function_exists( 'wp_nonce_field' ) ) {
