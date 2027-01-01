@@ -3,7 +3,8 @@
  * A stand-in for Cloudflare, for tests/wp-runtime-smoke.sh only.
  *
  * The smoke test copies this file into mu-plugins. It keeps the stored vector
- * ids in one option, and no request leaves the machine.
+ * ids in one option, and no request leaves the machine. It also lists each
+ * request that can follow a redirect (issue 451), without its headers.
  */
 
 // A constant wins over the Connectors key, so the Connectors case leaves it out.
@@ -18,6 +19,39 @@ add_filter(
 			return $pre;
 		}
 		update_option( 'smoke_sent', 1 + (int) get_option( 'smoke_sent', 0 ) );
+		if ( isset( $args['redirection'] ) && 0 === (int) $args['redirection'] ) {
+			update_option( 'smoke_limited', 1 + (int) get_option( 'smoke_limited', 0 ) );
+		} else {
+			$followed   = (array) get_option( 'smoke_redirected', array() );
+			$followed[] = $args['method'] . ' ' . wp_parse_url( $url, PHP_URL_PATH );
+			update_option( 'smoke_redirected', $followed );
+		}
+		if ( false !== strpos( $url, '/ai/v1/chat/completions' ) ) {
+			update_option( 'smoke_chat', 1 + (int) get_option( 'smoke_chat', 0 ) );
+			return array(
+				// The AI Client needs the message of the status, as a real reply has it.
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'headers'  => array( 'content-type' => 'application/json' ),
+				'body'     => wp_json_encode(
+					array(
+						'id'      => 'fixture',
+						'choices' => array(
+							array(
+								'index'         => 0,
+								'message'       => array(
+									'role'    => 'assistant',
+									'content' => 'Fixture answer.',
+								),
+								'finish_reason' => 'stop',
+							),
+						),
+					)
+				),
+			);
+		}
 		$body    = isset( $args['body'] ) ? (string) $args['body'] : '';
 		$result  = array();
 		$vectors = (array) get_option( 'smoke_vectors', array() );

@@ -1690,9 +1690,10 @@ function skyphusion_ai_neuron_embeddings_post( $route, $token, $body ) {
 	$response = wp_remote_post(
 		$route['url'],
 		array(
-			'timeout' => 30,
-			'headers' => $headers,
-			'body'    => wp_json_encode( $body ),
+			'timeout'     => 30,
+			'redirection' => 0,
+			'headers'     => $headers,
+			'body'        => wp_json_encode( $body ),
 		)
 	);
 	if ( function_exists( 'skyphusion_ai_gateway_note' ) ) {

@@ -626,8 +626,9 @@ function skyphusion_ai_account_models_refresh() {
 		$response = wp_remote_get(
 			$url,
 			array(
-				'timeout' => 15,
-				'headers' => array(
+				'timeout'     => 15,
+				'redirection' => 0,
+				'headers'     => array(
 					'Accept'        => 'application/json',
 					'Authorization' => 'Bearer ' . $token,
 				),
@@ -1423,12 +1424,13 @@ function skyphusion_ai_model_licence_accept( $model_id, $asked ) {
 	$response = wp_remote_post(
 		$url,
 		array(
-			'timeout' => 15,
-			'headers' => array(
+			'timeout'     => 15,
+			'redirection' => 0,
+			'headers'     => array(
 				'Content-Type'  => 'application/json',
 				'Authorization' => 'Bearer ' . $token,
 			),
-			'body'    => function_exists( 'wp_json_encode' ) ? wp_json_encode( array( 'prompt' => 'agree' ) ) : '{"prompt":"agree"}',
+			'body'        => function_exists( 'wp_json_encode' ) ? wp_json_encode( array( 'prompt' => 'agree' ) ) : '{"prompt":"agree"}',
 		)
 	);
 	$failed   = function_exists( 'is_wp_error' ) && is_wp_error( $response );

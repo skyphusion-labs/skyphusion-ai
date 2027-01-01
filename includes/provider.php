@@ -215,9 +215,10 @@ function skyphusion_ai_query( $question ) {
 	$response = wp_remote_post(
 		$endpoint . '/chat/completions',
 		array(
-			'timeout' => 20,
-			'headers' => array( 'Content-Type' => 'application/json' ),
-			'body'    => wp_json_encode(
+			'timeout'     => 20,
+			'redirection' => 0,
+			'headers'     => array( 'Content-Type' => 'application/json' ),
+			'body'        => wp_json_encode(
 				array(
 					'messages' => array(
 						array(

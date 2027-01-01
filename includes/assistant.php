@@ -689,9 +689,10 @@ function skyphusion_ai_assistant_text( $prompt, $regenerate = false ) {
 	$response = wp_remote_post(
 		$url,
 		array(
-			'timeout' => 30,
-			'headers' => $spec['headers'],
-			'body'    => $spec['body'],
+			'timeout'     => 30,
+			'redirection' => 0,
+			'headers'     => $spec['headers'],
+			'body'        => $spec['body'],
 		)
 	);
 	if ( is_wp_error( $response ) ) {
@@ -1113,9 +1114,10 @@ function skyphusion_ai_assistant_safety_ok( $question ) {
 	$response = wp_remote_post(
 		$url,
 		array(
-			'timeout' => 30,
-			'headers' => $headers,
-			'body'    => wp_json_encode( $body ),
+			'timeout'     => 30,
+			'redirection' => 0,
+			'headers'     => $headers,
+			'body'        => wp_json_encode( $body ),
 		)
 	);
 	if ( is_wp_error( $response ) ) {
@@ -1789,9 +1791,10 @@ function skyphusion_ai_assistant_stream_relay( $spec ) {
 	$response = wp_remote_post(
 		$spec['url'],
 		array(
-			'timeout' => 30,
-			'headers' => $spec['headers'],
-			'body'    => $spec['body'],
+			'timeout'     => 30,
+			'redirection' => 0,
+			'headers'     => $spec['headers'],
+			'body'        => $spec['body'],
 		)
 	);
 	remove_action( $hook, 'skyphusion_ai_assistant_stream_chunk', 10 );
@@ -1807,8 +1810,9 @@ function skyphusion_ai_assistant_stream_relay( $spec ) {
 		);
 	}
 	$status = (int) wp_remote_retrieve_response_code( $response );
+	$ok     = $status >= 200 && $status < 300;
 	if ( '' !== $streamed ) {
-		if ( '' !== trim( $carry ) ) {
+		if ( $ok && '' !== trim( $carry ) ) {
 			skyphusion_ai_assistant_stream_emit( $carry, 'skyphusion_ai_assistant_stream_write_piece' );
 		}
 		return array(
@@ -1817,7 +1821,9 @@ function skyphusion_ai_assistant_stream_relay( $spec ) {
 		);
 	}
 	$raw = (string) wp_remote_retrieve_body( $response );
-	skyphusion_ai_assistant_stream_emit( $raw, 'skyphusion_ai_assistant_stream_write_piece' );
+	if ( $ok ) {
+		skyphusion_ai_assistant_stream_emit( $raw, 'skyphusion_ai_assistant_stream_write_piece' );
+	}
 	return array(
 		'raw'    => $raw,
 		'status' => $status,
@@ -1900,11 +1906,11 @@ function skyphusion_ai_assistant_stream_live( $prompt ) {
 		skyphusion_ai_neuron_record( 'text', $spec['model'], is_array( $decoded ) ? $decoded : array(), 'assistant' );
 	}
 	$text = implode( '', skyphusion_ai_assistant_stream_events( $raw ) );
-	if ( '' !== $text && function_exists( 'skyphusion_ai_prompt_cache_write' ) ) {
-		skyphusion_ai_prompt_cache_write( 'assistant', $spec['model'], $prompt, '', $text );
-	}
 	if ( '' === $text || $status < 200 || $status >= 300 ) {
 		return '';
+	}
+	if ( function_exists( 'skyphusion_ai_prompt_cache_write' ) ) {
+		skyphusion_ai_prompt_cache_write( 'assistant', $spec['model'], $prompt, '', $text );
 	}
 	return $text;
 }

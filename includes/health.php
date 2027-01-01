@@ -416,9 +416,10 @@ function skyphusion_ai_health_store_fetch( $account, $index, $token ) {
 	$response = wp_remote_request(
 		$url,
 		array(
-			'method'  => 'GET',
-			'timeout' => 15,
-			'headers' => array(
+			'method'      => 'GET',
+			'timeout'     => 15,
+			'redirection' => 0,
+			'headers'     => array(
 				'Authorization' => 'Bearer ' . $token,
 			),
 		)

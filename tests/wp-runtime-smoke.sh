@@ -137,7 +137,21 @@ if [[ "$client" == ready ]]; then
 	noted="$(wp eval-file "$root/tests/runtime-connectors.php" check)" || { printf '%s\n' "$noted"; exit 1; }
 	printf '%s\n' "$noted"
 	grep -qx 'connectors case done' <<<"$noted"
+	# The AI Client sends its own request. It is checked with the others below.
+	# The AI Client reads its key from SKYPHUSION_AI_API_KEY or from Connectors.
+	# It does not read CLOUDFLARE_API_KEY, which issue #494 covers.
+	asked="$(SKYPHUSION_AI_API_KEY=fixture-client-key wp eval-file "$root/tests/runtime-client.php" --user=smoke)" || { printf '%s\n' "$asked"; exit 1; }
+	printf '%s\n' "$asked"
+	grep -qx 'client case done' <<<"$asked"
 fi
+# No request to Cloudflare can follow a redirect (issue #451).
+followed="$(wp eval 'echo implode( ", ", (array) get_option( "smoke_redirected", array() ) );')"
+if [[ -n "$followed" ]]; then
+	printf 'These requests can follow a redirect: %s\n' "$followed" >&2
+	exit 1
+fi
+# The check above is empty if the stand-in saw nothing.
+test "$(wp eval 'echo (int) get_option( "smoke_limited", 0 );')" -gt 0
 rm -- "$site/wp-content/mu-plugins/runtime-fake-cloudflare.php"
 
 fetch_pinned "https://downloads.wordpress.org/plugin/woocommerce.$woocommerce.zip" "$scratch/woocommerce.zip" "woocommerce.$woocommerce.zip"
@@ -271,7 +285,7 @@ check_worker_requests() {
 	local script=/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workers/scripts/skyphusion-ai
 	local expected="" token="${2:-saved-token}"
 	if [[ "$client" == ready ]]; then
-		expected="GET $script/settings $token"$'\n'"DELETE $script $token"
+		expected="GET $script/settings $token redirection=0"$'\n'"DELETE $script $token redirection=0"
 	fi
 	if [[ "$(cat "$worker_log")" != "$expected" ]]; then
 		printf '%s did not remove the Worker as expected. Expected:\n%s\nSent:\n%s\n' "$1" "$expected" "$(cat "$worker_log")" >&2
