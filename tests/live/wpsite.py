@@ -284,8 +284,11 @@ def snapshot(world, index, worker='skyphusion-ai'):
 
 
 def mutating(row):
+    # A row of a cron event has no URL, so look at the kind of row first.
+    if row['ev'] != 'send':
+        return False
     u, m = row['url'], row['method']
-    if row['ev'] != 'send' or m == 'GET' or 'api.cloudflare.com' not in u:
+    if m == 'GET' or 'api.cloudflare.com' not in u:
         return False
     if '/vectorize/' in u:
         return not u.split('?')[0].endswith(('/query', '/get_by_ids'))
