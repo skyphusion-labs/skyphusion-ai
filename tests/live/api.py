@@ -9,6 +9,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import safety
+
 RESULTS = []
 LOCK = threading.Lock()
 # Set on a signal. run() and poll() then stop the groups, so that the teardown
@@ -89,6 +91,9 @@ def cf(method, path, body=None, raw=False, content_type='application/json'):
             code, out = e.code, e.read()
         except OSError as e:
             code, out = 0, str(e).encode()
+        except ValueError:
+            # The message of this error can hold a header value, so drop it.
+            raise CNM('the request was not sent: a value in it is not valid') from None
         if method == 'GET' and (code == 0 or code >= 500 or code == 429):
             time.sleep(2 ** attempt)
             continue
@@ -124,6 +129,18 @@ def inventory():
         'workers': sorted(x['id'] for x in (get('/workers/scripts') or [])),
         'gateways': gateways(),
     }
+
+
+def worker_exists(name):
+    """Read one Worker by name. Only a clear "not found" reply is a no."""
+    code, d = cf('GET', '/workers/scripts/%s/settings' % name)
+    if code == 200:
+        return True
+    errors = d.get('errors') if isinstance(d, dict) else None
+    # 10007 is the Cloudflare code for a script that is not on the account.
+    if code == 404 and errors and errors[0].get('code') == 10007:
+        return False
+    raise CNM('the read of the Worker %s gave %s' % (name, code))
 
 
 def create_index(name, dimensions, metric='cosine'):
@@ -175,6 +192,7 @@ def run(cmd, **kw):
     kw.setdefault('capture_output', True)
     kw.setdefault('text', True)
     kw.setdefault('timeout', 900)
+    kw['env'] = safety.child_env(kw.get('env'))
     return subprocess.run(cmd, **kw)
 
 

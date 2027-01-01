@@ -150,6 +150,8 @@ Set these variables:
 
 You can put the list in the file `tests/live/test-accounts.local` in place of the variable. Git ignores that file. `SKYPHUSION_LIVE_TEST_ACCOUNTS_FILE` names a different file. The run refuses an account that is not in the list. It also refuses when there is no list. Do not commit an account id.
 
+The token file holds the API token and no other text. The run refuses a colon, white space, or a control character in it. The run does not give `CLOUDFLARE_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, or `SKYPHUSION_AI_API_KEY` to the programs that it starts. Thus these variables in your shell do not change the token or the account of the run.
+
 ```bash
 python3 tests/live/run.py
 ```

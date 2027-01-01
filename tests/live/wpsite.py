@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 
 import api
+import safety
 from api import CNM, by_ids, get, poll, run, vector_ids
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +41,7 @@ class World:
     def start(self):
         run(['mysqld', '--no-defaults', '--initialize-insecure', '--datadir=%s/data' % self.work], check=True)
         with open(self.work + '/mysqld.log', 'w') as log:
-            self.mysqld = subprocess.Popen(['mysqld', '--no-defaults', '--datadir=%s/data' % self.work, '--socket=' + self.sock, '--skip-networking', '--mysqlx=OFF'], stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            self.mysqld = subprocess.Popen(['mysqld', '--no-defaults', '--datadir=%s/data' % self.work, '--socket=' + self.sock, '--skip-networking', '--mysqlx=OFF'], stdout=log, stderr=subprocess.STDOUT, env=safety.child_env(), start_new_session=True)
         if not poll(lambda: run(['mysqladmin', '--no-defaults', '--socket=' + self.sock, '-uroot', 'ping']).returncode == 0, 90, 1):
             raise CNM('mysqld did not start')
         run([self.wp_bin, 'core', 'download', '--version=' + self.wp_version, '--path=%s/wordpress' % self.work], check=True)
@@ -152,7 +153,7 @@ class Site:
         return c
 
     def serve(self):
-        env = dict(os.environ, PHP_CLI_SERVER_WORKERS='4')
+        env = safety.child_env(PHP_CLI_SERVER_WORKERS='4')
         with open(self.log + '.server', 'w') as log:
             self.server = subprocess.Popen(['php', '-S', '127.0.0.1:%d' % self.port, '-t', self.dir], stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         if not poll(lambda: self.alive(), 30, 0.5):

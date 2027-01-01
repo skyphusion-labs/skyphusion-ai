@@ -131,10 +131,12 @@ def main(argv=None):
     api.configure(account, token_file)
     try:
         base = api.inventory()
+        # The list can be in pages, so also read the Worker by its name.
+        there = api.worker_exists(WORKER)
     except CNM as e:
         print(api.redact('could not measure: the account cannot be read: %s' % e))
         return 2
-    if WORKER in base['workers']:
+    if there or WORKER in base['workers']:
         print('refused: the account has a Worker named %s. The run would replace it.' % WORKER)
         return 2
 

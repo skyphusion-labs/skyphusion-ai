@@ -14,10 +14,22 @@ LIST_FILE_VAR = 'SKYPHUSION_LIVE_TEST_ACCOUNTS_FILE'
 DEFAULT_LIST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'test-accounts.local')
 
 ID = re.compile(r'\A[0-9a-f]{32}\Z')
+TOKEN = re.compile(r'\A[A-Za-z0-9_-]+\Z')
+# The names that the plugin or the WordPress AI Client reads from the
+# environment to choose a token or an account. No child process gets them.
+CHILD_DROPS = ('CLOUDFLARE_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'SKYPHUSION_AI_API_KEY')
 
 
 class Refused(Exception):
     pass
+
+
+def child_env(base=None, **more):
+    """The environment of a child process. base is os.environ when not given."""
+    env = dict(os.environ if base is None else base, **more)
+    for name in CHILD_DROPS:
+        env.pop(name, None)
+    return env
 
 
 def test_accounts(env, default_file=DEFAULT_LIST_FILE):
@@ -55,8 +67,13 @@ def load(env, default_file=DEFAULT_LIST_FILE):
     try:
         with open(path) as f:
             token = f.read().strip()
-    except OSError:
+    except (OSError, UnicodeError):
         raise Refused('the token file cannot be read.')
     if not token:
         raise Refused('the token file is empty.')
+    # The plugin reads account-id:token as a second account.
+    if ':' in token:
+        raise Refused('the token file holds a colon. It must hold only the API token.')
+    if not TOKEN.match(token):
+        raise Refused('the token file holds white space, a control character, or another character that a token does not have.')
     return account, path
