@@ -120,6 +120,10 @@ Turn on **Publish /llms.txt for AI crawlers** when you want `/llms.txt`. The fil
 
 Save the account ID first. Then set the Workers AI API token. Connectors refuses a good token when the plugin has no account ID. Prefer **Settings, then Connectors**, when that screen exists (WordPress 7.0 and the AI Client). Or set `CLOUDFLARE_API_KEY` in the environment or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. Only the token half is sent. The plugin accepts `CLOUDFLARE_ACCOUNT_ID` from the environment, then from a PHP constant, when the setting is empty. The settings screen does not link to Connectors when that page is missing.
 
+On the Connectors screen, Connected does not mean that Cloudflare accepted the token. The check of a token that you type there tests only its form: it is not empty, it has no space, and an account ID is known. It sends no request to Cloudflare.
+
+With `CLOUDFLARE_API_KEY` set and an account ID known, that screen shows Connected, also when no token is saved there. **Remove** deletes only the saved token. The screen then says that the provider is disconnected, but Workers AI stays connected through `CLOUDFLARE_API_KEY`, and the screen shows Connected again after a reload. A token that you save there is kept, but it is not used while `CLOUDFLARE_API_KEY` is set.
+
 Put the search box in one spot with the shortcode `[cloudflare_ai_search]`. Then set placement to "Only where I place the shortcode".
 
 A published post can be stored in Cloudflare Vectorize. Press Count the posts on the settings screen to see passages, neurons, days, and stored dimensions before the first run. The count reads the posts in small steps, so a large store does not slow the screen. A post that did not change is not sent again. A password-protected post is left out. An editor can leave one post out. The embeddings daily limit does not stop the other tools. Deleting the plugin removes the saved choice and leaves the index in the Cloudflare account. The same jobs run from WP-CLI, and the commands are in docs/embed-cli.md.

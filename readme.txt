@@ -156,6 +156,10 @@ Open the Cloudflare dashboard. Go to AI Search, then your instance, then Setting
 
 Set `CLOUDFLARE_API_KEY` in the environment, or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. On WordPress 7.0 and later, Settings, then Connectors, is also available. Save the account id before you save the token there. WordPress passes that Connectors token to the skyphusion-ai provider through the AI Client. WordPress also reads the `SKYPHUSION_AI_API_KEY` environment variable or constant for that provider. The plugin does not read the Connectors option itself. The environment and the constant win over Connectors. This plugin's own option never stores the token. The Skyphusion AI screen says which source is in use. It does not show the token. It does not link to Connectors when that screen is missing.
 
+On the Connectors screen, Connected does not mean that Cloudflare accepted the token. The check of a token that you type there tests only its form: it is not empty, it has no space, and an account ID is known. It sends no request to Cloudflare.
+
+With `CLOUDFLARE_API_KEY` set and an account ID known, that screen shows Connected, also when no token is saved there. **Remove** deletes only the saved token. The screen then says that the provider is disconnected, but Workers AI stays connected through `CLOUDFLARE_API_KEY`, and the screen shows Connected again after a reload. A token that you save there is kept, but it is not used while `CLOUDFLARE_API_KEY` is set.
+
 = Do Cloudflare free plans work? =
 
 Yes. You need a Cloudflare account. The plugin fee is $0. Confirm the numbers on Cloudflare's pricing pages before you budget. These figures were on Cloudflare's pricing pages on 2027-01-01.
