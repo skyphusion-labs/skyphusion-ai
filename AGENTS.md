@@ -26,6 +26,8 @@ bash tests/assistant-a11y.sh
 
 CI job `ci` runs the endpoint test, the assistant accessibility page, and the coding-standards gate. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml). CI job `coverage` runs `php -l` on tracked PHP files. Do not rename the `coverage` job. That name is the required status check.
 
+Before each release, also run the [live tests](#live-tests).
+
 `tests/phpcs.sh` checks shipped PHP only. `tests/phpcs-baseline.txt` is the owed list. A new pair fails the gate. A higher count fails the gate. Do not raise a count to get a green run.
 
 `bash tests/php-lint.sh` lints every tracked PHP file. It can install `tests/hooks/pre-push` as `.git/hooks/pre-push`. Do not set `core.hooksPath` to `tests/hooks`. That setting would replace another local hook. Exit 0 means the files parse. Exit 1 means a file does not parse. Exit 2 means the script could not measure. Treat exit 2 as a failed run.
@@ -127,6 +129,42 @@ PLUGIN_CHECK_PLANT='includes/frontend.php:function x() { return strip_tags($_GET
 That command must exit 1 and name the planted error. Without the variable, the script must exit 0.
 
 `wp-cli` on PHP 8.5 may print a deprecation from a bundled library. That line is noise. The script uses the wordpress.org `latest.zip` file. Do not use `wp core download` for this gate.
+
+## Live tests
+
+`tests/live/` runs the plugin on temporary WordPress sites against a real Cloudflare account. Run it before each release. CI does not run it. CI runs only `tests/live/refusal_test.py`, which uses no network.
+
+The run changes the account. Use an account that holds nothing that you need. The run costs Workers AI, Vectorize, and Workers usage on that account.
+
+You need `git`, PHP, a MySQL server (`mysqld`, `mysql`, `mysqladmin`, `mysqldump`), WP-CLI, and Python 3. The account needs a `workers.dev` subdomain and no Worker with the name `skyphusion-ai`.
+
+The API token needs these account permissions: AI Gateway Read, Edit, and Run; Vectorize Read and Write; Workers AI Read and Write; Workers Scripts Read and Write; Account Settings Read.
+
+Set these variables:
+
+| Variable | Value |
+|---|---|
+| `SKYPHUSION_LIVE_ACCOUNT_ID` | The id of the test account. |
+| `SKYPHUSION_LIVE_TOKEN_FILE` | The path of a file that holds only the API token. Give the file mode 600. |
+| `SKYPHUSION_LIVE_TEST_ACCOUNTS` | The ids of the accounts that a run may change. |
+
+You can put the list in the file `tests/live/test-accounts.local` in place of the variable. Git ignores that file. `SKYPHUSION_LIVE_TEST_ACCOUNTS_FILE` names a different file. The run refuses an account that is not in the list. It also refuses when there is no list. Do not commit an account id.
+
+```bash
+python3 tests/live/run.py
+```
+
+The run tests the release zip of `HEAD`. `--ref` names a different commit. `--list` prints each group and its checks. To run some groups only, name them. A full run takes about 40 minutes.
+
+Exit 0 means that each check passed. Exit 1 means that a check failed. Exit 2 means that the run was refused, or that a check could not measure. Treat exit 2 as a failed run. Do not weaken a check that fails on a plugin defect. Report the defect.
+
+The run deletes the gateway, the indexes, and the Worker that it made, also when a check fails. At the end it reads the account again and prints what is left. A run that you stop with a signal also does this. A run that you kill with `SIGKILL` does not. Then delete its resources by hand.
+
+These variables are optional: `SKYPHUSION_LIVE_WORK` (the parent of the work folder; keep the path short), `SKYPHUSION_LIVE_WORDPRESS` (the WordPress version, default 7.2), `SKYPHUSION_LIVE_OLD_REF` (the release for the upgrade check, default `v0.9.6`), `SKYPHUSION_LIVE_WP` (the path of WP-CLI). The work folder keeps the results and the request logs. The logs hold the account id. Do not publish them.
+
+The tests do not use a browser. They do not cover a token that you save on the Connectors screen.
+
+To add a job, add a module to `tests/live/groups/`. The module needs `DEFAULT`, `CHECKS` (the title of each check), and `run(world)`. A title in `CHECKS` with no result counts as "could not measure". Set `DEFAULT = False` for a job that must run only when you name it. `Site(..., token_constant=False)` makes a site with no token in `wp-config.php`.
 
 ## Docs
 
