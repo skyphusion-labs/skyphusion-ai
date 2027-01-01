@@ -286,7 +286,7 @@ Remove the Worker on each site first, with Remove the Worker. Uninstall removes 
 
 Uninstall also deletes the settings, the events and the saved API token of each site of the network. It reads at most 1000 sites in about 20 seconds. Sites that it did not reach can keep them. If another copy of the plugin is active on a site, uninstall deletes nothing of that site.
 
-Uninstall does not see another copy that a must-use plugin loads on some of the other sites only. Those sites lose their data. In the Network Admin, the notice on the Plugins screen reads the main site only. Text and records that the plugin saved with your posts stay.
+Uninstall does not see another copy that a must-use plugin loads on some of the other sites only. Those sites lose their data. In the Network Admin, the notice on the Plugins screen always shows. Text and records that the plugin saved with your posts stay.
 
 = What if an uninstall ends with a PHP error? =
 

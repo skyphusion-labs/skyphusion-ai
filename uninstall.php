@@ -296,16 +296,19 @@ function skyphusion_ai_uninstall_error_message( $message ) {
  * @return void
  */
 function skyphusion_ai_uninstall_all_sites() {
-	if ( ! skyphusion_ai_uninstall_site_in_use() ) {
+	$in_use = skyphusion_ai_uninstall_site_in_use();
+	if ( ! $in_use ) {
 		// The token goes first, so that a failure in the other data cannot keep it.
 		skyphusion_ai_uninstall_saved_token();
 		skyphusion_ai_uninstall_site();
 	}
-	$until = microtime( true ) + 20;
-	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_other_token', $until );
+	$until  = microtime( true ) + 20;
+	$tokens = skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_other_token', $until );
 	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
 
 	$run = skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_site', $until );
+	// The limit of time can stop the second run before the first one stopped.
+	skyphusion_ai_uninstall_warn_kept( $in_use, max( $tokens['kept'], $run['kept'] ) );
 	if ( $run['all'] ) {
 		return;
 	}
@@ -316,6 +319,28 @@ function skyphusion_ai_uninstall_all_sites() {
 			$run['done']
 		)
 	);
+}
+
+/**
+ * Say that data stays because another copy of the plugin is active (issue #522).
+ *
+ * @param bool $here  Whether the site where uninstall runs kept its data.
+ * @param int  $other The number of other sites that kept their data.
+ * @return void
+ */
+function skyphusion_ai_uninstall_warn_kept( $here, $other ) {
+	if ( $here ) {
+		skyphusion_ai_uninstall_warn( __( 'Skyphusion AI: another copy of this plugin is active on this site, so uninstall kept all data of this site. This includes the saved API token, the settings and the Worker. To delete this data, delete the last copy of the plugin too.', 'skyphusion-ai' ) );
+	}
+	if ( 0 < $other ) {
+		skyphusion_ai_uninstall_warn(
+			sprintf(
+				/* translators: %d: number of sites. */
+				__( 'Skyphusion AI: another copy of this plugin is active, or can be active, on other sites. Uninstall kept all data of these sites. Number of these sites: %d. To delete this data, delete the last copy of the plugin too.', 'skyphusion-ai' ),
+				$other
+			)
+		);
+	}
 }
 
 /**
@@ -407,11 +432,13 @@ function skyphusion_ai_uninstall_warn_workers( $own ) {
  *
  * @param callable $step  The step. It runs while that site is the current one.
  * @param float    $until The time to stop, in seconds.
- * @return array{done: int, all: bool} The number of sites done, and false when the limit came first.
+ * @return array{done: int, kept: int, all: bool} The number of sites done, the number of sites
+ *                                               skipped for another copy, and false when the limit came first.
  */
 function skyphusion_ai_uninstall_other_sites( $step, $until ) {
 	$run = array(
 		'done' => 0,
+		'kept' => 0,
 		'all'  => true,
 	);
 	if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
@@ -420,6 +447,7 @@ function skyphusion_ai_uninstall_other_sites( $step, $until ) {
 	// A must-use plugin can load a copy on each site, and it is in no list.
 	$loaded = skyphusion_ai_uninstall_loaded_copy();
 	if ( '' !== $loaded && ! in_array( $loaded, skyphusion_ai_uninstall_listed_copies(), true ) ) {
+		$run['kept'] = max( 0, (int) get_sites( array( 'count' => true ) ) - 1 );
 		return $run;
 	}
 	$here = get_current_blog_id();
@@ -445,6 +473,8 @@ function skyphusion_ai_uninstall_other_sites( $step, $until ) {
 				if ( array() === skyphusion_ai_uninstall_listed_copies() ) {
 					call_user_func( $step );
 					++$run['done'];
+				} else {
+					++$run['kept'];
 				}
 			} finally {
 				restore_current_blog();

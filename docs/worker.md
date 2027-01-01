@@ -395,7 +395,7 @@ The hourly trigger goes with the Worker.
 
 While a Worker is saved, or a deploy is not confirmed, the Plugins screen shows a notice below the row of this plugin.
 WordPress shows it only while the plugin is active, so remove the Worker before you deactivate the plugin.
-In the Network Admin, the notice reads the main site only.
+In the Network Admin, the notice always shows, also when no site has a Worker. It does not read the records of the sites.
 
 When you uninstall with WP-CLI, it shows a warning if the removal is not confirmed.
 The warning gives the reason, the script name, the account id and the address.
@@ -414,6 +414,8 @@ If another copy of the plugin is active on a site, uninstall deletes nothing of 
 Its token, settings, events, Worker record and Worker stay, because the other copy uses them.
 This is the same for the site where you uninstall and for the other sites of a network.
 To delete this data, delete the last copy of the plugin too.
+When data stays for this reason, WP-CLI shows a warning for the site where you uninstall, and one warning with the number of other sites that kept their data.
+If uninstall stops at its limit, that number has only the sites that it read.
 Uninstall reads the lists of active plugins of each site, and it sees a copy that is loaded while it runs.
 If that loaded copy is not in the lists, a must-use plugin can load it on each site. Then uninstall deletes nothing on the whole network.
 Uninstall does not see a copy that a must-use plugin loads on some of the other sites only. Those sites lose their data.

@@ -400,6 +400,10 @@ check_token_deleted 'Uninstall with --deactivate and a key in the environment'
 # keep all data of the site (issues #485 and #502). The delete of the last copy removes it.
 # check_site_kept <how the plugin was deleted>
 check_site_kept() {
+	if [[ "$(grep -c 'another copy of this plugin is active on this site' "$scratch/kept.txt")" != 1 ]]; then
+		printf '%s showed no warning about the data that stays:\n%s\n' "$1" "$(cat "$scratch/kept.txt")" >&2
+		exit 1
+	fi
 	# shellcheck disable=SC2016
 	wp --skip-plugins eval '
 		$worker = get_option( "skyphusion_ai_worker" );
@@ -418,10 +422,10 @@ cp -R "$site/wp-content/plugins/skyphusion-ai" "$site/wp-content/plugins/skyphus
 wp plugin activate skyphusion-ai-copy
 save_worker
 wp eval 'wp_schedule_single_event( time() + 86400, "skyphusion_ai_embed_hidden_event" );'
-wp plugin uninstall skyphusion-ai
+wp plugin uninstall skyphusion-ai 2>"$scratch/kept.txt"
 check_site_kept 'Uninstall with another copy loaded'
 wp --skip-plugins plugin install "$scratch/skyphusion-ai.zip"
-wp --skip-plugins plugin uninstall skyphusion-ai
+wp --skip-plugins plugin uninstall skyphusion-ai 2>"$scratch/kept.txt"
 check_site_kept 'Uninstall with another copy in the list only'
 wp plugin deactivate skyphusion-ai-copy
 wp plugin uninstall skyphusion-ai-copy

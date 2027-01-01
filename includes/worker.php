@@ -1604,8 +1604,9 @@ function skyphusion_ai_worker_left_text( array $result ) {
 /**
  * Say on the Plugins screen that a Worker can outlive the plugin.
  *
- * It reads only the record and the flag of this site. It sends no request and
- * it names no account and no other site.
+ * It reads only the record and the flag of this site. The Network Admin is a screen of
+ * the main site, but the Worker can be on another site. So there it always shows, and it
+ * reads no record (issue #506). It sends no request and it names no account and no other site.
  *
  * @return void
  */
@@ -1613,7 +1614,7 @@ function skyphusion_ai_worker_plugin_row() {
 	if ( ! current_user_can( 'activate_plugins' ) || ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	if ( array() === skyphusion_ai_worker_saved() && 0 === skyphusion_ai_worker_pending() ) {
+	if ( ! is_network_admin() && array() === skyphusion_ai_worker_saved() && 0 === skyphusion_ai_worker_pending() ) {
 		return;
 	}
 	$table   = isset( $GLOBALS['wp_list_table'] ) ? $GLOBALS['wp_list_table'] : null;
