@@ -1859,6 +1859,10 @@ function skyphusion_ai_worker_cli_deploy( $args = array(), $assoc_args = array()
 	}
 	if ( class_exists( 'WP_CLI' ) ) {
 		WP_CLI::success( trim( $result['url'] . ' ' . $result['note'] ) );
+		$missing = skyphusion_ai_worker_not_applied_text();
+		if ( '' !== $missing ) {
+			WP_CLI::warning( $missing );
+		}
 	}
 }
 
@@ -2000,6 +2004,72 @@ function skyphusion_ai_worker_render_replace( $address ) {
 }
 
 /**
+ * The settings in use on this site that the assistant Worker does not apply.
+ *
+ * The list names each setting. It never holds a value.
+ *
+ * @return array<int, string> Translated labels.
+ */
+function skyphusion_ai_worker_not_applied() {
+	if ( ! function_exists( 'skyphusion_ai_assistant_config' ) ) {
+		return array();
+	}
+	$config = skyphusion_ai_assistant_config();
+	$labels = array();
+	if ( ! empty( $config['blocked'] ) ) {
+		$labels[] = __( 'Blocked topics', 'skyphusion-ai' );
+	}
+	if ( ! empty( $config['safety'] ) ) {
+		$labels[] = __( 'Check the question before answering', 'skyphusion-ai' );
+	}
+	if ( '' !== trim( (string) ( $config['rules'] ?? '' ) ) ) {
+		$labels[] = __( 'Extra instructions', 'skyphusion-ai' );
+	}
+	if ( function_exists( 'skyphusion_ai_assistant_turnstile_required' ) && skyphusion_ai_assistant_turnstile_required( $config ) ) {
+		$labels[] = __( 'Turnstile', 'skyphusion-ai' );
+	}
+	$labels[] = __( 'Daily neuron budget', 'skyphusion-ai' );
+	$cap      = function_exists( 'skyphusion_ai_tool_cap' ) ? skyphusion_ai_tool_cap( 'assistant' ) : 0;
+	if ( 0 < (int) ( $config['limit'] ?? 0 ) || 0 < $cap ) {
+		$labels[] = __( 'Daily assistant limit', 'skyphusion-ai' );
+	}
+	if ( function_exists( 'skyphusion_ai_prompt_overrides' ) && function_exists( 'skyphusion_ai_prompt_definitions' ) ) {
+		$saved    = skyphusion_ai_prompt_overrides();
+		$defaults = skyphusion_ai_prompt_definitions();
+		if ( isset( $saved['assistant'], $defaults['assistant']['default'] ) && $saved['assistant'] !== $defaults['assistant']['default'] ) {
+			$labels[] = __( 'Saved assistant prompt', 'skyphusion-ai' );
+		}
+	}
+	if ( ! empty( $config['save'] ) ) {
+		$labels[] = __( 'Save chats', 'skyphusion-ai' );
+	}
+	return $labels;
+}
+
+/**
+ * The warning about the settings that the Worker does not apply.
+ *
+ * A Worker that the site uses now has another text than a Worker that it does
+ * not use, or a Worker that is not deployed.
+ *
+ * @return string Empty when there is no such setting.
+ */
+function skyphusion_ai_worker_not_applied_text() {
+	$labels = skyphusion_ai_worker_not_applied();
+	if ( array() === $labels ) {
+		return '';
+	}
+	if ( '' !== skyphusion_ai_worker_current_url() ) {
+		/* translators: %s: a list of setting names, separated by commas. */
+		$text = __( 'The Worker does not apply these settings of this site: %s. To apply them, remove the Worker. Then the assistant runs on the site.', 'skyphusion-ai' );
+	} else {
+		/* translators: %s: a list of setting names, separated by commas. */
+		$text = __( 'A deployed Worker does not apply these settings of this site: %s. The assistant on the site applies them.', 'skyphusion-ai' );
+	}
+	return sprintf( $text, implode( ', ', $labels ) );
+}
+
+/**
  * Print the deploy and removal controls.
  *
  * @return void
@@ -2042,6 +2112,14 @@ function skyphusion_ai_worker_render() {
 		if ( '' !== $stale ) {
 			echo '<p>' . esc_html( $stale ) . '</p>';
 		}
+	}
+	// A deploy needs a public assistant. A saved Worker answers whatever the audience is.
+	$missing = '';
+	if ( '' !== $url || ( function_exists( 'skyphusion_ai_embed_assistant_public' ) && skyphusion_ai_embed_assistant_public() ) ) {
+		$missing = skyphusion_ai_worker_not_applied_text();
+	}
+	if ( '' !== $missing ) {
+		echo '<div class="notice notice-warning inline"><p>' . esc_html( $missing ) . '</p></div>';
 	}
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	echo '<input type="hidden" name="action" value="skyphusion_ai_worker_deploy" />';

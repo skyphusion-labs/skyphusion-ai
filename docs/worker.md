@@ -101,6 +101,28 @@ Deploy the Worker again to send the new values.
 A blank gateway id clears the gateway option on that deploy.
 The docs for the binding are at https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/
 
+## Settings that the Worker does not apply
+
+An assistant Worker does not apply these settings of the site:
+
+- Blocked topics and their reply.
+- The check of the question before the answer.
+- Extra instructions.
+- Turnstile.
+- The daily neuron budget.
+- The daily assistant limit.
+- A saved assistant prompt.
+- Saved chats.
+
+The Assistant Worker section of the settings screen names those that are in use on this site.
+`wp skyphusion-ai worker deploy` prints the same warning.
+To apply these settings, remove the Worker. Then the assistant runs on the site.
+
+The Worker uses fixed English messages.
+For a chat question, it does not run the `skyphusion_ai_prompt` filter.
+The site does not count the neurons that the Worker uses.
+The site can use a saved answer from its own prompt cache. The Worker has only the cache of the gateway.
+
 ## Limits
 
 The Worker refuses a request that is past a limit.

@@ -1515,6 +1515,128 @@ if (null === $worker_prev_pin) {
 $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
 unset($GLOBALS['cfais_options']['skyphusion_ai_worker_pending']);
 
+// Issue #477. The settings of the site that the Worker does not apply. The
+// warning names each one that is in use and never shows its value.
+$worker_miss_options = array('skyphusion_ai_assistant', 'skyphusion_ai_prompts', 'cfturnstile_key', 'cfturnstile_secret', 'skyphusion_ai_worker');
+$worker_miss_before = array();
+foreach ($worker_miss_options as $worker_name_of) {
+    $worker_miss_before[$worker_name_of] = $GLOBALS['cfais_options'][$worker_name_of] ?? null;
+    unset($GLOBALS['cfais_options'][$worker_name_of]);
+}
+$worker_miss_stored = $GLOBALS['cfais_stored'] ?? array();
+$GLOBALS['cfais_stored']['tool_caps'] = array('assistant' => 0);
+if (!function_exists('cfturnstile_check')) {
+    function cfturnstile_check()
+    {
+        return true;
+    }
+}
+$worker_miss_base = array('enabled' => 1, 'audience' => 'public');
+$GLOBALS['cfais_options']['skyphusion_ai_assistant'] = $worker_miss_base;
+expect('only the budget with each setting off', skyphusion_ai_worker_not_applied(), array('Daily neuron budget'));
+$worker_miss_assistant = array(
+    'Blocked topics' => array('blocked' => array('private-topic-value')),
+    'Check the question before answering' => array('safety' => 1),
+    'Extra instructions' => array('rules' => 'private-rule-value'),
+    'Daily assistant limit' => array('limit' => 5),
+    'Save chats' => array('save' => 1),
+);
+foreach ($worker_miss_assistant as $worker_label => $worker_set) {
+    $GLOBALS['cfais_options']['skyphusion_ai_assistant'] = $worker_set + $worker_miss_base;
+    expect($worker_label . ' on is named', in_array($worker_label, skyphusion_ai_worker_not_applied(), true), true);
+    expect($worker_label . ' on shows no value', strpos(skyphusion_ai_worker_not_applied_text(), 'private-'), false);
+    $GLOBALS['cfais_options']['skyphusion_ai_assistant'] = $worker_miss_base;
+    expect($worker_label . ' off is not named', in_array($worker_label, skyphusion_ai_worker_not_applied(), true), false);
+}
+$GLOBALS['cfais_stored']['tool_caps'] = array('assistant' => 7);
+expect('the tool limit also names the daily assistant limit', in_array('Daily assistant limit', skyphusion_ai_worker_not_applied(), true), true);
+unset($GLOBALS['cfais_stored']['tool_caps']);
+expect('the default tool limit names it too', in_array('Daily assistant limit', skyphusion_ai_worker_not_applied(), true), true);
+$GLOBALS['cfais_stored']['tool_caps'] = array('assistant' => 0);
+$GLOBALS['cfais_options']['cfturnstile_key'] = 'site-key';
+$GLOBALS['cfais_options']['cfturnstile_secret'] = 'secret-key';
+expect('Turnstile on is named', in_array('Turnstile', skyphusion_ai_worker_not_applied(), true), true);
+unset($GLOBALS['cfais_options']['cfturnstile_key'], $GLOBALS['cfais_options']['cfturnstile_secret']);
+expect('Turnstile off is not named', in_array('Turnstile', skyphusion_ai_worker_not_applied(), true), false);
+$GLOBALS['cfais_options']['skyphusion_ai_prompts'] = array('assistant' => 'private-prompt-value {pages} {question}');
+expect('an edited prompt is named', in_array('Saved assistant prompt', skyphusion_ai_worker_not_applied(), true), true);
+expect('an edited prompt shows no value', strpos(skyphusion_ai_worker_not_applied_text(), 'private-'), false);
+$GLOBALS['cfais_options']['skyphusion_ai_prompts'] = array('assistant' => skyphusion_ai_prompt_definitions()['assistant']['default']);
+expect('the default prompt is not named', in_array('Saved assistant prompt', skyphusion_ai_worker_not_applied(), true), false);
+unset($GLOBALS['cfais_options']['skyphusion_ai_prompts']);
+$GLOBALS['cfais_options']['skyphusion_ai_assistant'] = array('turns' => 5) + $worker_miss_base;
+expect('earlier turns are not named', skyphusion_ai_worker_not_applied(), array('Daily neuron budget'));
+
+// The screen and WP-CLI.
+$worker_miss_could = $GLOBALS['cfais_can'] ?? array();
+$GLOBALS['cfais_can']['manage_options'] = true;
+$worker_miss_screen = static function () {
+    ob_start();
+    skyphusion_ai_worker_render();
+    return (string) ob_get_clean();
+};
+$worker_miss_not_used = 'A deployed Worker does not apply these settings of this site: Daily neuron budget. The assistant on the site applies them.';
+$worker_miss_used = 'The Worker does not apply these settings of this site: Daily neuron budget. To apply them, remove the Worker. Then the assistant runs on the site.';
+expect('before a first deploy the screen warns', substr_count($worker_miss_screen(), '<div class="notice notice-warning inline"><p>' . esc_html($worker_miss_not_used) . '</p></div>'), 1);
+$GLOBALS['cfais_options']['skyphusion_ai_assistant'] = array('enabled' => 1, 'audience' => 'roles');
+expect('no Worker and no public assistant, no warning', strpos($worker_miss_screen(), 'does not apply'), false);
+$GLOBALS['cfais_options']['skyphusion_ai_assistant'] = $worker_miss_base;
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record + array('url' => 'https://skyphusion-ai.example-sub.workers.dev', 'revision' => 1);
+expect('a Worker that is not current has the second text', strpos($worker_miss_screen(), esc_html($worker_miss_not_used)) !== false, true);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = array(
+    'url' => 'https://skyphusion-ai.example-sub.workers.dev',
+    'revision' => SKYPHUSION_AI_WORKER_REVISION,
+    'site_key' => skyphusion_ai_embed_site_key(),
+    'site_url' => skyphusion_ai_worker_saved_home(),
+    'account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+);
+expect('a current Worker has the first text', strpos($worker_miss_screen(), esc_html($worker_miss_used)) !== false, true);
+
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+$GLOBALS['cfais_bodies'] = $worker_ok_bodies;
+$GLOBALS['cfais_cli_success'] = '';
+$GLOBALS['cfais_cli_warning'] = '';
+skyphusion_ai_worker_cli_deploy();
+expect('a good WP-CLI deploy keeps the success line', $GLOBALS['cfais_cli_success'], 'https://skyphusion-ai.example-sub.workers.dev');
+expect('and warns once with the list', $GLOBALS['cfais_cli_warning'], $worker_miss_used);
+$GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
+$GLOBALS['cfais_bodies'] = array_merge(array($worker_other), $worker_upload);
+$GLOBALS['cfais_cli_warning'] = '';
+skyphusion_ai_worker_cli_deploy();
+expect('a refused WP-CLI deploy gives no warning', $GLOBALS['cfais_cli_warning'], '');
+unset($GLOBALS['cfais_bodies']);
+$GLOBALS['cfais_can'] = $worker_miss_could;
+$GLOBALS['cfais_stored'] = $worker_miss_stored;
+foreach ($worker_miss_before as $worker_name_of => $worker_value) {
+    if (null === $worker_value) {
+        unset($GLOBALS['cfais_options'][$worker_name_of]);
+    } else {
+        $GLOBALS['cfais_options'][$worker_name_of] = $worker_value;
+    }
+}
+
+// Each document names each setting, with one fixed word for each.
+$worker_miss_root = dirname(__DIR__);
+$worker_miss_passage = static function ($file, $start, $end) use ($worker_miss_root) {
+    $text = (string) file_get_contents($worker_miss_root . '/' . $file);
+    $from = strpos($text, $start);
+    if (false === $from) {
+        return '';
+    }
+    $to = strpos($text, $end, $from + strlen($start));
+    return false === $to ? substr($text, $from) : substr($text, $from, $to - $from);
+};
+$worker_miss_docs = array(
+    'docs/worker.md' => $worker_miss_passage('docs/worker.md', '## Settings that the Worker does not apply', "\n## "),
+    'README.md' => $worker_miss_passage('README.md', 'An assistant Worker does not apply every setting', "\n"),
+    'readme.txt' => $worker_miss_passage('readme.txt', 'An assistant Worker does not apply every setting', "\n"),
+);
+foreach ($worker_miss_docs as $worker_file => $worker_passage) {
+    foreach (array('blocked topics', 'check of the question', 'extra instructions', 'turnstile', 'daily neuron budget', 'daily assistant limit', 'assistant prompt', 'saved chats') as $worker_word) {
+        expect($worker_file . ' says that the Worker does not apply: ' . $worker_word, false !== stripos($worker_passage, $worker_word), true);
+    }
+}
+
 // N8. WP-CLI replaces only with the address of the message.
 $worker_cli = static function (array $assoc) use ($worker_other, $worker_upload, $worker_record) {
     $GLOBALS['cfais_options']['skyphusion_ai_worker'] = $worker_record;
