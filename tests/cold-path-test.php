@@ -341,6 +341,6 @@ expect(
 );
 expect(
     'includes/provider.php asks the SAME registry helper',
-    strpos($cold_path_provider_src, 'return skyphusion_ai_client_api_key();') !== false,
+    strpos($cold_path_provider_src, 'skyphusion_ai_provider_token( skyphusion_ai_client_api_key() )') !== false,
     true
 );

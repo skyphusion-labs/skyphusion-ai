@@ -157,11 +157,13 @@ if [[ "$client" == ready ]]; then
 	printf '%s\n' "$noted"
 	grep -qx 'connectors case done' <<<"$noted"
 	# The AI Client sends its own request. It is checked with the others below.
-	# The AI Client reads its key from SKYPHUSION_AI_API_KEY or from Connectors.
-	# It does not read CLOUDFLARE_API_KEY, which issue #494 covers.
-	asked="$(SKYPHUSION_AI_API_KEY=fixture-client-key wp eval-file "$root/tests/runtime-client.php" --user=smoke)" || { printf '%s\n' "$asked"; exit 1; }
-	printf '%s\n' "$asked"
-	grep -qx 'client case done' <<<"$asked"
+	# Issue #494. The stand-in defines CLOUDFLARE_API_KEY. First with no other
+	# token, then with a different key of the AI Client.
+	for client_key in '' fixture-client-key; do
+		asked="$(env ${client_key:+SKYPHUSION_AI_API_KEY="$client_key"} "$php_bin" -d memory_limit=512M "$wp_cli" "${wp_flags[@]}" eval-file "$root/tests/runtime-client.php" --user=smoke)" || { printf '%s\n' "$asked"; exit 1; }
+		printf '%s\n' "$asked"
+		grep -qx 'client case done' <<<"$asked"
+	done
 fi
 # No request to Cloudflare can follow a redirect (issue #451).
 followed="$(wp eval 'echo implode( ", ", (array) get_option( "smoke_redirected", array() ) );')"

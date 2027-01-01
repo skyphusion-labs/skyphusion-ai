@@ -4,7 +4,8 @@
  *
  * The smoke test copies this file into mu-plugins. It keeps the stored vector
  * ids in one option, and no request leaves the machine. It also lists each
- * request that can follow a redirect (issue 451), without its headers.
+ * request that can follow a redirect (issue 451), without its headers. For a
+ * chat request it keeps the Authorization header, a dummy value (issue 494).
  */
 
 // A constant wins over the Connectors key, so the Connectors case leaves it out.
@@ -28,6 +29,8 @@ add_filter(
 		}
 		if ( false !== strpos( $url, '/ai/v1/chat/completions' ) ) {
 			update_option( 'smoke_chat', 1 + (int) get_option( 'smoke_chat', 0 ) );
+			// A dummy value (issue 494).
+			update_option( 'smoke_bearer', isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '' );
 			return array(
 				// The AI Client needs the message of the status, as a real reply has it.
 				'response' => array(
