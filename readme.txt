@@ -124,10 +124,10 @@ A plugin update, a reset or a changed setting does not change a live Worker. Aft
 
 == Screenshots ==
 
-1. Settings, then Skyphusion AI. Paste the AI Search address on the Connection tab.
-2. Visitor search on the ggc.sh demo store. Search sits at the top. The chat button is optional.
-3. A product page prints stock as plain text. SKU and status sit in the page for crawlers.
-4. Embeddings tab. Related posts and sync stay off until you choose them.
+1. Settings, then Skyphusion AI. Paste the AI Search address and the account ID. Save the account ID before you save the token on Connectors. The values shown are placeholders.
+2. Site assistant settings. It is off until you turn it on. A deployed Worker does not apply blocked topics, the safety check, extra instructions, or the daily limits.
+3. A product page prints stock as plain text when Publish WooCommerce stock is on. A new install has it off.
+4. Embeddings. Related posts stay off until you turn them on. A run sends post text to Workers AI and stores vectors in your Vectorize index.
 
 == Installation ==
 

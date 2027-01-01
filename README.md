@@ -94,23 +94,23 @@ The assistant Worker is a second public address with its own limits. See [docs/w
 
 ## Screenshots
 
-Shots from the [ggc.sh](https://ggc.sh/) demo store on plugin 0.7.0.
+Shots from a local sample store on plugin 0.9.8. The account ID and the search address are placeholders.
 
-![Settings, Skyphusion AI Connection tab](.wordpress-org/screenshot-1.png)
+![Skyphusion AI settings with placeholder search address and account ID](.wordpress-org/screenshot-1.png)
 
-*Settings, then Skyphusion AI. Paste the AI Search address here.*
+*Settings, then Skyphusion AI. Paste the AI Search address and the account ID. Save the account ID before you save the token on Connectors. The values shown are placeholders.*
 
-![Shop homepage with search bar and chat button](.wordpress-org/screenshot-2.png)
+![Site assistant settings](.wordpress-org/screenshot-2.png)
 
-*Visitor search on ggc.sh. Chat stays optional.*
+*Site assistant settings. It is off until you turn it on. A deployed Worker does not apply blocked topics, the safety check, extra instructions, or the daily limits.*
 
 ![Product page Stock block with SKU](.wordpress-org/screenshot-3.png)
 
-*A product page prints stock as plain text for crawlers.*
+*A product page prints stock as plain text when Publish WooCommerce stock is on. A new install has it off.*
 
-![Embeddings tab with Count the posts](.wordpress-org/screenshot-4.png)
+![Embeddings section with Count the posts](.wordpress-org/screenshot-4.png)
 
-*Embeddings tab. Related posts and sync stay off until you choose them.*
+*Embeddings. Related posts stay off until you turn them on. A run sends post text to Workers AI and stores vectors in your Vectorize index.*
 
 The same screen links to Workers AI, AI Gateway, and AI Search. It links to both the dashboard and the docs. Paste the account id there. The account id is 32 hex characters.
 

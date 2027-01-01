@@ -12,10 +12,10 @@ repository. They are not part of the plugin zip. `.distignore` and
 | `icon-256x256.png` | 256 by 256 |
 | `icon-128x128.png` | 128 by 128 |
 | `icon.svg` | the same mark |
-| `screenshot-1.png` | Settings, Connection tab (ggc.sh) |
-| `screenshot-2.png` | Visitor search and chat (ggc.sh) |
-| `screenshot-3.png` | Product stock text (ggc.sh) |
-| `screenshot-4.png` | Embeddings tab (ggc.sh) |
+| `screenshot-1.png` | Settings: AI Search address, account ID, AI Gateway (placeholder values) |
+| `screenshot-2.png` | Site assistant settings |
+| `screenshot-3.png` | Product stock text (local sample store) |
+| `screenshot-4.png` | Embeddings section |
 
 The banner text is the plugin name, Skyphusion AI for Cloudflare, and the line
 Workers AI, AI Gateway, and AI Search. The mark is a search result and one
