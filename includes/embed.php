@@ -760,7 +760,12 @@ function skyphusion_ai_embed_confirm_terms( $terms, $post_id, $type, $taxonomy )
 		return $terms;
 	}
 	// The cache is wrong, or a filter of the site hides the terms. Ask once more.
+	// Core cleans nothing while an import suspends invalidation, so lift that for this clean.
+	$suspended = function_exists( 'wp_suspend_cache_invalidation' ) && wp_suspend_cache_invalidation( false );
 	clean_object_term_cache( $post_id, $type );
+	if ( $suspended ) {
+		wp_suspend_cache_invalidation( true );
+	}
 	// An older error must not count against this read.
 	$wpdb->last_error = '';
 	$again            = get_the_terms( $post_id, $taxonomy );
