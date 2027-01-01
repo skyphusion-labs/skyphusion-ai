@@ -237,6 +237,8 @@ A copy, such as a staging copy, has the records of the original. With them it co
 So the plugin saves the confirmed address of the site: the host, the port and the path of the Site Address. A change from http to https is not a change of the address.
 When the address of now is not the confirmed one, the site is on hold.
 
+A site that has no index, no Worker and no record of them has nothing to protect. It confirms the new address by itself, and shows no question. This happens only on an admin screen or in Site Health, for a person who can manage the plugin, and on WP-CLI. A visitor request does not do it. The plugin reads each record from the database. One record, or one read that fails, keeps the hold. After Reset, the install id stays, so the question stays too. With the bridge of a host, the site does not confirm by itself.
+
 During the hold:
 
 - The site changes no index and no Worker at Cloudflare. This applies to each button, command, save, delete and WP-Cron event, and to Reset and uninstall.

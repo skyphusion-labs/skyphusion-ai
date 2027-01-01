@@ -17,7 +17,7 @@ if (!function_exists('get_current_blog_id')) {
 class Ho_Db extends Pl_Record_Db
 {
     private $given = array();
-    /** The reads that fail: options, records. */
+    /** The reads that fail: options, records, meta, names. */
     public $broken = '';
     public $meta_batches = 0;
     /** What another request does after this number of batches of post records. */
@@ -58,6 +58,9 @@ class Ho_Db extends Pl_Record_Db
             return $rows;
         }
         if (strpos($query, 'SELECT option_name FROM') === 0) {
+            if ('names' === $this->broken) {
+                return $this->broke();
+            }
             $rows = array();
             foreach (array_keys($GLOBALS['cfais_options']) as $name) {
                 foreach (array_slice($this->given, 0, 3) as $like) {
@@ -81,6 +84,9 @@ class Ho_Db extends Pl_Record_Db
             return array_slice(strpos($query, ' DESC ') !== false ? array_reverse($rows) : $rows, 0, $this->given[1]);
         }
         if (strpos($query, 'SELECT meta_id') === 0) {
+            if ('meta' === $this->broken) {
+                return $this->broke();
+            }
             return array_slice(array_values(array_filter($this->rows_of_meta(), function ($row) {
                 return in_array($row->meta_key, array_slice($this->given, 0, -1), true);
             })), 0, end($this->given));
@@ -854,6 +860,152 @@ $GLOBALS['wpdb'] = new class () extends Ho_Db {
 };
 expect('S3 an address that follows the request is told', array(skyphusion_ai_embed_hold_home_follows(), skyphusion_ai_embed_hold_health()['status'], strpos(skyphusion_ai_embed_hold_health()['description'], 'cannot tell a copy from its original') !== false), array(true, 'recommended', true));
 unset($_SERVER['HTTP_HOST']);
+
+// #453. A site with no index, no Worker and no record of them confirms a new address itself.
+$ho_records = array(
+    'skyphusion_ai_embed_install', 'skyphusion_ai_embed_pin', 'skyphusion_ai_embed_site', 'skyphusion_ai_worker', 'skyphusion_ai_worker_pending',
+    'skyphusion_ai_embed_moved_from', 'skyphusion_ai_embed_copied_indexes', 'skyphusion_ai_embed_check', 'skyphusion_ai_embed_cursor',
+    'skyphusion_ai_embed_schema', 'skyphusion_ai_embed_schema_pending', 'skyphusion_ai_embed_removal_from', 'skyphusion_ai_embed_removed_at',
+);
+$ho_meta_keys = array('_skyphusion_ai_embed_places', 'skyphusion_ai_embed_hash', 'skyphusion_ai_embed_parts', 'skyphusion_ai_embed_failed', 'skyphusion_ai_embed_unsent');
+$ho_row_names = array('skyphusion_ai_embed_unremoved_7', 'skyphusion_ai_embed_sent_abc_7', 'skyphusion_ai_embed_count_7');
+
+/** A site on a new address, with settings and no record of anything at Cloudflare. */
+function ho_bare()
+{
+    ho_fresh();
+    global $ho_records, $ho_row_names;
+    foreach (array_keys($GLOBALS['cfais_options']) as $name) {
+        if (in_array($name, $ho_records, true) || preg_grep('/^skyphusion_ai_embed_(unremoved|sent|count)_/', array($name))) {
+            unset($GLOBALS['cfais_options'][$name]);
+        }
+    }
+    $GLOBALS['cfais_options'][skyphusion_ai_embed_option_name()] = array('index' => 'skyphusion-ai', 'created' => 0, 'account' => '', 'account_seen' => '');
+    $GLOBALS['cfais_options']['skyphusion_ai_embed_update_check'] = SKYPHUSION_AI_VERSION . ' done';
+    $GLOBALS['cfais_embed_meta'] = array();
+    $GLOBALS['cfais_options'][skyphusion_ai_embed_confirmed_name()] = 'shop.example';
+    $GLOBALS['cfais_options']['home'] = 'https://copy.example';
+    $GLOBALS['cfais_can']['manage_options'] = true;
+    ho_next_request();
+    $GLOBALS['pl_log'] = array();
+    $GLOBALS['cfais_calls'] = 0;
+}
+
+/** The reason and the confirmed address, as the database has them. */
+function ho_answered()
+{
+    ho_next_request();
+    return array(skyphusion_ai_embed_hold_reason(), $GLOBALS['cfais_options'][skyphusion_ai_embed_confirmed_name()] ?? null);
+}
+
+function ho_notice_of_screen()
+{
+    ob_start();
+    skyphusion_ai_embed_hold_notice();
+    return ob_get_clean();
+}
+
+ho_bare();
+expect('#453 before a screen is opened the site is on hold', ho_answered(), array('address', 'shop.example'));
+$ho_shown = ho_notice_of_screen();
+expect('#453 an admin screen of a site with nothing confirms the new address and shows no notice', array($ho_shown, ho_answered(), isset($GLOBALS['cfais_options'][skyphusion_ai_embed_moved_name()]), $GLOBALS['cfais_calls']), array('', array('', 'copy.example'), false, 0));
+
+// Each record alone keeps the hold.
+$ho_cases = array();
+foreach ($ho_records as $ho_name) {
+    $ho_cases[$ho_name] = static function () use ($ho_name) {
+        $GLOBALS['cfais_options'][$ho_name] = 'x';
+    };
+}
+foreach (array('created' => 1, 'account' => str_repeat('a', 32), 'account_seen' => str_repeat('a', 32)) as $ho_key => $ho_value) {
+    $ho_cases['config ' . $ho_key] = static function () use ($ho_key, $ho_value) {
+        $GLOBALS['cfais_options'][skyphusion_ai_embed_option_name()][$ho_key] = $ho_value;
+    };
+}
+foreach ($ho_meta_keys as $ho_key) {
+    $ho_cases['meta ' . $ho_key] = static function () use ($ho_key) {
+        $GLOBALS['cfais_embed_meta'][7][$ho_key] = '1';
+    };
+}
+foreach ($ho_row_names as $ho_name) {
+    $ho_cases['row ' . $ho_name] = static function () use ($ho_name) {
+        $GLOBALS['cfais_options'][$ho_name] = '1';
+    };
+}
+$ho_cases['a config that is not an array'] = static function () {
+    $GLOBALS['cfais_options'][skyphusion_ai_embed_option_name()] = 'broken';
+};
+$ho_cases['a record that does not unserialize'] = static function () {
+    $GLOBALS['cfais_options']['skyphusion_ai_embed_pin'] = false;
+};
+$ho_wrong = array();
+foreach ($ho_cases as $ho_label => $ho_set) {
+    ho_bare();
+    $ho_set();
+    $ho_shown = ho_notice_of_screen();
+    if (array('address', 'shop.example') !== ho_answered() || false === strpos($ho_shown, 'notice')) {
+        $ho_wrong[] = $ho_label;
+    }
+}
+expect('#453 each record alone keeps the hold', array(count($ho_cases), $ho_wrong), array(26, array()));
+
+// A failed read holds, and nothing is written.
+$ho_wrong = array();
+foreach (array('options', 'meta', 'names') as $ho_broken) {
+    ho_bare();
+    skyphusion_ai_embed_hold_reason();
+    $GLOBALS['wpdb']->broken = $ho_broken;
+    skyphusion_ai_embed_hold_self_confirm();
+    $GLOBALS['wpdb']->broken = '';
+    if (array('address', 'shop.example') !== ho_answered()) {
+        $ho_wrong[] = $ho_broken;
+    }
+}
+expect('#453 a failed read of each query keeps the hold and writes nothing', $ho_wrong, array());
+
+ho_bare();
+$GLOBALS['wpdb'] = new class () extends Ho_Db {
+    public function get_results($query)
+    {
+        $rows = parent::get_results($query);
+        foreach ($rows as $row) {
+            if (skyphusion_ai_embed_confirmed_name() === ($row->option_name ?? '')) {
+                $row->option_value = 'shop.example';
+            }
+        }
+        return $rows;
+    }
+};
+ho_notice_of_screen();
+ho_next_request();
+expect('#453 a value that is not read back leaves the hold', skyphusion_ai_embed_hold_reason(), 'address');
+
+// Only for a person who can manage the plugin.
+ho_bare();
+unset($GLOBALS['cfais_can']['manage_options']);
+ho_notice_of_screen();
+skyphusion_ai_embed_hold_tests(array());
+skyphusion_ai_embed_hold_health();
+expect('#453 a request with no such person writes nothing', ho_answered(), array('address', 'shop.example'));
+
+ho_bare();
+expect('#453 Site Health of a site with nothing has no test to show', array(skyphusion_ai_embed_hold_tests(array()), ho_answered()), array(array(), array('', 'copy.example')));
+ho_bare();
+expect('#453 the Site Health result confirms too', array(skyphusion_ai_embed_hold_health()['status'], ho_answered()), array('recommended', array('', 'copy.example')));
+ho_bare();
+$GLOBALS['cfais_cli_log'] = array();
+skyphusion_ai_embed_hold_cli_state();
+expect('#453 embed status on WP-CLI confirms', array(in_array('embed_hold=none', $GLOBALS['cfais_cli_log'], true), ho_answered()), array(true, array('', 'copy.example')));
+ho_bare();
+expect('#453 a command on WP-CLI is not stopped', array(skyphusion_ai_embed_hold_cli_stops(), ho_answered()), array(false, array('', 'copy.example')));
+
+// With the bridge of a host the rule reads nothing. The constant needs its own process.
+$ho_code = 'define("ABSPATH", "/"); define("SKYPHUSION_AI_CF_BRIDGE", true);'
+    . ' function skyphusion_worker_call() {} function add_action() {} function add_filter() {}'
+    . ' $wpdb = new class () { public $options = "o"; public function prepare() { echo "read "; return ""; } public function get_results() { return array(); } };'
+    . ' require $argv[1] . "/includes/embed.php";'
+    . ' skyphusion_ai_embed_hold_self_confirm(); echo "end";';
+expect('#453 with the bridge of a host nothing is read', shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($ho_code) . ' ' . escapeshellarg(dirname(__DIR__)) . ' 2>&1'), 'end');
 
 // The state for the tests that come after this one.
 $GLOBALS['wpdb'] = $ho_db;
