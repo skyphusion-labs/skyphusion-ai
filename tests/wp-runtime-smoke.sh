@@ -13,15 +13,34 @@ port="${SKYPHUSION_RUNTIME_PORT:-8091}"
 address="http://127.0.0.1:$port"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/skyphusion-runtime.XXXXXX")"
 server=""
+# The logs hold only fixture values. This filter is a second guard: it removes a
+# bearer value and the value of a secret in a query before a line is printed.
+redact() {
+	sed -E -e 's/([Bb]earer )[^[:space:]"]+/\1[redacted]/g' \
+		-e 's/((token|key|nonce|password|pwd)=)[^&[:space:]"]+/\1[redacted]/g'
+}
+print_logs() {
+	local log
+	for log in "$scratch/server.log" "$scratch/wordpress/wp-content/debug.log"; do
+		if [[ -f "$log" ]]; then
+			printf -- '--- last lines of %s ---\n' "${log##*/}" >&2
+			tail -n 40 "$log" | redact >&2
+		fi
+	done
+}
 cleanup() {
+	local status=$?
 	if [[ -n "$server" ]]; then
 		kill "$server" 2>/dev/null || true
 		wait "$server" 2>/dev/null || true
 	fi
+	# Each failed run shows the logs, also a check that stops with exit.
+	if [[ "$status" != 0 ]]; then
+		print_logs || true
+	fi
 	rm -r -- "$scratch"
 }
 trap cleanup EXIT
-trap 'tail -40 "$scratch/server.log" "$scratch/wordpress/wp-content/debug.log" 2>/dev/null || true' ERR
 
 fetch() {
 	curl --fail --silent --show-error --location --retry 2 --max-time 90 "$1" -o "$2"
@@ -200,10 +219,27 @@ wp eval '
 product_id="$(wp eval 'echo wc_get_product_id_by_sku( "RUNTIME-FIXTURE-1" );')"
 [[ "$product_id" =~ ^[1-9][0-9]*$ ]]
 
+# Another program can use the port. PHP needs a moment to find that and to stop,
+# so kill -0 right after the start proves nothing. A file with a random name
+# does: only the server of this run can give it (issue #441).
+proof="smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n').txt"
+printf '%s' "$proof" >"$site/$proof"
 "$php_bin" -d memory_limit=512M -S "127.0.0.1:$port" -t "$site" >"$scratch/server.log" 2>&1 &
 server=$!
-kill -0 "$server"
-curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 "$address/" -o /dev/null
+answer=""
+for _ in $(seq 50); do
+	kill -0 "$server" 2>/dev/null || break
+	answer="$(curl --silent --max-time 5 "$address/$proof")" && break
+	sleep 0.2
+done
+if [[ "$answer" != "$proof" ]]; then
+	# Give PHP time to write the cause to its log.
+	sleep 1
+	printf 'Could not measure: the server of this run does not answer on port %s. Set SKYPHUSION_RUNTIME_PORT to a free port.\n' "$port" >&2
+	exit 2
+fi
+rm -- "$site/$proof"
+curl --fail --silent --show-error "$address/" -o /dev/null
 
 for bundle in twentytwentyone.2.5 twentytwentyfour.1.4; do
 	theme="${bundle%.*.*}"
