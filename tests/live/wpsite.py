@@ -30,9 +30,22 @@ class World:
         self.work, self.sha, self.prefix = work, sha, prefix
         self.sock = work + '/s.sock'
         self.wp_bin = os.environ.get('SKYPHUSION_LIVE_WP') or shutil.which('wp')
+        # wp() changes the folder, so a relative path must not stay.
+        if self.wp_bin and os.sep in self.wp_bin:
+            self.wp_bin = os.path.abspath(self.wp_bin)
         self.wp_version = os.environ.get('SKYPHUSION_LIVE_WORDPRESS', '7.2')
         self.mysqld = None
         self.sites = []
+
+    def wp(self, args, **kw):
+        """Run WP-CLI in the work folder.
+
+        WP-CLI looks for wp-cli.local.yml and wp-cli.yml from its folder upward,
+        and stops at the first one. The empty file here is that one.
+        """
+        with open(self.work + '/wp-cli.yml', 'w'):
+            pass
+        return run([self.wp_bin] + list(args), cwd=self.work, **kw)
 
     def archive(self, name, ref):
         """The release zip of a ref, as work/<name>.zip."""
@@ -44,7 +57,7 @@ class World:
             self.mysqld = subprocess.Popen(['mysqld', '--no-defaults', '--datadir=%s/data' % self.work, '--socket=' + self.sock, '--skip-networking', '--mysqlx=OFF'], stdout=log, stderr=subprocess.STDOUT, env=safety.child_env(), start_new_session=True)
         if not poll(lambda: run(['mysqladmin', '--no-defaults', '--socket=' + self.sock, '-uroot', 'ping']).returncode == 0, 90, 1):
             raise CNM('mysqld did not start')
-        run([self.wp_bin, 'core', 'download', '--version=' + self.wp_version, '--path=%s/wordpress' % self.work], check=True)
+        self.wp(['core', 'download', '--version=' + self.wp_version, '--path=%s/wordpress' % self.work], check=True)
         self.archive('new', self.sha)
 
     def sql(self, q):
@@ -102,7 +115,7 @@ class Site:
             f.write("$table_prefix='wp_';\nif(!defined('ABSPATH'))define('ABSPATH',__DIR__.'/');\nrequire_once ABSPATH.'wp-settings.php';\n")
 
     def wp(self, *args, ok=True, stdin=None):
-        r = run([self.w.wp_bin, '--path=' + self.dir, '--url=' + self.url] + list(args), input=stdin)
+        r = self.w.wp(['--path=' + self.dir, '--url=' + self.url] + list(args), input=stdin)
         if ok and r.returncode:
             raise CNM('%s: wp %s: %s %s' % (self.name, api.head(' '.join(args), 80), api.tail(r.stdout, 300), api.tail(r.stderr, 300)))
         return r.stdout + (r.stderr if r.returncode else '')

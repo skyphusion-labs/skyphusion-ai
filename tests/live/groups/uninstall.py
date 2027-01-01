@@ -53,7 +53,7 @@ if(preg_match('/^wp_(safe_)?remote_(get|post|head|request)$/',$n)||('send'===$n&
 
 def full(site, *args):
     """The exit code of one WP-CLI command, with its output and its warnings."""
-    r = sh([site.w.wp_bin, '--path=' + site.dir, '--url=' + site.url] + list(args))
+    r = site.w.wp(['--path=' + site.dir, '--url=' + site.url] + list(args))
     return r.returncode, r.stdout + r.stderr
 
 

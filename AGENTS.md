@@ -150,7 +150,7 @@ Set these variables:
 
 You can put the list in the file `tests/live/test-accounts.local` in place of the variable. Git ignores that file. `SKYPHUSION_LIVE_TEST_ACCOUNTS_FILE` names a different file. The run refuses an account that is not in the list. It also refuses when there is no list. Do not commit an account id.
 
-The token file holds the API token and no other text. The run refuses a colon, white space, or a control character in it. The run does not give `CLOUDFLARE_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, or `SKYPHUSION_AI_API_KEY` to the programs that it starts. Thus these variables in your shell do not change the token or the account of the run.
+The token file holds the API token and no other text. The run refuses a colon, white space, or a control character in it. The run does not give `CLOUDFLARE_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, or `SKYPHUSION_AI_API_KEY` to the programs that it starts. Thus these variables in your shell do not change the token or the account of the run. WP-CLI in the run also reads no configuration file or package of yours, and no `wp-cli.yml` or `wp-cli.local.yml` above the work folder.
 
 ```bash
 python3 tests/live/run.py
@@ -162,7 +162,7 @@ Exit 0 means that each check passed. Exit 1 means that a check failed. Exit 2 me
 
 The run deletes the gateway, the indexes, and the Worker that it made, also when a check fails. At the end it reads the account again and prints what is left. A run that you stop with a signal also does this. A run that you kill with `SIGKILL` does not. Then delete its resources by hand.
 
-These variables are optional: `SKYPHUSION_LIVE_WORK` (the parent of the work folder; keep the path short), `SKYPHUSION_LIVE_WORDPRESS` (the WordPress version, default 7.2), `SKYPHUSION_LIVE_OLD_REF` (the release for the upgrade check, default `v0.9.6`), `SKYPHUSION_LIVE_WP` (the path of WP-CLI). The work folder keeps the results and the request logs. The logs hold the account id and the `workers.dev` address of the account. For a reply with a status of 300 or more, they hold up to 300 characters of the reply, also of a reply of the Worker. Do not publish them.
+These variables are optional: `SKYPHUSION_LIVE_WORK` (the parent of the work folder; keep the path short), `SKYPHUSION_LIVE_WORDPRESS` (the WordPress version, default 7.2), `SKYPHUSION_LIVE_OLD_REF` (the release for the upgrade check, default `v0.9.6`), `SKYPHUSION_LIVE_WP` (the path of WP-CLI). The work folder keeps the results and the request logs. The logs hold the account id and the `workers.dev` address of the account. For a reply with a status of 300 or more, they hold the whole reply, also a reply of the Worker. Do not publish them.
 
 The tests do not use a browser. The `uninstall` group saves a token in the option of the Connectors screen, as WordPress does. No group uses that screen.
 

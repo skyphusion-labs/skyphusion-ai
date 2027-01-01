@@ -69,7 +69,10 @@ add_action(
 				$row['mutation'] = $sent['result']['mutationId'];
 			}
 			if ( $row['status'] >= 300 ) {
-				$row['body'] = substr( (string) wp_remote_retrieve_body( $response ), 0, 300 );
+				// The whole body. A cut here can end inside an account id or a
+				// workers.dev name, and api.redact() does not find a part of one.
+				// The runner cuts after it redacts: api.head() and api.tail().
+				$row['body'] = (string) wp_remote_retrieve_body( $response );
 			}
 		}
 		skyphusion_live_row( $row );

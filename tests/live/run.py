@@ -150,7 +150,7 @@ def main(argv=None):
     parent = os.environ.get('SKYPHUSION_LIVE_WORK') or None
     if parent:
         os.makedirs(parent, exist_ok=True)
-    work = tempfile.mkdtemp(prefix='sai-live-', dir=parent)
+    work = os.path.abspath(tempfile.mkdtemp(prefix='sai-live-', dir=parent))
     w = World(work, sha, 'live-' + secrets.token_hex(3))
     if len(w.sock) > 103:
         os.rmdir(work)
