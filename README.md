@@ -36,7 +36,7 @@ Deactivating the plugin clears its WordPress cron jobs and keeps its settings an
 4. Choose the search box, the keyboard search, and the chat button. Save again.
 5. Open **Check the connection**. Enter a product name or SKU. Press **Check search**. Add the public product URL to match one exact page. Leave both fields blank to check reachability.
 
-Search-only setup needs no Workers AI token. The search box uses the public endpoint only. Add a Workers AI token when you enable a feature that needs it.
+Search-only setup needs no Workers AI token. The search box uses the public endpoint only. Add a Workers AI token when you enable a feature that needs it. Then save the account ID first, and set the token after it. Connectors refuses a good token when the plugin has no account ID.
 
 ### Before the first crawl (new WooCommerce store)
 
@@ -118,7 +118,7 @@ Leave the gateway blank to call `api.cloudflare.com` directly. Set a gateway id 
 
 Turn on **Publish /llms.txt for AI crawlers** when you want `/llms.txt`. The file is llms.txt at the home address. A file of that name in another folder is not served. The file names the site, the home URL, and the AI Search address when set. It is off by default. It does not edit posts.
 
-Set the Workers AI API token. Prefer **Settings, then Connectors**, when that screen exists (WordPress 7.0 and the AI Client). Or set `CLOUDFLARE_API_KEY` in the environment or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. Only the token half is sent. The plugin accepts `CLOUDFLARE_ACCOUNT_ID` from the environment, then from a PHP constant, when the setting is empty. The settings screen does not link to Connectors when that page is missing.
+Save the account ID first. Then set the Workers AI API token. Connectors refuses a good token when the plugin has no account ID. Prefer **Settings, then Connectors**, when that screen exists (WordPress 7.0 and the AI Client). Or set `CLOUDFLARE_API_KEY` in the environment or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. Only the token half is sent. The plugin accepts `CLOUDFLARE_ACCOUNT_ID` from the environment, then from a PHP constant, when the setting is empty. The settings screen does not link to Connectors when that page is missing.
 
 Put the search box in one spot with the shortcode `[cloudflare_ai_search]`. Then set placement to "Only where I place the shortcode".
 

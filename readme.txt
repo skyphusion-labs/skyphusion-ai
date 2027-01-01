@@ -116,7 +116,7 @@ A plugin update, a reset or a changed setting does not change a live Worker. Aft
 3. In WordPress, open Settings, then Skyphusion AI. Paste that address.
 4. Open Check the connection. Enter a known product name or SKU. Press Check search. You can add the public product URL to match one exact page.
 
-Search-only setup needs no Workers AI token. It uses the public endpoint only. Add the account id and Workers AI token when you enable a feature that needs them.
+Search-only setup needs no Workers AI token. It uses the public endpoint only. Add the account id and Workers AI token when you enable a feature that needs them. Save the account id first, then the token. On WordPress 7.0 and later, Connectors refuses a good token when the plugin has no account id.
 
 Before the first crawl on a new WooCommerce store:
 
@@ -154,7 +154,7 @@ Open the Cloudflare dashboard. Go to AI Search, then your instance, then Setting
 
 = Where does the API token go? =
 
-Set `CLOUDFLARE_API_KEY` in the environment, or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. On WordPress 7.0 and later, Settings, then Connectors, is also available. WordPress passes that Connectors token to the skyphusion-ai provider through the AI Client. WordPress also reads the `SKYPHUSION_AI_API_KEY` environment variable or constant for that provider. The plugin does not read the Connectors option itself. The environment and the constant win over Connectors. This plugin's own option never stores the token. The Skyphusion AI screen says which source is in use. It does not show the token. It does not link to Connectors when that screen is missing.
+Set `CLOUDFLARE_API_KEY` in the environment, or as a PHP constant. You can put the account id in front of the token as `account-id:api-token`. On WordPress 7.0 and later, Settings, then Connectors, is also available. Save the account id before you save the token there. WordPress passes that Connectors token to the skyphusion-ai provider through the AI Client. WordPress also reads the `SKYPHUSION_AI_API_KEY` environment variable or constant for that provider. The plugin does not read the Connectors option itself. The environment and the constant win over Connectors. This plugin's own option never stores the token. The Skyphusion AI screen says which source is in use. It does not show the token. It does not link to Connectors when that screen is missing.
 
 = Do Cloudflare free plans work? =
 

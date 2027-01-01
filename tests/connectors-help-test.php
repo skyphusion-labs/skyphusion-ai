@@ -74,6 +74,15 @@ expect(
 	true
 );
 
+// Issue #475: Connectors refuses a good token with no account ID, so the order is stated.
+foreach (array('absent' => $absent, 'present' => $present) as $which => $help) {
+	expect(
+		$which . ' help says to save the account ID before the token',
+		strpos( $help, 'Save the account ID before you save the token on Connectors.' ) !== false,
+		true
+	);
+}
+
 $settings_php = (string) file_get_contents( dirname( __DIR__ ) . '/includes/settings.php' );
 expect(
 	'the workers section calls the help helper',
