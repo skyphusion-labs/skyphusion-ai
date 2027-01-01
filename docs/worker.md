@@ -22,7 +22,9 @@ It embeds the question with `@cf/baai/bge-large-en-v1.5`.
 It reads the Vectorize index on your account.
 It does not call your site between those two steps.
 
-The assistant streams the answer from those pages.
+The Worker sends the text model the question and the titles of those pages.
+It does not send the text of the pages.
+Then it streams the answer.
 When no page of this site matches the question, the Worker answers "No page on this site matches that question."
 It does not call the text model for that answer.
 The embedding call and the rate limit still apply.
@@ -163,7 +165,7 @@ See [Search results](../README.md#search-results).
 
 The member search call needs the site secret.
 That call returns the page list and no answer.
-A chat answer needs no secret. It also lists up to five pages that it used.
+A chat answer needs no secret. It also lists up to five pages that match.
 Your site sends that secret.
 Cloudflare stores it as a secret binding.
 Each upload that Cloudflare accepts carries a new secret.

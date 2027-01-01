@@ -87,6 +87,10 @@ expect(
     false
 );
 
+// Issue #476. The assistant sends page titles, not page text.
+expect('External services does not claim stored passages', strpos($es_section, 'stored passages that answer it'), false);
+expect('External services names the page titles', strpos($es_section, 'titles of the pages') !== false, true);
+
 // Issue #286. The Worker reads the visitor address, so the Workers block must
 // say so, and must not let the rate limit pass as a spend cap.
 $es_worker = (string) file_get_contents($es_root . '/worker/index.js');

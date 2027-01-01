@@ -22,13 +22,13 @@ The plugin fee is $0. It talks to Cloudflare services only. The plugin sends not
 
 Visitors get a search box. They can also open keyboard search with Ctrl+K or Command+K. You can turn on a chat button. The chat button is off until you turn it on.
 
-WordPress and WooCommerce get a provider on the WordPress AI Client. The provider id is `skyphusion-ai`. It covers text, vision, JSON, tools, images, and speech. Open Settings, then Connectors. Save the API token there. This plugin does not store the token.
+WordPress and WooCommerce get a provider on the WordPress AI Client. The provider id is `skyphusion-ai`. It covers text, vision, JSON, tools, images, and speech. First save the account id on the Skyphusion AI screen. Then open Settings, then Connectors, and save the API token there. Connectors refuses a good token until the account id is saved. This plugin does not store the token.
 
-Set the account id on the Skyphusion AI screen. Add a gateway id only when Workers AI calls should go through AI Gateway. Leave it blank to call api.cloudflare.com. The screen links to Workers AI, AI Gateway, and AI Search.
+Add a gateway id only when Workers AI calls should go through AI Gateway. Leave it blank to call api.cloudflare.com. The screen links to Workers AI, AI Gateway, and AI Search.
 
 One switch prints an AI Search answer above WordPress and WooCommerce search results. The switch is off until you turn it on. Errors stay off the page.
 
-Optional tools stay off until you turn them on. Embeddings go into your Vectorize index. Related pages and member search use those vectors. A site assistant can answer from stored pages. An hourly job can fill empty alt text and empty SEO descriptions. Translation and internal-link suggestions are available. The plugin registers four read-only abilities for agents. See docs/search-ability.md. This plugin does not open an MCP server.
+Optional tools stay off until you turn them on. Embeddings go into your Vectorize index. Related pages and member search use those vectors. A site assistant can find the pages that match a question. It answers with the titles of those pages as context. An hourly job can fill empty alt text and empty SEO descriptions. Translation and internal-link suggestions are available. The plugin registers four read-only abilities for agents. See docs/search-ability.md. This plugin does not open an MCP server.
 
 = For a WooCommerce shop =
 
@@ -82,7 +82,7 @@ What is sent and when: the visitor's browser sends the search words or the chat 
 
 What it is: the AI models that write, read images, make images, speak, translate and make embeddings. Host: api.cloudflare.com.
 
-What is sent and when: the plugin sends a request only when a feature that you turned on needs a model, or when an admin or another plugin calls the AI Client with the provider skyphusion-ai. The request contains the prompt for that job. That can be a prompt from another plugin, a site assistant question and the stored passages that answer it, the post title and up to 6000 characters of post text for an empty SEO description, an image for empty alt text, text to translate, text to speak, or post passages for embeddings. The request also carries the account id and the API token. The plugin also reads the list of models on the account when it needs that list. It keeps the list for 12 hours. A failed read waits 10 minutes before the next try. That request sends the account id and the API token only.
+What is sent and when: the plugin sends a request only when a feature that you turned on needs a model, or when an admin or another plugin calls the AI Client with the provider skyphusion-ai. The request contains the prompt for that job. That can be a prompt from another plugin, a site assistant question with the titles of the pages that match it and the earlier turns of that chat, and your extra instructions when the site gives the answer, the post title and up to 6000 characters of post text for an empty SEO description, an image for empty alt text, text to translate, text to speak, or post passages for embeddings. The request also carries the account id and the API token. The plugin also reads the list of models on the account when it needs that list. It keeps the list for 12 hours. A failed read waits 10 minutes before the next try. That request sends the account id and the API token only.
 
 = Cloudflare AI Gateway =
 
@@ -114,7 +114,7 @@ What is sent and when: only when embeddings are on. When a published post is sav
 
 = Cloudflare Workers =
 
-What it is: an optional assistant Worker that answers from the stored pages. Host: api.cloudflare.com for the deploy, and your own address on workers.dev for the Worker.
+What it is: an optional assistant Worker that finds the matching pages and answers with their titles as context. Host: api.cloudflare.com for the deploy, and your own address on workers.dev for the Worker.
 
 What is sent and when: when an admin deploys or removes the Worker from the settings screen or with WP-CLI, or uninstalls the plugin. When private posts are included, the plugin also reads the Worker settings, as written under Cloudflare Vectorize. The removal sends the account id, the token and the script name. The deploy sends the Worker code, the site address, the model id, the index name and a new shared secret, which Cloudflare stores as a secret binding. The deploy also sends the gateway id, the dynamic route, and the cache choice. After the deploy, the visitor's browser sends the question, the earlier turns of that chat and the site address without the scheme to the Worker. The Worker calls the site once each hour with the shared secret to ask for the next empty text. When the saved Worker is current for this site, a member search also sends the search words to the Worker, and your site sends the shared secret with them.
 
@@ -180,7 +180,7 @@ Set `CLOUDFLARE_API_KEY` in the environment, or as a PHP constant. You can put t
 
 = Do Cloudflare free plans work? =
 
-Yes. You need a Cloudflare account. The plugin fee is $0. Confirm the numbers on Cloudflare's pricing pages before you budget. These figures match the 0.7.0 notes.
+Yes. You need a Cloudflare account. The plugin fee is $0. Confirm the numbers on Cloudflare's pricing pages before you budget. These figures were on Cloudflare's pricing pages on 2027-01-01.
 
 Workers AI: both Workers Free and Workers Paid include 10,000 neurons a day. The count resets at 00:00 UTC. On Workers Free, past 10,000 neurons the next Workers AI call fails until the next day. There is no overage price on Free. On Workers Paid, past 10,000 neurons you pay $0.011 per 1,000 neurons. Some models need a paid billing method even when neurons remain.
 
@@ -218,7 +218,9 @@ The settings screen lists searches that found no page. The words stay in this si
 
 = Can the site answer from its own pages? =
 
-The site assistant is off until you turn it on. You can deploy an assistant Worker from this screen, or with `wp skyphusion-ai worker deploy`. A blank address keeps the PHP call and streams the answer. The page does not show the token. A saved address streams from the Worker when that Worker was deployed by this version or a later one, for the present Site Address. The Worker finds the pages in one step. When no page matches, it says so and does not call the text model. When it cannot search, it says so and gives no answer. A live Worker does this only after you deploy it again. It asks the site each hour for the next empty text. The site writes that text. It answers from the stored pages and lists those pages. Signed-in people with one capability can ask. You can open it to every visitor instead. The chat button stays as it is. A saved chat needs the visitor to agree. An IP address is not stored. A deployed Worker reads the visitor's IP address and gives it to Cloudflare Workers rate limiting on your account for 60 seconds. It does not write it to storage or to a log. The rate limit is not a spend cap. The assistant on your site stops when the daily neuron budget is spent. It can also stop at its own daily limit. That limit does not stop the other tools. Zero means this job has no limit of its own. A deployed Worker is outside that budget and has no daily limit. Place `[skyphusion_ai_assistant]` on a page.
+In part. The site assistant finds the pages that match a question and lists them. It sends the text model the question and the titles of those pages. It does not send the text of the pages. So an answer can hold facts that are not on your site. Check the listed pages.
+
+The site assistant is off until you turn it on. You can deploy an assistant Worker from this screen, or with `wp skyphusion-ai worker deploy`. A blank address keeps the PHP call and streams the answer. The page does not show the token. A saved address streams from the Worker when that Worker was deployed by this version or a later one, for the present Site Address. The Worker finds the pages in one step. When no page matches, it says so and does not call the text model. When it cannot search, it says so and gives no answer. A live Worker does this only after you deploy it again. It asks the site each hour for the next empty text. The site writes that text. Signed-in people with one capability can ask. You can open it to every visitor instead. The chat button stays as it is. A saved chat needs the visitor to agree. An IP address is not stored. A deployed Worker reads the visitor's IP address and gives it to Cloudflare Workers rate limiting on your account for 60 seconds. It does not write it to storage or to a log. The rate limit is not a spend cap. The assistant on your site stops when the daily neuron budget is spent. It can also stop at its own daily limit. That limit does not stop the other tools. Zero means this job has no limit of its own. A deployed Worker is outside that budget and has no daily limit. Place `[skyphusion_ai_assistant]` on a page.
 
 = Who can see a match from the stored pages? =
 
