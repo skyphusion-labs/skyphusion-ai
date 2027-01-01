@@ -1202,13 +1202,16 @@ $worker_uninstall_dies = static function ($case) {
     return array('died' => 0 !== $code) + (is_array($result) ? $result : array('calls' => array('did not run'), 'options' => array('did not run')));
 };
 $worker_token = 'connectors_ai_skyphusion_ai_api_key';
-foreach (array('load_dies' => 0, 'require_dies' => 0, 'removal_dies' => 1, 'network_load_dies' => 0, 'network_require_dies' => 0) as $worker_case => $worker_count) {
+foreach (array('load_dies' => 0, 'old_marker_load_dies' => 0, 'require_dies' => 0, 'removal_dies' => 1, 'network_load_dies' => 0, 'network_require_dies' => 0) as $worker_case => $worker_count) {
     $worker_ran = $worker_uninstall_dies($worker_case);
     expect('#467 ' . $worker_case . ': the request ends and the saved token is deleted', array($worker_ran['died'], in_array($worker_token, $worker_ran['options'], true), $worker_ran['tokens'] ?? array()), array(true, false, array()));
     expect('#467 ' . $worker_case . ': the late delete makes no call and reads no token', array(count($worker_ran['calls']), $worker_ran['token_reads'] ?? null), array($worker_count, 0));
     expect('#467 ' . $worker_case . ': the Worker record stays', in_array('skyphusion_ai_worker', $worker_ran['options'], true), true);
     expect('#467 ' . $worker_case . ': a marker is left by the load only', in_array('skyphusion_ai_uninstall_load', $worker_ran['options'], true), str_ends_with($worker_case, 'load_dies'));
 }
+// Issue #496. After more than one day the classes load again, so the error can come back. The docs say so.
+$worker_ran = $worker_uninstall_dies('old_marker_load_dies');
+expect('#496 a late second try ends with the error and saves a new marker', array($worker_ran['died'], $worker_ran['marker_saves'] ?? null), array(true, array(false)));
 $worker_ran = $worker_uninstall_dies('network_require_dies');
 expect('#467 the late delete ends on the site where it started', array($worker_ran['token_deletes'] ?? 0, $worker_ran['blog'] ?? 0), array(3, 1));
 $worker_ran = $worker_uninstall_dies('loaded_dies');
@@ -1279,6 +1282,14 @@ foreach (array(
     'flag_only' => array('The plugin could not read the Worker', $worker_no_address),
     'unconfirmed' => array('The reply from Cloudflare did not confirm the delete.', $worker_no_address),
     'network_held' => array('The site is on hold,', $worker_account),
+    // Issue #505. No account id and no address is saved, and the account has no such Worker.
+    'flag_missing' => array('The Worker is not on this Cloudflare account.', $worker_no_address),
+    'empty_record_missing' => array('The Worker is not on this Cloudflare account.', $worker_no_address),
+    // Issue #504. The warning shows a host name only.
+    'address_path' => array('The plugin could not read the Worker', str_replace('skyphusion-ai.example-sub', 'a', $worker_account)),
+    'address_plain_path' => array('The plugin could not read the Worker', str_replace('skyphusion-ai.example-sub', 'a', $worker_account)),
+    'address_host' => array('The plugin could not read the Worker', $worker_no_address),
+    'address_percent' => array('The plugin could not read the Worker', $worker_no_address),
 ) as $worker_case => list($worker_why, $worker_where)) {
     $worker_ran = $worker_uninstall_run($worker_case);
     $worker_text = $worker_ran['warnings'][0] ?? '';
@@ -1289,7 +1300,7 @@ foreach (array(
 // A record with other text in it. No part of it is shown.
 $worker_text = $worker_uninstall_run('bad_record')['warnings'][0] ?? '';
 expect('#478 a damaged record shows no part of itself', array(str_contains($worker_text, 'not confirmed'), str_contains($worker_text, 'evil.example'), str_contains($worker_text, 'uninstall-saved-token')), array(true, false, false));
-foreach (array('ours', 'loaded', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
+foreach (array('ours', 'record_missing', 'old_record_missing', 'flag_ours', 'no_worker_missing', 'loaded', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('#478 ' . $worker_case . ': no warning, and the delete finishes', array($worker_ran['warnings'] ?? null, array_values(array_diff($worker_ran['options'], array('connectors_ai_skyphusion_ai_api_key')))), array(array(), array()));
 }
@@ -1298,6 +1309,7 @@ $worker_lines = $worker_ran['warnings'] ?? array();
 expect('#478 a network names at most 20 Workers, then gives the number of the rest', array(count($worker_lines), count(preg_grep('/^Skyphusion AI: site \d+ of this network had a saved Worker, skyphusion-ai\. /', $worker_lines)), str_contains(end($worker_lines) ?: '', 'also had a saved Worker: 5. ')), array(21, 20, true));
 expect('#478 a line gives the account and the address of that site', str_contains($worker_lines[2] ?? '', 'site 4 of') && str_contains($worker_lines[2] ?? '', 'Cloudflare account: ' . str_repeat('c', 32) . '. Address: https://skyphusion-ai.site-4.workers.dev. '), true);
 expect('#478 a flag alone and a damaged record give no account and no address', array(str_contains($worker_lines[0] ?? '', 'account: not saved. Address: not saved.'), str_contains($worker_lines[1] ?? '', 'account: not saved. Address: not saved.')), array(true, true));
+expect('#504 a line shows no other text of a saved address', array(str_contains($worker_lines[3] ?? '', ' Address: https://a.workers.dev. Look for it'), str_contains($worker_lines[4] ?? '', ' Address: not saved. Look for it')), array(true, true));
 expect('#478 no line holds a token, and no request is sent for another site', array(preg_match('/uninstall-s/', implode(' ', $worker_lines)), count($worker_ran['calls'])), array(0, 2));
 expect('#478 the notice is on the row of this plugin', in_array('after_plugin_row_' . basename(dirname(__DIR__)) . '/skyphusion-ai.php', $worker_ran['hooks'] ?? array(), true), true);
 
