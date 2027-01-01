@@ -29,7 +29,11 @@ add_filter(
 		if ( false !== strpos( $url, '/ai/v1/chat/completions' ) ) {
 			update_option( 'smoke_chat', 1 + (int) get_option( 'smoke_chat', 0 ) );
 			return array(
-				'response' => array( 'code' => 200 ),
+				// The AI Client needs the message of the status, as a real reply has it.
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
 				'headers'  => array( 'content-type' => 'application/json' ),
 				'body'     => wp_json_encode(
 					array(
