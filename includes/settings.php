@@ -368,14 +368,16 @@ function skyphusion_ai_connectors_available() {
  * @return string HTML for wp_kses. The URL is already escaped when present.
  */
 function skyphusion_ai_workers_token_help( $connectors_available, $connectors_url = '' ) {
+	// The Connectors check needs the account ID, so the order matters (issue #475).
+	$order = ' ' . __( 'Save the account ID before you save the token on Connectors. Connectors refuses a good token when the plugin has no account ID.', 'skyphusion-ai' );
 	if ( $connectors_available && is_string( $connectors_url ) && '' !== $connectors_url ) {
 		return sprintf(
 			/* translators: %s is the URL of the WordPress Connectors settings screen. */
 			__( 'WordPress and WooCommerce call Workers AI through the AI Client. The provider id is <code>skyphusion-ai</code>. The plugin reads the API token from the <code>CLOUDFLARE_API_KEY</code> environment variable first. It then tries a PHP constant of the same name. It then uses the token saved in <a href="%s">Settings, then Connectors</a>, which WordPress passes to the provider through the AI Client. The plugin does not read that saved option itself. A token in the environment or in a constant overrides the saved one. This screen does not store the token.', 'skyphusion-ai' ),
 			esc_url( $connectors_url )
-		);
+		) . $order;
 	}
-	return __( 'WordPress and WooCommerce call Workers AI through the AI Client when that package is loaded. The provider id is <code>skyphusion-ai</code>. Set the API token with the <code>CLOUDFLARE_API_KEY</code> environment variable. A PHP constant of the same name also works. WordPress 7.0 and later can save the token under Settings, then Connectors. This screen does not store the token.', 'skyphusion-ai' );
+	return __( 'WordPress and WooCommerce call Workers AI through the AI Client when that package is loaded. The provider id is <code>skyphusion-ai</code>. Set the API token with the <code>CLOUDFLARE_API_KEY</code> environment variable. A PHP constant of the same name also works. WordPress 7.0 and later can save the token under Settings, then Connectors. This screen does not store the token.', 'skyphusion-ai' ) . $order;
 }
 
 /**
