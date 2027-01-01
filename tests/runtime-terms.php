@@ -75,6 +75,17 @@ $smoke_drop( $id );
 skyphusion_ai_embed_reconcile( array( skyphusion_ai_embed_load( $id ) ) );
 $smoke_check( 'include: a reconcile keeps a post whose terms core did not read', $smoke_held( $id ) );
 
+// An import suspends cache invalidation. The cached empty list is there before it does (issue #448).
+wp_cache_flush();
+$id = $smoke_post( $smoke_news );
+skyphusion_ai_embed_sync_post( skyphusion_ai_embed_load( $id ) );
+$smoke_drop( $id );
+$smoke_was = wp_suspend_cache_invalidation( true );
+skyphusion_ai_embed_reconcile( array( skyphusion_ai_embed_load( $id ) ) );
+$smoke_after = wp_suspend_cache_invalidation( $smoke_was );
+$smoke_check( 'include: a reconcile keeps that post while cache invalidation is suspended', $smoke_held( $id ) );
+$smoke_check( 'and the reconcile leaves invalidation suspended', true === $smoke_after );
+
 $smoke_config( 'exclude' );
 wp_cache_flush();
 $id = $smoke_post( $smoke_news );
