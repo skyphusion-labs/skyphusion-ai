@@ -6052,8 +6052,12 @@ function skyphusion_ai_embed_reconcile( $posts ) {
 			}
 			continue;
 		}
-		$keep = $included && '' !== $text;
-		if ( $keep || ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
+		if ( ! skyphusion_ai_embed_may_be_held( $post_id ) ) {
+			continue;
+		}
+		// The same rule as in a save: a post that is not public leaves while an assistant Worker is live.
+		if ( $included && '' !== $text
+			&& ( skyphusion_ai_embed_is_public( $post_id ) || 'live' !== skyphusion_ai_embed_private_rule() ) ) {
 			continue;
 		}
 		// A post with no text keeps the place of another site too: one rule for each removal here.
