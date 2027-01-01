@@ -468,16 +468,11 @@ if [[ "$client" == ready ]]; then
 	failed_uninstall 'Failed uninstall' 1 yes "$address"
 	second_uninstall 'Failed uninstall' "$address"
 
-	# MEASURE ONCE: the question that WP-CLI can ask first. This goes before review.
-	for answer in n y; do
-		wp plugin install "$scratch/skyphusion-ai.zip" --force >/dev/null
-		save_worker
-		wp option delete skyphusion_ai_uninstall_load || true
-		status=0
-		WP_CLI_ERROR_RERUN=prompt wp plugin uninstall skyphusion-ai <<<"$answer" || status=$?
-		wp eval 'echo "MEASURED answer '"$answer"' status '"$status"' token ", false === get_option( "connectors_ai_skyphusion_ai_api_key" ) ? "deleted" : "saved", " plugin ", is_dir( WP_PLUGIN_DIR . "/skyphusion-ai" ) ? "installed" : "gone", "\n";'
-	done
-	wp plugin is-installed skyphusion-ai && wp plugin uninstall skyphusion-ai
+	# In a terminal WP-CLI first asks to run the command again. Here the answer is no.
+	wp plugin install "$scratch/skyphusion-ai.zip"
+	save_worker
+	WP_CLI_ERROR_RERUN=prompt failed_uninstall 'Failed uninstall with a question' 255 yes "$address" <<<n
+	second_uninstall 'Failed uninstall with a question' "$address"
 	cp "$scratch/base.php" "$base"
 
 	# The plugin is loaded here, so its classes are too. The removal of the Worker ends the request.
