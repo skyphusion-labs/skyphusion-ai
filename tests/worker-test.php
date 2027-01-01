@@ -1217,6 +1217,14 @@ foreach (array('once' => 1, 'network_once' => 3) as $worker_case => $worker_coun
     $worker_ran = $worker_uninstall_dies($worker_case);
     expect('#467 ' . $worker_case . ': after a normal delete the late one does nothing', array($worker_ran['died'], $worker_ran['token_deletes'] ?? null), array(false, $worker_count));
 }
+// The error handler of WordPress runs first. WP-CLI exits in it, and a page load does not.
+foreach (array('handler_exit_load_dies' => 1, 'network_handler_exit_load_dies' => 3, 'handler_exit_require_dies' => 1, 'handler_page_load_dies' => 1, 'handler_retry_load_dies' => 2) as $worker_case => $worker_count) {
+    $worker_ran = $worker_uninstall_dies($worker_case);
+    expect('#467 ' . $worker_case . ': the saved token is deleted and the message does not change', array($worker_ran['died'], in_array($worker_token, $worker_ran['options'], true), $worker_ran['tokens'] ?? array(), $worker_ran['error_message'] ?? null), array(true, false, array(), 'the first error'));
+    expect('#467 ' . $worker_case . ': the delete runs again only after an error in it', array($worker_ran['token_deletes'] ?? null, $worker_ran['token_reads'] ?? null, $worker_ran['calls']), array($worker_count, 0, array()));
+}
+$worker_ran = $worker_uninstall_dies('handler_page_once');
+expect('#467 after a normal delete the error handler deletes nothing', array($worker_ran['token_deletes'] ?? null, $worker_ran['error_message'] ?? null), array(1, 'the first error'));
 $worker_ran = $worker_uninstall_run('credentials_throw');
 expect('#467 an error in the credentials check does not stop the delete', array($worker_ran['calls'], $worker_ran['options']), array(array(), array()));
 

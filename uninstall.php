@@ -21,6 +21,9 @@ $skyphusion_ai_worker_left = array();
 if ( $skyphusion_ai_only_copy ) {
 	// A class or a file that does not load can end the request. The saved token goes then too.
 	register_shutdown_function( 'skyphusion_ai_uninstall_late_tokens' );
+	// The error handler of WordPress runs before that function, and WP-CLI exits in it.
+	// This filter runs in the handler, before the exit. The lowest priority runs first.
+	add_filter( 'wp_php_error_message', 'skyphusion_ai_uninstall_error_message', PHP_INT_MIN );
 	require_once __DIR__ . '/skyphusion-ai.php';
 	skyphusion_ai_uninstall_load_token();
 	$skyphusion_ai_worker_left = skyphusion_ai_worker_uninstall();
@@ -250,8 +253,10 @@ function skyphusion_ai_uninstall_saved_token() {
 /**
  * Delete the saved API token when the request ends before the normal delete of it.
  *
- * PHP calls this at the end of the request. It runs only when no other copy of the
- * plugin is loaded. It sends no request and it does not read the token.
+ * PHP calls this at the end of the request, and the error handler of WordPress can
+ * call it before that. It runs only when no other copy of the plugin is loaded. It
+ * sends no request and it does not read the token. A second call does nothing, but
+ * when an error stopped the first call, the second one tries again.
  *
  * @return void
  */
@@ -261,6 +266,23 @@ function skyphusion_ai_uninstall_late_tokens() {
 	}
 	skyphusion_ai_uninstall_saved_token();
 	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', microtime( true ) + 20 );
+	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
+}
+
+/**
+ * Delete the saved API token while WordPress prepares its message about a PHP error.
+ *
+ * @param string $message The message. It does not change.
+ * @return string
+ */
+function skyphusion_ai_uninstall_error_message( $message ) {
+	try {
+		skyphusion_ai_uninstall_late_tokens();
+	} catch ( \Throwable $error ) {
+		// The owner must see the first error and not this one.
+		unset( $error );
+	}
+	return $message;
 }
 
 /**
