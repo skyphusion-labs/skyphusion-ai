@@ -24,56 +24,95 @@ if ( $skyphusion_ai_only_copy ) {
 	skyphusion_ai_worker_uninstall();
 }
 
-wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
-wp_clear_scheduled_hook( 'skyphusion_ai_embed_step_event' );
-wp_clear_scheduled_hook( 'skyphusion_ai_embed_removal_event' );
-wp_clear_scheduled_hook( 'skyphusion_ai_embed_hidden_event' );
+/**
+ * Delete the data of this plugin on the current site, without the saved API token.
+ *
+ * It sends no request and it reads no setting. Post meta stays, as written in the docs.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_site() {
+	wp_clear_scheduled_hook( 'skyphusion_ai_backfill_hourly' );
+	wp_clear_scheduled_hook( 'skyphusion_ai_embed_step_event' );
+	wp_clear_scheduled_hook( 'skyphusion_ai_embed_removal_event' );
+	wp_clear_scheduled_hook( 'skyphusion_ai_embed_hidden_event' );
+	delete_option( 'skyphusion_ai_settings' );
+	delete_option( 'cloudflare_ai_search_settings' );
+	delete_option( 'skyphusion_ai_db_version' );
+	delete_option( 'skyphusion_ai_search_outcomes' );
+	delete_option( 'skyphusion_ai_neurons' );
+	delete_option( 'skyphusion_ai_vectorize' );
+	delete_option( 'skyphusion_ai_embed_note_due' );
+	delete_option( 'skyphusion_ai_embed_estimate' );
+	delete_option( 'skyphusion_ai_embed_count' );
+	delete_option( 'skyphusion_ai_embed_install' );
+	delete_option( 'skyphusion_ai_embed_pin' );
+	delete_option( 'skyphusion_ai_embed_cursor' );
+	delete_option( 'skyphusion_ai_embed_check' );
+	delete_option( 'skyphusion_ai_embed_update_check' );
+	delete_option( 'skyphusion_ai_embed_step_lock' );
+	delete_option( 'skyphusion_ai_embed_removal_lock' );
+	delete_option( 'skyphusion_ai_embed_schema' );
+	delete_option( 'skyphusion_ai_embed_schema_pending' );
+	delete_option( 'skyphusion_ai_embed_site' );
+	delete_option( 'skyphusion_ai_embed_copy_clearing' );
+	delete_option( 'skyphusion_ai_embed_moved_from' );
+	delete_option( 'skyphusion_ai_embed_copied_indexes' );
+	delete_option( 'skyphusion_ai_gateway_down' );
+	delete_option( 'skyphusion_ai_gateway_down_run' );
+	delete_option( 'skyphusion_ai_insights' );
+	delete_option( 'skyphusion_ai_assistant' );
+	delete_option( 'skyphusion_ai_member' );
+	delete_option( 'skyphusion_ai_worker' );
+	delete_option( 'skyphusion_ai_worker_pending' );
+	delete_option( 'skyphusion_ai_worker_deploy.lock' );
+	delete_option( 'skyphusion_ai_assistant_chats' );
+	delete_option( 'skyphusion_ai_backfill' );
+	delete_option( 'skyphusion_ai_prompts' );
+	delete_option( 'skyphusion_ai_prompt_last' );
+	delete_option( 'skyphusion_ai_activity' );
+	delete_option( 'skyphusion_ai_model_licences' );
+	delete_option( 'skyphusion_ai_embed_removed_at' );
+	delete_option( 'skyphusion_ai_embed_removal_from' );
+	delete_option( 'skyphusion_ai_uninstall_load' );
+	delete_transient( 'skyphusion_ai_write_next' );
+	delete_transient( 'skyphusion_ai_link_linked' );
+	delete_transient( 'skyphusion_ai_models' );
+	delete_transient( 'skyphusion_ai_embed_store_status' );
+	delete_transient( 'skyphusion_ai_assistant_last' );
+	delete_transient( 'cfais_lead_calls' );
+	skyphusion_ai_uninstall_prefixed_rows();
+	skyphusion_ai_uninstall_approval();
+	// The address that the hold compares goes last.
+	delete_option( 'skyphusion_ai_embed_confirmed_site' );
+}
 
-delete_option( 'skyphusion_ai_settings' );
-delete_option( 'cloudflare_ai_search_settings' );
-delete_option( 'skyphusion_ai_db_version' );
-delete_option( 'skyphusion_ai_search_outcomes' );
-delete_option( 'skyphusion_ai_neurons' );
-delete_option( 'skyphusion_ai_vectorize' );
-delete_option( 'skyphusion_ai_embed_note_due' );
-delete_option( 'skyphusion_ai_embed_estimate' );
-delete_option( 'skyphusion_ai_embed_count' );
-delete_option( 'skyphusion_ai_embed_install' );
-delete_option( 'skyphusion_ai_embed_pin' );
-delete_option( 'skyphusion_ai_embed_cursor' );
-delete_option( 'skyphusion_ai_embed_check' );
-delete_option( 'skyphusion_ai_embed_update_check' );
-delete_option( 'skyphusion_ai_embed_step_lock' );
-delete_option( 'skyphusion_ai_embed_removal_lock' );
-delete_option( 'skyphusion_ai_embed_schema' );
-delete_option( 'skyphusion_ai_embed_schema_pending' );
-delete_option( 'skyphusion_ai_embed_site' );
-delete_option( 'skyphusion_ai_embed_confirmed_site' );
-delete_option( 'skyphusion_ai_embed_copy_clearing' );
-delete_option( 'skyphusion_ai_embed_moved_from' );
-delete_option( 'skyphusion_ai_embed_copied_indexes' );
-delete_option( 'skyphusion_ai_gateway_down' );
-delete_option( 'skyphusion_ai_gateway_down_run' );
-delete_option( 'skyphusion_ai_insights' );
-delete_option( 'skyphusion_ai_assistant' );
-delete_option( 'skyphusion_ai_member' );
-delete_option( 'skyphusion_ai_worker' );
-delete_option( 'skyphusion_ai_worker_pending' );
-delete_option( 'skyphusion_ai_worker_deploy.lock' );
-delete_option( 'skyphusion_ai_assistant_chats' );
-delete_option( 'skyphusion_ai_backfill' );
-delete_option( 'skyphusion_ai_prompts' );
-delete_option( 'skyphusion_ai_prompt_last' );
-delete_option( 'skyphusion_ai_activity' );
-delete_option( 'skyphusion_ai_model_licences' );
-delete_option( 'skyphusion_ai_embed_removed_at' );
-delete_option( 'skyphusion_ai_embed_removal_from' );
-delete_option( 'skyphusion_ai_uninstall_load' );
-delete_transient( 'skyphusion_ai_write_next' );
-delete_transient( 'skyphusion_ai_link_linked' );
-delete_transient( 'skyphusion_ai_models' );
-delete_transient( 'skyphusion_ai_embed_store_status' );
-delete_transient( 'skyphusion_ai_assistant_last' );
+/**
+ * Take the approval of this plugin for its own connector out of the saved approvals.
+ *
+ * The approvals of other plugins, and of this plugin for other connectors, stay.
+ *
+ * @return void
+ */
+function skyphusion_ai_uninstall_approval() {
+	$own      = __DIR__ . '/skyphusion-ai.php';
+	$basename = plugin_basename( $own );
+	// Another loaded copy can have the same name in the list. Then the approval is that of the other copy.
+	if ( defined( 'SKYPHUSION_AI_FILE' )
+		&& wp_normalize_path( SKYPHUSION_AI_FILE ) !== wp_normalize_path( $own )
+		&& plugin_basename( SKYPHUSION_AI_FILE ) === $basename ) {
+		return;
+	}
+	$approvals = get_option( 'wpai_connector_approvals', array() );
+	if ( ! is_array( $approvals ) || ! isset( $approvals[ $basename ] ) || ! is_array( $approvals[ $basename ] ) || ! array_key_exists( 'skyphusion-ai', $approvals[ $basename ] ) ) {
+		return;
+	}
+	unset( $approvals[ $basename ]['skyphusion-ai'] );
+	if ( array() === $approvals[ $basename ] ) {
+		unset( $approvals[ $basename ] );
+	}
+	update_option( 'wpai_connector_approvals', $approvals );
+}
 
 /**
  * Let WordPress give the token saved in Settings, then Connectors to the provider.
@@ -174,12 +213,14 @@ function skyphusion_ai_uninstall_prefixed_rows() {
 
 	$rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WordPress has no API for enumerating these plugin-owned keys.
 		$wpdb->prepare(
-			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
+			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
 			$wpdb->esc_like( 'skyphusion_ai_embed_count_' ) . '%',
 			$wpdb->esc_like( 'skyphusion_ai_embed_unremoved_' ) . '%',
 			$wpdb->esc_like( 'skyphusion_ai_embed_sent_' ) . '%',
 			$wpdb->esc_like( '_transient_skyphusion_ai_' ) . '%',
-			$wpdb->esc_like( '_transient_timeout_skyphusion_ai_' ) . '%'
+			$wpdb->esc_like( '_transient_timeout_skyphusion_ai_' ) . '%',
+			$wpdb->esc_like( '_transient_cfais_lead_' ) . '%',
+			$wpdb->esc_like( '_transient_timeout_cfais_lead_' ) . '%'
 		)
 	);
 	foreach ( (array) $rows as $name ) {
@@ -217,49 +258,63 @@ function skyphusion_ai_uninstall_late_tokens() {
 		return;
 	}
 	skyphusion_ai_uninstall_saved_token();
-	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token' );
+	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', microtime( true ) + 20 );
 }
 
 /**
- * Remove the prefixed rows and the saved API token of this site and, on a
- * network, of the other sites.
+ * Delete the data and the saved API token of this site and, on a network, of
+ * the other sites.
  *
- * @param bool $delete_token False when another active copy uses the token.
+ * The tokens of the other sites go before their other data, so that the limit
+ * of time cuts the settings and not the tokens.
+ *
+ * @param bool $delete_token False when another active copy uses the token of this site.
  * @return void
  */
 function skyphusion_ai_uninstall_all_sites( $delete_token ) {
-	// The token goes first, so that a failure in the rows cannot keep it.
+	// The token goes first, so that a failure in the other data cannot keep it.
 	if ( $delete_token ) {
 		skyphusion_ai_uninstall_saved_token();
 	}
-	skyphusion_ai_uninstall_prefixed_rows();
-	skyphusion_ai_uninstall_other_sites(
-		static function () use ( $delete_token ) {
-			if ( $delete_token ) {
-				skyphusion_ai_uninstall_saved_token();
-			}
-			skyphusion_ai_uninstall_prefixed_rows();
-		}
-	);
+	skyphusion_ai_uninstall_site();
+	$until = microtime( true ) + 20;
+	// Each other site has its own check for another copy, so $delete_token does not count here.
+	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', $until );
 	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
+
+	$run = skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_site', $until );
+	if ( $run['all'] || ! class_exists( 'WP_CLI', false ) || ! is_callable( array( 'WP_CLI', 'warning' ) ) ) {
+		return;
+	}
+	WP_CLI::warning(
+		sprintf(
+			/* translators: %d: number of sites. */
+			__( 'Skyphusion AI: uninstall stopped at its limit of 1000 sites or about 20 seconds. Number of other sites that it cleaned: %d. The remaining sites can keep their settings, events and saved API token.', 'skyphusion-ai' ),
+			$run['done']
+		)
+	);
 }
 
 /**
  * Do one step on each other site of the network. Without a network it does nothing.
  *
- * It reads at most 1000 sites and stops after about 20 seconds. It sends no
- * request.
+ * It reads at most 1000 sites and stops at the given time. It sends no request.
+ * It skips a site where another copy of this plugin is active.
  *
- * @param callable $step The step. It runs while that site is the current one.
- * @return void
+ * @param callable $step  The step. It runs while that site is the current one.
+ * @param float    $until The time to stop, in seconds.
+ * @return array{done: int, all: bool} The number of sites done, and false when the limit came first.
  */
-function skyphusion_ai_uninstall_other_sites( $step ) {
+function skyphusion_ai_uninstall_other_sites( $step, $until ) {
+	$run = array(
+		'done' => 0,
+		'all'  => true,
+	);
 	if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
-		return;
+		return $run;
 	}
-	$here  = get_current_blog_id();
-	$until = microtime( true ) + 20;
-	for ( $offset = 0; $offset < 1000; $offset += 100 ) {
+	$here = get_current_blog_id();
+	for ( $offset = 0; $offset <= 1000; $offset += 100 ) {
 		$sites = get_sites(
 			array(
 				'fields'  => 'ids',
@@ -272,19 +327,48 @@ function skyphusion_ai_uninstall_other_sites( $step ) {
 			if ( (int) $site === $here ) {
 				continue;
 			}
-			if ( $until <= microtime( true ) ) {
-				return;
+			if ( 1000 === $offset || $until <= microtime( true ) ) {
+				$run['all'] = false;
+				return $run;
 			}
 			switch_to_blog( (int) $site );
 			try {
-				call_user_func( $step );
+				if ( ! skyphusion_ai_uninstall_other_copy( (int) $site ) ) {
+					call_user_func( $step );
+					++$run['done'];
+				}
 			} finally {
 				restore_current_blog();
 			}
 		}
 		if ( 100 > count( $sites ) ) {
-			return;
+			break;
 		}
 	}
+	return $run;
+}
+
+/**
+ * Whether another copy of this plugin is active on a site of the network.
+ *
+ * That copy uses the settings and the token of the site. This reads only the two
+ * lists of active plugins. An entry without a file does not count.
+ *
+ * @param int $site Site id. It is the current site when this runs.
+ * @return bool
+ */
+function skyphusion_ai_uninstall_other_copy( $site ) {
+	$details = get_site( $site );
+	$network = get_network_option( $details ? (int) $details->network_id : null, 'active_sitewide_plugins', array() );
+	$active  = get_option( 'active_plugins', array() );
+	$entries = array_merge( is_array( $active ) ? $active : array(), is_array( $network ) ? array_keys( $network ) : array() );
+	$own     = array( WP_UNINSTALL_PLUGIN, plugin_basename( __DIR__ . '/skyphusion-ai.php' ) );
+	foreach ( array_filter( $entries, 'is_string' ) as $entry ) {
+		$entry = wp_normalize_path( $entry );
+		if ( str_ends_with( $entry, '/skyphusion-ai.php' ) && ! in_array( $entry, $own, true ) && file_exists( WP_PLUGIN_DIR . '/' . $entry ) ) {
+			return true;
+		}
+	}
+	return false;
 }
 skyphusion_ai_uninstall_all_sites( $skyphusion_ai_only_copy );
