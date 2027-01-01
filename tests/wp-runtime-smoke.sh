@@ -393,6 +393,39 @@ SKYPHUSION_AI_API_KEY=fixture-env-token wp plugin uninstall skyphusion-ai --deac
 check_worker_requests 'Uninstall with --deactivate and a key in the environment' env-token
 check_token_deleted 'Uninstall with --deactivate and a key in the environment'
 
+# Another copy of the plugin is active in a second folder. The first delete has that copy
+# loaded. In the second one it is only in the list of active plugins. Each delete must
+# keep all data of the site (issues #485 and #502). The delete of the last copy removes it.
+# check_site_kept <how the plugin was deleted>
+check_site_kept() {
+	# shellcheck disable=SC2016
+	wp --skip-plugins eval '
+		$worker = get_option( "skyphusion_ai_worker" );
+		if ( "fixture-saved-token" !== get_option( "connectors_ai_skyphusion_ai_api_key" ) || ! is_array( get_option( "skyphusion_ai_settings" ) ) || empty( $worker["account_id"] ) || ! wp_next_scheduled( "skyphusion_ai_embed_hidden_event" ) ) {
+			WP_CLI::error( "Uninstall must keep the data of a site where another copy is active." );
+		}
+	'
+	if [[ -s "$worker_log" ]]; then
+		printf '%s sent a request for the Worker of another copy:\n%s\n' "$1" "$(cat "$worker_log")" >&2
+		exit 1
+	fi
+	printf '%s: the site kept its data\n' "$1"
+}
+wp plugin install "$scratch/skyphusion-ai.zip"
+cp -R "$site/wp-content/plugins/skyphusion-ai" "$site/wp-content/plugins/skyphusion-ai-copy"
+wp plugin activate skyphusion-ai-copy
+save_worker
+wp eval 'wp_schedule_single_event( time() + 86400, "skyphusion_ai_embed_hidden_event" );'
+wp plugin uninstall skyphusion-ai
+check_site_kept 'Uninstall with another copy loaded'
+wp --skip-plugins plugin install "$scratch/skyphusion-ai.zip"
+wp --skip-plugins plugin uninstall skyphusion-ai
+check_site_kept 'Uninstall with another copy in the list only'
+wp plugin deactivate skyphusion-ai-copy
+wp plugin uninstall skyphusion-ai-copy
+check_worker_requests 'Uninstall of the last copy'
+check_token_deleted 'Uninstall of the last copy'
+
 # An uninstall can end with a PHP error that no catch can stop. WP-CLI then exits
 # in the error handler of WordPress. The saved token must be gone after that
 # first uninstall, and the second one must complete (issue #467). Before

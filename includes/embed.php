@@ -760,7 +760,12 @@ function skyphusion_ai_embed_confirm_terms( $terms, $post_id, $type, $taxonomy )
 		return $terms;
 	}
 	// The cache is wrong, or a filter of the site hides the terms. Ask once more.
+	// Core cleans nothing while an import suspends invalidation, so lift that for this clean.
+	$suspended = function_exists( 'wp_suspend_cache_invalidation' ) && wp_suspend_cache_invalidation( false );
 	clean_object_term_cache( $post_id, $type );
+	if ( $suspended ) {
+		wp_suspend_cache_invalidation( true );
+	}
 	// An older error must not count against this read.
 	$wpdb->last_error = '';
 	$again            = get_the_terms( $post_id, $taxonomy );
@@ -6826,12 +6831,18 @@ function skyphusion_ai_embed_cli_retry( $assoc_args = array() ) {
 	// The screen reads the record of the last run. It no longer says that posts
 	// failed after a retry that stored the last of them.
 	$cursor = skyphusion_ai_embed_cursor();
-	if ( 'retried' === $result['state'] && 0 < $waited + $result['retried'] && 'failed' === $cursor['state']
-		&& 0 === skyphusion_ai_embed_tally_all( skyphusion_ai_embed_config() )['failed']
-		&& array() === skyphusion_ai_embed_pending_removals() ) {
-		$cursor['state']  = 'done';
-		$cursor['failed'] = 0;
-		skyphusion_ai_embed_cursor_save( $cursor );
+	if ( 'retried' === $result['state'] && 0 < $waited + $result['retried'] && 'failed' === $cursor['state'] ) {
+		$tally = skyphusion_ai_embed_tally_all( skyphusion_ai_embed_config() );
+		if ( 0 === $tally['failed'] && array() === skyphusion_ai_embed_pending_removals() ) {
+			$cursor['state']  = 'done';
+			$cursor['failed'] = 0;
+			skyphusion_ai_embed_cursor_save( $cursor );
+			// The failed pass did not end the rebuild. It ends here only when each
+			// post is stored. A post with no current entry keeps the notice.
+			if ( 0 === $tally['waiting'] && 0 === $tally['unknown'] ) {
+				skyphusion_ai_embed_schema_settle();
+			}
+		}
 	}
 	WP_CLI::log( 'embed_state=' . $result['state'] );
 	WP_CLI::log( 'embed_retried=' . (string) ( $waited + $result['retried'] ) );

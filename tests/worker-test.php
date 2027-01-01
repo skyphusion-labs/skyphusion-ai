@@ -1156,13 +1156,21 @@ $worker_ran = $worker_uninstall_run('other_connector');
 expect('uninstall keeps the token of another provider', $worker_ran['options'], array('connectors_ai_cloudflare_api_key'));
 expect('the removal is a WP-CLI command', in_array('skyphusion-ai worker remove', $worker_ran['commands'], true), true);
 expect('forget is a WP-CLI command', in_array('skyphusion-ai worker forget', $worker_ran['commands'], true), true);
-foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credentials' => 0, 'loaded' => 0) as $worker_case => $worker_count) {
+foreach (array('other_site' => 1, 'unreachable' => 1, 'throws' => 1, 'no_credentials' => 0) as $worker_case => $worker_count) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('uninstall, ' . $worker_case . ': calls', count($worker_ran['calls']), $worker_count);
-    // Another active copy still uses the saved token.
-    $worker_left = 'loaded' === $worker_case ? array('connectors_ai_skyphusion_ai_api_key') : array();
-    expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], $worker_left);
+    expect('uninstall, ' . $worker_case . ': the delete finishes', $worker_ran['options'], array());
 }
+
+// Issues #485 and #502. Another copy is active on this site, loaded or only in the list. Uninstall deletes nothing here.
+$worker_site_data = array('skyphusion_ai_settings', 'skyphusion_ai_worker', 'skyphusion_ai_worker_deploy.lock', 'skyphusion_ai_worker_pending', 'skyphusion_ai_embed_removed_at', 'skyphusion_ai_embed_site', 'skyphusion_ai_embed_unremoved_5_abc', 'skyphusion_ai_embed_confirmed_site', 'skyphusion_ai_embed_moved_from', 'skyphusion_ai_embed_copied_indexes', 'connectors_ai_skyphusion_ai_api_key');
+foreach (array('loaded' => array(), 'other_copy_listed' => array('active_plugins')) as $worker_case => $worker_more) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#485 ' . $worker_case . ': the site keeps its Worker, token, settings, record and events', array($worker_ran['calls'], $worker_ran['options'], $worker_ran['cleared'] ?? null, $worker_ran['transients'] ?? null), array(array(), array_merge($worker_site_data, $worker_more), array(), array()));
+}
+// An entry with no file is not a copy.
+$worker_ran = $worker_uninstall_run('listed_gone');
+expect('#502 an entry without a file does not stop the delete', array(array_column($worker_ran['calls'], 'method'), $worker_ran['options']), array(array('GET', 'DELETE'), array('active_plugins')));
 
 // Issue 426 (N29, S4). Under a hold the uninstall removes no Worker. The delete of the plugin finishes.
 foreach (array('confirmed' => array('GET', 'DELETE'), 'held' => array(), 'clearing' => array()) as $worker_case => $worker_methods) {
@@ -1251,12 +1259,23 @@ foreach (array('network_other_copy' => array('other', 'third', 2), 'network_othe
     // The Worker of a site that keeps its data is not named.
     expect('#478 ' . $worker_case . ': only the clean site is named', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site ' . (5 - $worker_site) . ' '));
 }
-// Another copy is active on this site and on site 2. This site keeps its token. Site 3 has no other copy.
-$worker_ran = $worker_uninstall_run('network_other_copy_loaded');
-expect('#442 another copy on this site: only the site with no other copy loses its token', array($worker_ran['options'], $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), $worker_ran['third'] ?? null), array(array('connectors_ai_skyphusion_ai_api_key'), array(2, 1), 15, $worker_kept));
-expect('#478 another copy on this site: the Worker of the clean site is named, and no other one', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site 3 '));
+// Another copy is active on this site and on site 2. These two keep all their data. Site 3 has no other copy.
+$worker_site_data = array_merge($worker_site_data, array('active_plugins', 'skyphusion_ai_embed_sent_abc_9', 'skyphusion_ai_embed_count_1'));
+foreach (array('network_other_copy_loaded', 'network_other_copy_listed') as $worker_case) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#485 ' . $worker_case . ': only the site with no other copy loses its data', array($worker_ran['calls'], $worker_ran['options'], $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), $worker_ran['third'] ?? null, array_keys($worker_ran['cleared'] ?? array())), array(array(), $worker_site_data, array(2, 1), 15, $worker_kept, array(3)));
+    expect('#478 ' . $worker_case . ': the Worker of the clean site is named, and no other one', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site 3 '));
+}
+// The loaded copy is in no list, so a must-use plugin can load it on each site. In the second case the list names another one.
+foreach (array('network_must_use', 'network_must_use_other_copy') as $worker_case) {
+    $worker_ran = $worker_uninstall_run($worker_case);
+    expect('#500 ' . $worker_case . ': no site loses data', array($worker_ran['calls'], count($worker_ran['options']), $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), count($worker_ran['third'] ?? array()), $worker_ran['cleared'] ?? null, $worker_ran['warnings'] ?? null), array(array(), 'network_must_use' === $worker_case ? 13 : 14, array(2, 3), 15, 15, array(), array()));
+}
 $worker_ran = $worker_uninstall_dies('network_other_copy_dies');
 expect('#442 the late delete keeps the token of a site that uses another copy', array($worker_ran['died'], $worker_ran['tokens'] ?? null), array(true, array(2)));
+// PHP ends the request while site 2 is the current one. That site uses another copy.
+$worker_ran = $worker_uninstall_dies('network_other_copy_step_dies');
+expect('#501 the late delete goes back to the first site, and site 2 keeps its token', array($worker_ran['died'], $worker_ran['tokens'] ?? null, $worker_ran['blog'] ?? 0, in_array($worker_token, $worker_ran['options'], true)), array(true, array(2), 1, false));
 // The limit. Each token goes before the other data of any other site.
 $worker_ran = $worker_uninstall_run('network_slow');
 expect('#442 the limit of time keeps no token and leaves the other data of the last site', array($worker_ran['tokens'] ?? null, $worker_ran['other'] ?? null, in_array('skyphusion_ai_settings', $worker_ran['third'] ?? array(), true)), array(array(), $worker_kept, true));
@@ -1300,7 +1319,10 @@ foreach (array(
 // A record with other text in it. No part of it is shown.
 $worker_text = $worker_uninstall_run('bad_record')['warnings'][0] ?? '';
 expect('#478 a damaged record shows no part of itself', array(str_contains($worker_text, 'not confirmed'), str_contains($worker_text, 'evil.example'), str_contains($worker_text, 'uninstall-saved-token')), array(true, false, false));
-foreach (array('ours', 'loaded', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
+foreach (array('loaded', 'other_copy_listed') as $worker_case) {
+    expect('#478 ' . $worker_case . ': no warning about a Worker that the other copy uses', $worker_uninstall_run($worker_case)['warnings'] ?? null, array());
+}
+foreach (array('ours', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('#478 ' . $worker_case . ': no warning, and the delete finishes', array($worker_ran['warnings'] ?? null, array_values(array_diff($worker_ran['options'], array('connectors_ai_skyphusion_ai_api_key')))), array(array(), array()));
 }

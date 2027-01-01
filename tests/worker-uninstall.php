@@ -188,9 +188,6 @@ foreach (array('add_action', 'add_filter', 'remove_action', 'remove_filter', 'ad
 // Each call is kept with the site that is the current one.
 function wp_clear_scheduled_hook($hook)
 {
-    if ('loaded_dies' === $GLOBALS['case']) {
-        exit(1);
-    }
     $GLOBALS['cleared'][$GLOBALS['blog'] ?? 1][] = $hook;
 }
 function delete_transient($name)
@@ -315,11 +312,37 @@ if ($loads) {
     }
 }
 
-if (in_array($case, array('loaded', 'loaded_dies', 'network_other_copy_loaded'), true)) {
+// Another copy is loaded, and no list of active plugins names it, as with a must-use plugin.
+if (in_array($case, array('loaded', 'loaded_dies'), true) || str_contains($case, 'must_use')) {
     function skyphusion_ai_settings()
     {
         return array();
     }
+}
+// The folder of plugins, with another copy in it.
+$plugins = sys_get_temp_dir() . '/skyphusion-ai-uninstall-' . getmypid();
+define('WP_PLUGIN_DIR', $plugins);
+if (str_contains($case, 'other_copy')) {
+    mkdir($plugins . '/second/includes', 0700, true);
+    touch($plugins . '/second/skyphusion-ai.php');
+    file_put_contents($plugins . '/second/includes/settings.php', '<?php function skyphusion_ai_settings() { return array(); }');
+    if ('network_other_copy_loaded' === $case) {
+        require $plugins . '/second/includes/settings.php';
+    }
+    // It runs after the late delete of the plugin, which looks for the file.
+    register_shutdown_function(static function () use ($plugins) {
+        register_shutdown_function(static function () use ($plugins) {
+            unlink($plugins . '/second/includes/settings.php');
+            unlink($plugins . '/second/skyphusion-ai.php');
+            rmdir($plugins . '/second/includes');
+            rmdir($plugins . '/second');
+            rmdir($plugins);
+        });
+    });
+}
+// The list of the site where uninstall runs names the other copy. It is not loaded in the cases "listed".
+if (str_contains($case, 'listed') || in_array($case, array('network_other_copy_loaded', 'network_must_use_other_copy'), true)) {
+    $GLOBALS['options']['active_plugins'] = array('other/other.php', 'second/skyphusion-ai.php');
 }
 
 // Issue 430: a network. Each site has its own option table.
@@ -356,8 +379,6 @@ if (str_starts_with($case, 'network')) {
         $GLOBALS['tables'][2]['skyphusion_ai_embed_confirmed_site'] = 'original.example';
     }
     // Issue #442. Each site has all data. Site 3 is in another network of the same installation.
-    $plugins = sys_get_temp_dir() . '/skyphusion-ai-uninstall-' . getmypid();
-    define('WP_PLUGIN_DIR', $plugins);
     $GLOBALS['network_active'] = array(1 => array(), 7 => array());
     $full = array(
         'skyphusion_ai_settings' => array('account_id' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
@@ -374,22 +395,12 @@ if (str_starts_with($case, 'network')) {
             'other/other.php' => array('skyphusion-ai' => true),
         ),
     );
-    if (in_array($case, array('network_full', 'network_slow', 'network_other_copy', 'network_other_copy_wide', 'network_other_copy_dies', 'network_other_copy_loaded'), true)) {
+    if (in_array($case, array('network_full', 'network_slow', 'network_other_copy', 'network_other_copy_wide', 'network_other_copy_dies', 'network_other_copy_step_dies', 'network_other_copy_loaded', 'network_other_copy_listed', 'network_must_use', 'network_must_use_other_copy'), true)) {
         $GLOBALS['tables'][2] += $full;
         $GLOBALS['tables'][3] += $full;
         $GLOBALS['tables'][3]['wpai_connector_approvals'] = array(basename(dirname(__DIR__)) . '/skyphusion-ai.php' => array('skyphusion-ai' => true, 'other' => false));
     }
     if (str_contains($case, 'other_copy')) {
-        mkdir($plugins . '/second', 0700, true);
-        touch($plugins . '/second/skyphusion-ai.php');
-        // It runs after the late delete of the plugin, which looks for the file.
-        register_shutdown_function(static function () use ($plugins) {
-            register_shutdown_function(static function () use ($plugins) {
-                unlink($plugins . '/second/skyphusion-ai.php');
-                rmdir($plugins . '/second');
-                rmdir($plugins);
-            });
-        });
         if ('network_other_copy_wide' === $case) {
             $GLOBALS['network_active'][7] = array('second/skyphusion-ai.php' => 1700000000);
         } else {
@@ -403,6 +414,11 @@ if (str_starts_with($case, 'network')) {
     function get_network_option($network, $name, $default = false)
     {
         $GLOBALS['clock'] = ($GLOBALS['clock'] ?? 1000) + 8;
+        // The limit of time of PHP ends the request while site 2 is the current one.
+        if ('network_other_copy_step_dies' === $GLOBALS['case'] && 2 === $GLOBALS['blog'] && !isset($GLOBALS['step_died'])) {
+            $GLOBALS['step_died'] = true;
+            exit(1);
+        }
         return 'active_sitewide_plugins' === $name ? $GLOBALS['network_active'][$network] : $default;
     }
     if (!function_exists('microtime')) {
@@ -430,6 +446,10 @@ if (str_starts_with($case, 'network')) {
         $GLOBALS['tables'][$GLOBALS['blog']] = $GLOBALS['options'];
         $GLOBALS['blog'] = $site;
         $GLOBALS['options'] = $GLOBALS['tables'][$site];
+    }
+    function ms_is_switched()
+    {
+        return array() !== $GLOBALS['stack'];
     }
     function restore_current_blog()
     {
@@ -475,6 +495,9 @@ if (str_ends_with($case, '_dies') || str_ends_with($case, 'once')) {
 require dirname(__DIR__) . '/uninstall.php';
 if (str_ends_with($case, 'once')) {
     exit(0);
+}
+if ('loaded_dies' === $case) {
+    exit(1);
 }
 
 function uninstall_result($case)

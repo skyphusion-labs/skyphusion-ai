@@ -9,16 +9,11 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-// Try once to delete the assistant Worker, while the account id is still saved.
-// When the plugin is loaded from another folder, another copy of it is active and
-// owns the Worker, so this copy leaves it alone. That copy also uses the saved API
-// token. "wp plugin uninstall --deactivate" runs this file with this copy loaded.
-// PHP on Windows mixes back slashes and forward slashes, so normalize both paths.
-$skyphusion_ai_only_copy = ! function_exists( 'skyphusion_ai_settings' )
-	|| wp_normalize_path( __DIR__ . '/includes/settings.php' ) === wp_normalize_path( ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName() );
-
+// Another active copy of the plugin uses all the data of the site and its Worker, so
+// this copy then deletes nothing of the site. If not, try once to delete the assistant
+// Worker, while the account id is still saved.
 $skyphusion_ai_worker_left = array();
-if ( $skyphusion_ai_only_copy ) {
+if ( ! skyphusion_ai_uninstall_site_in_use() ) {
 	// A class or a file that does not load can end the request. The saved token goes then too.
 	register_shutdown_function( 'skyphusion_ai_uninstall_late_tokens' );
 	// The error handler of WordPress runs before that function, and WP-CLI exits in it.
@@ -255,9 +250,10 @@ function skyphusion_ai_uninstall_saved_token() {
  * Delete the saved API token when the request ends before the normal delete of it.
  *
  * PHP calls this at the end of the request, and the error handler of WordPress can
- * call it before that. It runs only when no other copy of the plugin is loaded. It
- * sends no request and it does not read the token. A second call does nothing, but
- * when an error stopped the first call, the second one tries again.
+ * call it before that. PHP can end the request in a step on another site, so it goes
+ * back to the first site. A site where another copy of the plugin is active keeps its
+ * token. It sends no request and it does not read the token. A second call does
+ * nothing, but when an error stopped the first call, the second one tries again.
  *
  * @return void
  */
@@ -265,7 +261,12 @@ function skyphusion_ai_uninstall_late_tokens() {
 	if ( ! empty( $GLOBALS['skyphusion_ai_uninstall_tokens_done'] ) ) {
 		return;
 	}
-	skyphusion_ai_uninstall_saved_token();
+	while ( function_exists( 'ms_is_switched' ) && ms_is_switched() ) {
+		restore_current_blog();
+	}
+	if ( ! skyphusion_ai_uninstall_site_in_use() ) {
+		skyphusion_ai_uninstall_saved_token();
+	}
 	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_saved_token', microtime( true ) + 20 );
 	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
 }
@@ -288,22 +289,20 @@ function skyphusion_ai_uninstall_error_message( $message ) {
 
 /**
  * Delete the data and the saved API token of this site and, on a network, of
- * the other sites.
+ * the other sites. A site where another copy of the plugin is active keeps all its data.
  *
  * The tokens of the other sites go before their other data, so that the limit
  * of time cuts the settings and not the tokens.
  *
- * @param bool $delete_token False when another active copy uses the token of this site.
  * @return void
  */
-function skyphusion_ai_uninstall_all_sites( $delete_token ) {
-	// The token goes first, so that a failure in the other data cannot keep it.
-	if ( $delete_token ) {
+function skyphusion_ai_uninstall_all_sites() {
+	if ( ! skyphusion_ai_uninstall_site_in_use() ) {
+		// The token goes first, so that a failure in the other data cannot keep it.
 		skyphusion_ai_uninstall_saved_token();
+		skyphusion_ai_uninstall_site();
 	}
-	skyphusion_ai_uninstall_site();
 	$until = microtime( true ) + 20;
-	// Each other site has its own check for another copy, so $delete_token does not count here.
 	skyphusion_ai_uninstall_other_sites( 'skyphusion_ai_uninstall_other_token', $until );
 	$GLOBALS['skyphusion_ai_uninstall_tokens_done'] = true;
 
@@ -404,7 +403,8 @@ function skyphusion_ai_uninstall_warn_workers( $own ) {
  * Do one step on each other site of the network. Without a network it does nothing.
  *
  * It reads at most 1000 sites and stops at the given time. It sends no request.
- * It skips a site where another copy of this plugin is active.
+ * It skips a site where another copy of this plugin is active. When the lists of active
+ * plugins do not explain why another copy is loaded, it skips all the other sites.
  *
  * @param callable $step  The step. It runs while that site is the current one.
  * @param float    $until The time to stop, in seconds.
@@ -416,6 +416,11 @@ function skyphusion_ai_uninstall_other_sites( $step, $until ) {
 		'all'  => true,
 	);
 	if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
+		return $run;
+	}
+	// A must-use plugin can load a copy on each site, and it is in no list.
+	$loaded = skyphusion_ai_uninstall_loaded_copy();
+	if ( '' !== $loaded && ! in_array( $loaded, skyphusion_ai_uninstall_listed_copies(), true ) ) {
 		return $run;
 	}
 	$here = get_current_blog_id();
@@ -438,7 +443,7 @@ function skyphusion_ai_uninstall_other_sites( $step, $until ) {
 			}
 			switch_to_blog( (int) $site );
 			try {
-				if ( ! skyphusion_ai_uninstall_other_copy( (int) $site ) ) {
+				if ( array() === skyphusion_ai_uninstall_listed_copies() ) {
 					call_user_func( $step );
 					++$run['done'];
 				}
@@ -454,28 +459,63 @@ function skyphusion_ai_uninstall_other_sites( $step, $until ) {
 }
 
 /**
- * Whether another copy of this plugin is active on a site of the network.
+ * Whether another copy of this plugin is active on the site where uninstall runs.
  *
- * That copy uses the settings and the token of the site. This reads only the two
- * lists of active plugins. An entry without a file does not count.
+ * That copy is loaded now, or it is in a list of active plugins and not loaded, as with
+ * "wp --skip-plugins".
  *
- * @param int $site Site id. It is the current site when this runs.
  * @return bool
  */
-function skyphusion_ai_uninstall_other_copy( $site ) {
-	$details = get_site( $site );
-	$network = get_network_option( $details ? (int) $details->network_id : null, 'active_sitewide_plugins', array() );
-	$active  = get_option( 'active_plugins', array() );
-	$entries = array_merge( is_array( $active ) ? $active : array(), is_array( $network ) ? array_keys( $network ) : array() );
-	$own     = array( WP_UNINSTALL_PLUGIN, plugin_basename( __DIR__ . '/skyphusion-ai.php' ) );
+function skyphusion_ai_uninstall_site_in_use() {
+	return '' !== skyphusion_ai_uninstall_loaded_copy() || array() !== skyphusion_ai_uninstall_listed_copies();
+}
+
+/**
+ * The settings file of another copy of this plugin that is loaded in this request.
+ *
+ * "wp plugin uninstall --deactivate" runs this file with this copy loaded, and that one
+ * does not count. PHP on Windows mixes back slashes and forward slashes, so normalize
+ * both paths.
+ *
+ * @return string Empty when no other copy is loaded.
+ */
+function skyphusion_ai_uninstall_loaded_copy() {
+	if ( ! function_exists( 'skyphusion_ai_settings' ) ) {
+		return '';
+	}
+	$loaded = wp_normalize_path( ( new ReflectionFunction( 'skyphusion_ai_settings' ) )->getFileName() );
+	return wp_normalize_path( __DIR__ . '/includes/settings.php' ) === $loaded ? '' : $loaded;
+}
+
+/**
+ * The settings files of the other copies of this plugin that are active on the current site.
+ *
+ * This reads only the lists of active plugins: that of the site and that of its network.
+ * An entry without a file does not count.
+ *
+ * @return string[]
+ */
+function skyphusion_ai_uninstall_listed_copies() {
+	$entries = get_option( 'active_plugins', array() );
+	$entries = is_array( $entries ) ? $entries : array();
+	if ( function_exists( 'is_multisite' ) && is_multisite() ) {
+		$details = get_site( get_current_blog_id() );
+		$network = get_network_option( $details ? (int) $details->network_id : null, 'active_sitewide_plugins', array() );
+		$entries = array_merge( $entries, is_array( $network ) ? array_keys( $network ) : array() );
+	}
+	$own    = array( WP_UNINSTALL_PLUGIN, plugin_basename( __DIR__ . '/skyphusion-ai.php' ) );
+	$copies = array();
 	foreach ( array_filter( $entries, 'is_string' ) as $entry ) {
 		$entry = wp_normalize_path( $entry );
 		if ( str_ends_with( $entry, '/skyphusion-ai.php' ) && ! in_array( $entry, $own, true ) && file_exists( WP_PLUGIN_DIR . '/' . $entry ) ) {
-			return true;
+			// PHP gives the real path of a loaded file, and a folder can be a link.
+			$file     = WP_PLUGIN_DIR . '/' . dirname( $entry ) . '/includes/settings.php';
+			$real     = realpath( $file );
+			$copies[] = wp_normalize_path( false === $real ? $file : $real );
 		}
 	}
-	return false;
+	return $copies;
 }
-skyphusion_ai_uninstall_all_sites( $skyphusion_ai_only_copy );
+skyphusion_ai_uninstall_all_sites();
 // Last, so that no warning can stop the delete of the data.
 skyphusion_ai_uninstall_warn_workers( array() === $skyphusion_ai_worker_left ? '' : skyphusion_ai_worker_left_text( $skyphusion_ai_worker_left ) );
