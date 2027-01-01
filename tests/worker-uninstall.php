@@ -168,6 +168,9 @@ foreach (array('add_action', 'add_filter', 'remove_action', 'remove_filter', 'ad
     if ('add_action' === $name && (str_ends_with($case, 'require_dies') || 'network_other_copy_dies' === $case)) {
         $body = 'a_function_that_is_not_there();';
     }
+    if ('add_filter' === $name) {
+        $body = '$GLOBALS["filters"][func_get_arg(0)][] = func_get_arg(1); return true;';
+    }
     eval('function ' . $name . '() { ' . $body . ' }');
 }
 // Each call is kept with the site that is the current one.
@@ -220,6 +223,9 @@ function delete_option($name)
 {
     if ('connectors_ai_skyphusion_ai_api_key' === $name) {
         $GLOBALS['token_deletes']++;
+        if (str_contains($GLOBALS['case'], 'handler_retry') && 1 === $GLOBALS['token_deletes']) {
+            throw new Error('database');
+        }
     }
     unset($GLOBALS['options'][$name]);
     return true;
@@ -420,6 +426,22 @@ if ('loaded_self' === $case) {
     require_once dirname(__DIR__) . '/skyphusion-ai.php';
 }
 
+// Issue #467. WordPress registers its error handler first, so it runs before the function of
+// the plugin. It applies one filter. Then WP-CLI exits, and a page load does not.
+if (str_contains($case, 'handler_')) {
+    register_shutdown_function(static function () {
+        $message = 'the first error';
+        foreach ($GLOBALS['filters']['wp_php_error_message'] ?? array() as $callback) {
+            $message = $callback($message);
+        }
+        $GLOBALS['error_message'] = $message;
+        if (str_contains($GLOBALS['case'], 'handler_exit')) {
+            echo "\n" . json_encode(uninstall_result($GLOBALS['case']));
+            exit(1);
+        }
+    });
+}
+
 // In these cases the request ends early, or the state of interest is that of its end. A
 // shutdown function that a shutdown function adds runs last, so after the one of the plugin.
 if (str_ends_with($case, '_dies') || str_ends_with($case, 'once')) {
@@ -442,6 +464,7 @@ function uninstall_result($case)
         'options' => array_keys($GLOBALS['options']),
         'token_reads' => $GLOBALS['token_reads'],
         'token_deletes' => $GLOBALS['token_deletes'],
+        'error_message' => $GLOBALS['error_message'] ?? null,
         'marker_saves' => $GLOBALS['marker_saves'],
         'warnings' => $GLOBALS['warnings'],
         'left_at_warning' => $GLOBALS['left_at_warning'] ?? null,
