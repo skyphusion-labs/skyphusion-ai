@@ -593,11 +593,21 @@ function skyphusion_ai_lead_answer( $question ) {
 }
 
 function skyphusion_ai_provider_connector_key() {
-	// The settings screen reports this same decision via
-	// skyphusion_ai_token_source(). "Set" means a non-empty string.
-	// Environment, then the constant, then the key the AI Client holds for
-	// the cloudflare provider. A change to either function has to land in
-	// both, or the screen will name a source this function does not return.
+	return skyphusion_ai_provider_token( skyphusion_ai_client_api_key() );
+}
+
+/**
+ * The one order of the token sources (issue #494).
+ *
+ * The CLOUDFLARE_API_KEY environment variable, then the PHP constant of that
+ * name, then the key of the AI Client. "Set" means a non-empty string. The
+ * settings screen reports this decision with skyphusion_ai_token_source(). A
+ * change to one of the two must be made in both.
+ *
+ * @param string $client_key The key that the AI Client holds, or an empty string.
+ * @return string
+ */
+function skyphusion_ai_provider_token( $client_key ) {
 	$env = getenv( 'CLOUDFLARE_API_KEY' );
 	if ( is_string( $env ) && $env !== '' ) {
 		return $env;
@@ -608,7 +618,7 @@ function skyphusion_ai_provider_connector_key() {
 			return $value;
 		}
 	}
-	return skyphusion_ai_client_api_key();
+	return (string) $client_key;
 }
 
 /**

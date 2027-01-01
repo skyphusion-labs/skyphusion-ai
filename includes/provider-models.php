@@ -2,8 +2,8 @@
 /**
  * WordPress AI Client provider for Workers AI, optionally through AI Gateway.
  *
- * Loaded only after the AI Client interfaces exist. The API token is the
- * Connectors key (CLOUDFLARE_API_KEY). This file never writes that token.
+ * Loaded only after the AI Client interfaces exist. The API token comes from
+ * skyphusion_ai_provider_token(). This file never writes that token.
  *
  * @package Skyphusion_AI
  */
@@ -110,6 +110,57 @@ class Cloudflare_AI_Provider extends AbstractApiProvider {
 	}
 }
 
+/**
+ * Whether WordPress is testing a token that the owner typed on Connectors.
+ *
+ * WordPress 7.0 and later test a typed token on rest_post_dispatch, at
+ * priority 10, of a request that saves /wp/v2/settings. It puts the typed
+ * token in the AI Client and asks if the provider is configured. The two
+ * filters below are on each side of that priority. Between them the check
+ * must use the typed token, also when CLOUDFLARE_API_KEY is set.
+ *
+ * @param bool|null $set New value, or null to read.
+ * @return bool
+ */
+function skyphusion_ai_typed_token_check( $set = null ) {
+	static $on = false;
+	if ( null !== $set ) {
+		$on = (bool) $set;
+	}
+	return $on;
+}
+
+/**
+ * Start of the typed token check.
+ *
+ * @param mixed           $response Response of the request.
+ * @param WP_REST_Server  $server   Server.
+ * @param WP_REST_Request $request  Request.
+ * @return mixed The response, unchanged.
+ */
+function skyphusion_ai_typed_token_check_start( $response, $server, $request ) {
+	// The same method and route test that WordPress uses for its check.
+	if ( in_array( $request->get_method(), array( 'POST', 'PUT' ), true )
+		&& preg_match( '@^/wp/v2/settings$@i', $request->get_route() )
+	) {
+		skyphusion_ai_typed_token_check( true );
+	}
+	return $response;
+}
+
+/**
+ * End of the typed token check.
+ *
+ * @param mixed $response Response of the request.
+ * @return mixed The response, unchanged.
+ */
+function skyphusion_ai_typed_token_check_end( $response ) {
+	skyphusion_ai_typed_token_check( false );
+	return $response;
+}
+add_filter( 'rest_post_dispatch', 'skyphusion_ai_typed_token_check_start', 9, 3 );
+add_filter( 'rest_post_dispatch', 'skyphusion_ai_typed_token_check_end', 11 );
+
 class Cloudflare_AI_Provider_Availability implements ProviderAvailabilityInterface, WithRequestAuthenticationInterface {
 
 	use WithRequestAuthenticationTrait;
@@ -118,6 +169,10 @@ class Cloudflare_AI_Provider_Availability implements ProviderAvailabilityInterfa
 		$key = '';
 		if ( $this->requestAuthentication instanceof ApiKeyRequestAuthentication ) {
 			$key = $this->requestAuthentication->getApiKey();
+		}
+		// A token that the owner typed on Connectors is tested as it is.
+		if ( ! skyphusion_ai_typed_token_check() ) {
+			$key = skyphusion_ai_provider_token( $key );
 		}
 		$account = '';
 		if ( function_exists( 'skyphusion_ai_settings' ) ) {
@@ -229,20 +284,7 @@ function skyphusion_ai_provider_post( AbstractApiBasedModel $model, $route, arra
 	if ( '' !== $skyphusion_ai_neuron_closed ) {
 		throw new RuntimeException( esc_html( $skyphusion_ai_neuron_closed ) );
 	}
-	$key = '';
-	try {
-		$auth = $model->getRequestAuthentication();
-		if ( $auth instanceof ApiKeyRequestAuthentication ) {
-			$key = $auth->getApiKey();
-		}
-	} catch ( RuntimeException $e ) {
-		$key = '';
-	}
-	$account = '';
-	if ( function_exists( 'skyphusion_ai_settings' ) ) {
-		$account = skyphusion_ai_settings()['account_id'];
-	}
-	$credentials = skyphusion_ai_provider_resolve_credentials( $key, $account );
+	$credentials = skyphusion_ai_provider_request_account( $model );
 	if ( $credentials['token'] === '' || $credentials['account_id'] === '' ) {
 		throw new RuntimeException( esc_html__( 'Cloudflare Workers AI is not connected. Add the account ID and the API token on Connectors.', 'skyphusion-ai' ) );
 	}
@@ -309,7 +351,8 @@ function skyphusion_ai_provider_account_from_settings() {
 /**
  * Account id and token for one model call.
  *
- * The key prefix wins, then the saved account id, then CLOUDFLARE_ACCOUNT_ID.
+ * The token is CLOUDFLARE_API_KEY, then the key of the model. For the account,
+ * the key prefix wins, then the saved account id, then CLOUDFLARE_ACCOUNT_ID.
  * A missing authenticator is an empty key, not an exception for the caller.
  *
  * @return array{account_id: string, token: string}
@@ -324,7 +367,7 @@ function skyphusion_ai_provider_request_account( AbstractApiBasedModel $model ) 
 	} catch ( RuntimeException $e ) {
 		$key = '';
 	}
-	return skyphusion_ai_provider_resolve_credentials( $key, skyphusion_ai_provider_account_from_settings() );
+	return skyphusion_ai_provider_resolve_credentials( skyphusion_ai_provider_token( $key ), skyphusion_ai_provider_account_from_settings() );
 }
 
 class Cloudflare_AI_Text_Model extends AbstractApiBasedModel implements TextGenerationModelInterface {

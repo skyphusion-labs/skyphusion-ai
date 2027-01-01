@@ -251,3 +251,22 @@ expect(
     trim((string) $pg_order),
     'constant-value-wins'
 );
+
+/*
+ * ------------------------------------- 5. the token of an AI Client call, out of process
+ * Issue #494. "configured" and "bearer" have no key of the AI Client. "other"
+ * has a different one. The "typed" cases are the check of the Connectors screen.
+ */
+$pg_keys = function ($mode) {
+    return trim((string) shell_exec(
+        escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/key-order.php') . ' ' . escapeshellarg($mode) . ' 2>&1'
+    ));
+};
+$pg_cloudflare = 'configured=yes bearer=dummy-cloudflare other=dummy-cloudflare typed_bad=no typed_good=yes after=yes read=yes elsewhere=yes';
+expect('CLOUDFLARE_API_KEY in the environment is the token of an AI Client call', $pg_keys('env'), $pg_cloudflare);
+expect('the CLOUDFLARE_API_KEY constant is the token of an AI Client call', $pg_keys('constant'), $pg_cloudflare);
+expect(
+    'without CLOUDFLARE_API_KEY the key of the AI Client is the token',
+    $pg_keys('client'),
+    'configured=no bearer=refused other=dummy-client typed_bad=no typed_good=yes after=no read=no elsewhere=no'
+);
