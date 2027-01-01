@@ -1238,6 +1238,13 @@ foreach (array('handler_exit_load_dies' => 1, 'network_handler_exit_load_dies' =
     expect('#467 ' . $worker_case . ': the saved token is deleted and the message does not change', array($worker_ran['died'], in_array($worker_token, $worker_ran['options'], true), $worker_ran['tokens'] ?? array(), $worker_ran['error_message'] ?? null), array(true, false, array(), 'the first error'));
     expect('#467 ' . $worker_case . ': the delete runs again only after an error in it', array($worker_ran['token_deletes'] ?? null, $worker_ran['token_reads'] ?? null, $worker_ran['calls']), array($worker_count, 0, array()));
 }
+// Issue #534. The late delete stops after 20 seconds. PHP runs with its own microtime() turned
+// off, and each site takes eight seconds, so sites 2, 3 and 4 are in the limit.
+$worker_slow = array();
+exec(escapeshellarg(PHP_BINARY) . ' -d disable_functions=microtime ' . escapeshellarg(__DIR__ . '/worker-uninstall.php') . ' network_late_slow_require_dies 2>&1', $worker_slow, $worker_slow_code);
+$worker_slow = json_decode((string) end($worker_slow), true);
+expect('#534 the late delete stops at its limit of time, after the sites before it', array(0 !== $worker_slow_code, $worker_slow['tokens'] ?? null, $worker_slow['token_deletes'] ?? null, $worker_slow['blog'] ?? null), array(true, array(5, 6), 4, 1));
+
 $worker_ran = $worker_uninstall_dies('handler_page_once');
 expect('#467 after a normal delete the error handler deletes nothing', array($worker_ran['token_deletes'] ?? null, $worker_ran['error_message'] ?? null), array(1, 'the first error'));
 $worker_ran = $worker_uninstall_run('credentials_throw');

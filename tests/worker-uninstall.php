@@ -349,7 +349,8 @@ if (str_contains($case, 'listed') || in_array($case, array('network_other_copy_l
 
 // Issue 430: a network. Each site has its own option table.
 if (str_starts_with($case, 'network')) {
-    $GLOBALS['sites'] = 'network_large' === $case ? range(1, 1005) : ('network_workers' === $case ? range(1, 26) : array(1, 2, 3));
+    // Issue #534. Five other sites, so that the late delete reaches its limit of time.
+    $GLOBALS['sites'] = 'network_late_slow_require_dies' === $case ? range(1, 6) : ('network_large' === $case ? range(1, 1005) : ('network_workers' === $case ? range(1, 26) : array(1, 2, 3)));
     $GLOBALS['blog'] = 1;
     $GLOBALS['tables'] = array();
     $GLOBALS['stack'] = array();
