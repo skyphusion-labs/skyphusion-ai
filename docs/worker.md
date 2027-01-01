@@ -406,16 +406,19 @@ A warning can also be missing if the account id changed after a deploy that the 
 
 Uninstall then deletes the API token that is saved for this plugin on the Connectors screen.
 If you install the plugin again, save the token again.
-If another copy of the plugin is active on the site where you uninstall, that site keeps its token and its Worker.
-Its settings, events and Worker record are deleted, and the other copy loses them too.
 On a network it deletes the token, the settings and the events of each site that it reads, at most 1000 sites in about 20 seconds.
 It deletes the tokens of all these sites first.
 Sites that it did not reach can keep their settings, events and token. WP-CLI then shows a warning with the number of clean sites.
-Another site where another copy of the plugin is active keeps its settings, events and token.
-The check for another copy reads the lists of active plugins.
-It does not see a copy that a must-use plugin loads.
-With `wp --skip-plugins`, it does not see another copy on the site where you uninstall.
-If PHP stops the request during the uninstall, a site with another copy can still lose its token.
+
+If another copy of the plugin is active on a site, uninstall deletes nothing of that site.
+Its token, settings, events, Worker record and Worker stay, because the other copy uses them.
+This is the same for the site where you uninstall and for the other sites of a network.
+To delete this data, delete the last copy of the plugin too.
+Uninstall reads the lists of active plugins of each site, and it sees a copy that is loaded while it runs.
+If that loaded copy is not in the lists, a must-use plugin can load it on each site. Then uninstall deletes nothing on the whole network.
+Uninstall does not see a copy that a must-use plugin loads on some of the other sites only. Those sites lose their data.
+If such a copy is also in the lists of the site where you uninstall, the other sites that do not list it lose their data too.
+
 Text and records that the plugin saved with your posts stay on each site.
 It does not change a token in `wp-config.php` or in the environment.
 The token stays valid at Cloudflare. To end it, delete it in the Cloudflare dashboard.

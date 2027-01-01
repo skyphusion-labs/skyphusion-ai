@@ -284,9 +284,9 @@ No. A caller that wants this provider uses `using_provider('skyphusion-ai')`. Yo
 
 Remove the Worker on each site first, with Remove the Worker. Uninstall removes the Worker of one site only: the site where uninstall runs. Then always check under Workers and Pages in the Cloudflare dashboard.
 
-Uninstall also deletes the settings, the events and the saved API token of each site of the network. It reads at most 1000 sites in about 20 seconds. Sites that it did not reach can keep them. Another site of the network where another copy of the plugin is active keeps them. If another copy is active on the site where you uninstall, that site keeps its token and its Worker, and loses its settings.
+Uninstall also deletes the settings, the events and the saved API token of each site of the network. It reads at most 1000 sites in about 20 seconds. Sites that it did not reach can keep them. If another copy of the plugin is active on a site, uninstall deletes nothing of that site.
 
-The check for another copy reads the lists of active plugins. It does not see a copy that a must-use plugin loads. With `wp --skip-plugins`, it does not see another copy on the site where you uninstall. If PHP stops the request during the uninstall, a site with another copy can still lose its token. In the Network Admin, the notice on the Plugins screen reads the main site only. Text and records that the plugin saved with your posts stay.
+Uninstall does not see another copy that a must-use plugin loads on some of the other sites only. Those sites lose their data. In the Network Admin, the notice on the Plugins screen reads the main site only. Text and records that the plugin saved with your posts stay.
 
 = What if an uninstall ends with a PHP error? =
 

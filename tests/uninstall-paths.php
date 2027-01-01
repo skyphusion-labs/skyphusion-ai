@@ -4,7 +4,8 @@
  *
  * PHP on Windows mixes back slashes and forward slashes in a path. This runs
  * uninstall.php with this copy loaded, and with another copy loaded. Only the
- * first one can remove the Worker and the saved token. It needs PHP only.
+ * first one can remove the Worker and delete the data of the site (issue #485).
+ * It needs PHP only.
  */
 
 $recorded = new ReflectionFunction( require __DIR__ . '/uninstall-path-fixture.php' );
@@ -16,7 +17,22 @@ $failed = 0;
 foreach (
 	array(
 		'loaded_self' => array( array( 'GET', 'DELETE' ), array() ),
-		'loaded'      => array( array(), array( 'connectors_ai_skyphusion_ai_api_key' ) ),
+		'loaded'      => array(
+			array(),
+			array(
+				'skyphusion_ai_settings',
+				'skyphusion_ai_worker',
+				'skyphusion_ai_worker_deploy.lock',
+				'skyphusion_ai_worker_pending',
+				'skyphusion_ai_embed_removed_at',
+				'skyphusion_ai_embed_site',
+				'skyphusion_ai_embed_unremoved_5_abc',
+				'skyphusion_ai_embed_confirmed_site',
+				'skyphusion_ai_embed_moved_from',
+				'skyphusion_ai_embed_copied_indexes',
+				'connectors_ai_skyphusion_ai_api_key',
+			),
+		),
 	) as $case => $expected
 ) {
 	$lines = array();
