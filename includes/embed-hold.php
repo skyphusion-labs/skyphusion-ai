@@ -627,7 +627,10 @@ function skyphusion_ai_embed_hold_nothing_kept() {
  *
  * The callers run for a person who can manage the plugin, or on WP-CLI. A
  * visitor request does not come here. With the bridge of a host, the host
- * has the records, so this site cannot know that nothing is there.
+ * has the records, so this site cannot know that nothing is there. While
+ * WP_HOME follows the request, the address of now comes from this request and
+ * not from a person, so the question stays (issues 536 and 544). It also stays
+ * when the saved Site Address cannot be read.
  *
  * @return void
  */
@@ -637,7 +640,7 @@ function skyphusion_ai_embed_hold_self_confirm() {
 	}
 	// Another request can have given an answer since the value was kept.
 	skyphusion_ai_embed_hold_saved( true );
-	if ( 'address' !== skyphusion_ai_embed_hold_reason() || ! skyphusion_ai_embed_hold_nothing_kept() ) {
+	if ( 'address' !== skyphusion_ai_embed_hold_reason() || '' !== skyphusion_ai_embed_hold_home_check() || ! skyphusion_ai_embed_hold_nothing_kept() ) {
 		return;
 	}
 	// A value that is not read back leaves the hold.
@@ -1037,6 +1040,48 @@ function skyphusion_ai_embed_hold_notice() {
 }
 
 /**
+ * How the saved Site Address compares with the address in use, for a request
+ * on the address in use. The saved value is read from the database, in the
+ * form of the site key: host, port and path.
+ *
+ * @return string Empty when nothing is against the address in use: the two are
+ *                the same, the request names another host, or there is no
+ *                request host (WP-CLI). 'host' when the host or the port is not
+ *                the saved one, 'path' when only the path is not, and 'unread'
+ *                when the saved address cannot be read.
+ */
+function skyphusion_ai_embed_hold_home_check() {
+	if ( ! isset( $_SERVER['HTTP_HOST'] ) || ! is_string( $_SERVER['HTTP_HOST'] ) ) {
+		return '';
+	}
+	$read = skyphusion_ai_embed_hold_options( array( 'home' ) );
+	$home = is_array( $read ) && isset( $read['home'] ) && is_string( $read['home'] ) ? trim( $read['home'] ) : '';
+	if ( '' !== $home && false === strpos( $home, '://' ) ) {
+		$home = 'http://' . $home;
+	}
+	$saved = '' === $home ? '' : skyphusion_ai_worker_site_key( $home );
+	if ( '' === $saved ) {
+		return 'unread';
+	}
+	$now = skyphusion_ai_embed_site_key();
+	if ( $saved === $now ) {
+		return '';
+	}
+	$asked = array( sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) );
+	// A proxy can give the host of the browser here, and WP_HOME can follow it.
+	if ( isset( $_SERVER['HTTP_X_FORWARDED_HOST'] ) && is_string( $_SERVER['HTTP_X_FORWARDED_HOST'] ) ) {
+		$asked = array_merge( $asked, explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_HOST'] ) ) ) );
+	}
+	$host = strtolower( (string) wp_parse_url( (string) get_option( 'home', '' ), PHP_URL_HOST ) );
+	foreach ( $asked as $name ) {
+		if ( '' !== $host && strtolower( (string) wp_parse_url( 'http://' . trim( $name ), PHP_URL_HOST ) ) === $host ) {
+			return strtok( $saved, '/' ) === strtok( $now, '/' ) ? 'path' : 'host';
+		}
+	}
+	return '';
+}
+
+/**
  * True when the saved Site Address is changed for this request and is then the
  * host that the browser asked for. WP_HOME can then follow the request, and the
  * guard cannot tell a copy from its original.
@@ -1044,14 +1089,7 @@ function skyphusion_ai_embed_hold_notice() {
  * @return bool
  */
 function skyphusion_ai_embed_hold_home_follows() {
-	if ( ! isset( $_SERVER['HTTP_HOST'] ) || ! is_string( $_SERVER['HTTP_HOST'] ) ) {
-		return false;
-	}
-	$read = skyphusion_ai_embed_hold_options( array( 'home' ) );
-	$host = strtolower( (string) wp_parse_url( (string) get_option( 'home', '' ), PHP_URL_HOST ) );
-	$raw  = is_array( $read ) && isset( $read['home'] ) && is_string( $read['home'] ) ? strtolower( (string) wp_parse_url( $read['home'], PHP_URL_HOST ) ) : '';
-	$asks = strtolower( (string) wp_parse_url( 'http://' . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ), PHP_URL_HOST ) );
-	return '' !== $raw && '' !== $host && $raw !== $host && $host === $asks;
+	return 'host' === skyphusion_ai_embed_hold_home_check();
 }
 
 /**

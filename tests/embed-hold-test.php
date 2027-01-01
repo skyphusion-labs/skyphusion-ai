@@ -1030,6 +1030,89 @@ expect('#453 embed status on WP-CLI confirms', array(in_array('embed_hold=none',
 ho_bare();
 expect('#453 a command on WP-CLI is not stopped', array(skyphusion_ai_embed_hold_cli_stops(), ho_answered()), array(false, array('', 'copy.example')));
 
+// Issues 536 and 544. The rule does not confirm an address that can come from the request.
+
+/** A bare site whose saved Site Address in the database is this. */
+function ho_saved_home($saved, $home = 'https://copy.example', $asks = 'copy.example')
+{
+    ho_bare();
+    $GLOBALS['cfais_options']['home'] = $home;
+    $_SERVER['HTTP_HOST'] = $asks;
+    $GLOBALS['wpdb'] = new class () extends Ho_Db {
+        public $saved;
+        private $names = array();
+        public function prepare($query, ...$args)
+        {
+            $this->names = isset($args[0]) && is_array($args[0]) ? $args[0] : $args;
+            return parent::prepare($query, ...$args);
+        }
+        public function get_results($query)
+        {
+            $rows = parent::get_results($query);
+            if (! in_array('home', $this->names, true)) {
+                return $rows;
+            }
+            if ('fails' === $this->saved) {
+                $this->last_error = 'the read failed';
+                return array();
+            }
+            foreach ($rows as $at => $row) {
+                if ('home' !== ($row->option_name ?? '')) {
+                    continue;
+                }
+                if (null === $this->saved) {
+                    unset($rows[$at]);
+                } else {
+                    $row->option_value = $this->saved;
+                }
+            }
+            return array_values($rows);
+        }
+    };
+    $GLOBALS['wpdb']->saved = $saved;
+}
+
+/** What an admin screen leaves, and whether Site Health has the WP_HOME line. */
+function ho_screen_then_health()
+{
+    ho_notice_of_screen();
+    $health = skyphusion_ai_embed_hold_health();
+    return array_merge(ho_answered(), array(false !== strpos($health['description'], 'cannot tell a copy from its original')));
+}
+
+$ho_stays = array('address', 'shop.example');
+ho_saved_home('https://original.example');
+expect('#536 an address that follows the request is not confirmed by the rule', ho_screen_then_health(), array_merge($ho_stays, array(true)));
+ho_saved_home('fails');
+expect('#536 a saved address that cannot be read is not confirmed over, and gives no WP_HOME line', ho_screen_then_health(), array_merge($ho_stays, array(false)));
+ho_saved_home(null);
+expect('#536 a saved address with no row stops the rule', ho_screen_then_health(), array_merge($ho_stays, array(false)));
+ho_saved_home(serialize(array('x')));
+expect('#536 a saved address that is not text stops the rule', ho_screen_then_health(), array_merge($ho_stays, array(false)));
+ho_saved_home('original.example');
+expect('#536 a saved address with no scheme is read', ho_screen_then_health(), array_merge($ho_stays, array(true)));
+ho_saved_home('https://copy.example', 'https://copy.example:8081', 'copy.example:8081');
+expect('#544 a port that follows the request is not confirmed by the rule', ho_screen_then_health(), array_merge($ho_stays, array(true)));
+ho_saved_home('https://copy.example', 'https://copy.example/fr');
+expect('#544 a path that is not the saved one stops the rule, with no WP_HOME line', ho_screen_then_health(), array_merge($ho_stays, array(false)));
+ho_saved_home('https://original.example', 'https://copy.example', 'inside:8080');
+$_SERVER['HTTP_X_FORWARDED_HOST'] = 'copy.example, proxy.example';
+expect('#544 an address that follows X-Forwarded-Host is not confirmed by the rule', ho_screen_then_health(), array_merge($ho_stays, array(true)));
+unset($_SERVER['HTTP_X_FORWARDED_HOST']);
+ho_saved_home('copy.example', 'https://copy.example/');
+expect('#536 a request on the saved address still confirms', ho_screen_then_health(), array('', 'copy.example', false));
+ho_saved_home('https://original.example');
+unset($_SERVER['HTTP_HOST']);
+ho_notice_of_screen();
+expect('#536 with no request host the site confirms', ho_answered(), array('', 'copy.example'));
+ho_saved_home('https://original.example');
+ho_notice_of_screen();
+$ho_asked = ho_answered();
+$ho_gave = ho_answer('moved');
+ho_notice_of_screen();
+expect('#536 a fixed WP_HOME that differs is asked once and stays confirmed', array($ho_asked, $ho_gave, ho_answered()), array($ho_stays, 'moved', array('', 'copy.example')));
+unset($_SERVER['HTTP_HOST']);
+
 // With the bridge of a host the rule reads nothing. The constant needs its own process.
 $ho_code = 'define("ABSPATH", "/"); define("SKYPHUSION_AI_CF_BRIDGE", true);'
     . ' function skyphusion_worker_call() {} function add_action() {} function add_filter() {}'
