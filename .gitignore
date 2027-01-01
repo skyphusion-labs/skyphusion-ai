@@ -3,3 +3,6 @@
 .vscode
 *.zip
 /vendor/
+# The live tests: the list of test accounts is never committed.
+tests/live/test-accounts.local
+__pycache__/
