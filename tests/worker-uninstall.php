@@ -417,7 +417,7 @@ if (str_starts_with($case, 'network')) {
     }
     function get_sites($args)
     {
-        return array_slice($GLOBALS['sites'], $args['offset'], $args['number']);
+        return empty($args['count']) ? array_slice($GLOBALS['sites'], $args['offset'], $args['number']) : count($GLOBALS['sites']);
     }
     function switch_to_blog($site)
     {

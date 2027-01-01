@@ -1254,19 +1254,19 @@ foreach (array('network_other_copy' => array('other', 'third', 2), 'network_othe
     expect('#442 ' . $worker_case . ': a site that uses another copy keeps its data', array(count($worker_ran[$worker_used] ?? array()), $worker_ran['tokens'] ?? null, isset($worker_ran['cleared'][$worker_site]), isset($worker_ran['option_saves'][$worker_site])), array(15, array($worker_site), false, false));
     expect('#442 ' . $worker_case . ': the other one is clean', array($worker_ran[$worker_clean] ?? null, preg_grep('/ limit of /', $worker_ran['warnings'] ?? array('the limit of'))), array($worker_kept, array()));
     // The Worker of a site that keeps its data is not named.
-    expect('#478 ' . $worker_case . ': only the clean site is named', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site ' . (5 - $worker_site) . ' '));
+    expect('#478 ' . $worker_case . ': only the clean site is named', array_map(static fn($text) => substr($text, 0, 22), array_values(preg_grep('/ had a saved Worker,/', $worker_ran['warnings'] ?? array()))), array('Skyphusion AI: site ' . (5 - $worker_site) . ' '));
 }
 // Another copy is active on this site and on site 2. These two keep all their data. Site 3 has no other copy.
 $worker_site_data = array_merge($worker_site_data, array('active_plugins', 'skyphusion_ai_embed_sent_abc_9', 'skyphusion_ai_embed_count_1'));
 foreach (array('network_other_copy_loaded', 'network_other_copy_listed') as $worker_case) {
     $worker_ran = $worker_uninstall_run($worker_case);
     expect('#485 ' . $worker_case . ': only the site with no other copy loses its data', array($worker_ran['calls'], $worker_ran['options'], $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), $worker_ran['third'] ?? null, array_keys($worker_ran['cleared'] ?? array())), array(array(), $worker_site_data, array(2, 1), 15, $worker_kept, array(3)));
-    expect('#478 ' . $worker_case . ': the Worker of the clean site is named, and no other one', array_map(static fn($text) => substr($text, 0, 22), $worker_ran['warnings'] ?? array()), array('Skyphusion AI: site 3 '));
+    expect('#478 ' . $worker_case . ': the Worker of the clean site is named, and no other one', array_map(static fn($text) => substr($text, 0, 22), array_values(preg_grep('/ had a saved Worker,/', $worker_ran['warnings'] ?? array()))), array('Skyphusion AI: site 3 '));
 }
 // The loaded copy is in no list, so a must-use plugin can load it on each site. In the second case the list names another one.
 foreach (array('network_must_use', 'network_must_use_other_copy') as $worker_case) {
     $worker_ran = $worker_uninstall_run($worker_case);
-    expect('#500 ' . $worker_case . ': no site loses data', array($worker_ran['calls'], count($worker_ran['options']), $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), count($worker_ran['third'] ?? array()), $worker_ran['cleared'] ?? null, $worker_ran['warnings'] ?? null), array(array(), 'network_must_use' === $worker_case ? 13 : 14, array(2, 3), 15, 15, array(), array()));
+    expect('#500 ' . $worker_case . ': no site loses data', array($worker_ran['calls'], count($worker_ran['options']), $worker_ran['tokens'] ?? null, count($worker_ran['other'] ?? array()), count($worker_ran['third'] ?? array()), $worker_ran['cleared'] ?? null, preg_grep('/ had a saved Worker,/', $worker_ran['warnings'] ?? array(' had a saved Worker,'))), array(array(), 'network_must_use' === $worker_case ? 13 : 14, array(2, 3), 15, 15, array(), array()));
 }
 $worker_ran = $worker_uninstall_dies('network_other_copy_dies');
 expect('#442 the late delete keeps the token of a site that uses another copy', array($worker_ran['died'], $worker_ran['tokens'] ?? null), array(true, array(2)));
@@ -1309,7 +1309,24 @@ foreach (array(
 $worker_text = $worker_uninstall_run('bad_record')['warnings'][0] ?? '';
 expect('#478 a damaged record shows no part of itself', array(str_contains($worker_text, 'not confirmed'), str_contains($worker_text, 'evil.example'), str_contains($worker_text, 'uninstall-saved-token')), array(true, false, false));
 foreach (array('loaded', 'other_copy_listed') as $worker_case) {
-    expect('#478 ' . $worker_case . ': no warning about a Worker that the other copy uses', $worker_uninstall_run($worker_case)['warnings'] ?? null, array());
+    expect('#478 ' . $worker_case . ': no warning about a Worker that the other copy uses', preg_grep('/not confirmed|had a saved Worker/', $worker_uninstall_run($worker_case)['warnings'] ?? array('not confirmed')), array());
+}
+// Issue #522. Data stays because of another copy. One line for this site, and one for all other sites.
+$worker_kept_here = 'Skyphusion AI: another copy of this plugin is active on this site, so uninstall kept all data of this site. This includes the saved API token, the settings and the Worker. To delete this data, delete the last copy of the plugin too.';
+$worker_kept_other = static fn($count) => 'Skyphusion AI: another copy of this plugin is active, or can be active, on other sites. Uninstall kept all data of these sites. Number of these sites: ' . $count . '. To delete this data, delete the last copy of the plugin too.';
+foreach (array(
+    'loaded' => array($worker_kept_here),
+    'other_copy_listed' => array($worker_kept_here),
+    'listed_gone' => array(),
+    'network_full' => array(),
+    'network_other_copy' => array($worker_kept_other(1)),
+    'network_other_copy_wide' => array($worker_kept_other(1)),
+    'network_other_copy_loaded' => array($worker_kept_here, $worker_kept_other(1)),
+    'network_other_copy_listed' => array($worker_kept_here, $worker_kept_other(1)),
+    'network_must_use' => array($worker_kept_here, $worker_kept_other(2)),
+    'network_must_use_other_copy' => array($worker_kept_here, $worker_kept_other(2)),
+) as $worker_case => $worker_lines) {
+    expect('#522 ' . $worker_case . ': the warnings about data that stays', array_values(preg_grep('/another copy of this plugin/', $worker_uninstall_run($worker_case)['warnings'] ?? array('another copy of this plugin'))), $worker_lines);
 }
 foreach (array('ours', 'loaded_self', 'no_worker', 'load_no_account', 'old_cli', 'network_site_held') as $worker_case) {
     $worker_ran = $worker_uninstall_run($worker_case);
@@ -1339,6 +1356,10 @@ expect('no intl: another host is another site', array($worker_ran['state'] ?? nu
 
 // Issue #312. A deploy does not replace the Worker of another site.
 if (!function_exists('is_multisite')) {
+    function is_network_admin()
+    {
+        return !empty($GLOBALS['cfais_network_admin']);
+    }
     function is_multisite()
     {
         return !empty($GLOBALS['cfais_multisite']);
@@ -1381,6 +1402,14 @@ $GLOBALS['wp_list_table'] = new class {
 };
 $worker_shown = $worker_row($worker_row_record, 0, $worker_both, true);
 unset($GLOBALS['wp_list_table']);
+// Issue #506. The main site has no Worker, but another site can have one. The screen must not depend on a record.
+$GLOBALS['cfais_network_admin'] = true;
+$worker_shown_network = $worker_row(array(), 0, $worker_both, true);
+expect('#506 the Network Admin shows the row with no record', array(str_contains($worker_shown_network, $worker_row_text), str_contains($worker_shown_network, $worker_row_network)), array(true, true));
+expect('#506 a record of the main site does not change the row', $worker_row($worker_row_record, 1700000000, $worker_both, true), $worker_shown_network);
+expect('#506 the Network Admin shows no row to a person who cannot manage the plugin', $worker_row(array(), 0, array('activate_plugins'), true), '');
+unset($GLOBALS['cfais_network_admin']);
+expect('#506 the Plugins screen of a site on a network still needs a Worker', $worker_row(array(), 0, $worker_both, true), '');
 expect('#478 on a network the row covers each column and names each site', array(str_contains($worker_shown, 'colspan="5"'), str_contains($worker_shown, $worker_row_network)), array(true, true));
 foreach (array(false, true) as $worker_network) {
     $worker_shown = $worker_row($worker_row_record, 0, array('manage_options'), $worker_network, 'skyphusion_ai_worker_render');
