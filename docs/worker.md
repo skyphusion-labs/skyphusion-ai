@@ -393,6 +393,15 @@ Open Workers and Pages and look for `skyphusion-ai`.
 If it is there and it is yours, delete it in its settings.
 The hourly trigger goes with the Worker.
 
+While a Worker is saved, or a deploy is not confirmed, the Plugins screen shows a notice below the row of this plugin.
+WordPress shows it only while the plugin is active, so remove the Worker before you deactivate the plugin.
+
+When you uninstall with WP-CLI, it shows a warning if the removal is not confirmed.
+The warning gives the reason, the script name, the account id and the address.
+On a network it also names the saved Workers of the other sites, at most 20, and then gives the number of the rest.
+It names only the sites that uninstall read.
+If you delete the plugin on the Plugins screen, there is no such warning after the delete.
+
 Uninstall then deletes the API token that is saved for this plugin on the Connectors screen.
 If you install the plugin again, save the token again.
 If another copy of the plugin is active on the site where you uninstall, that site keeps its token and its Worker.
