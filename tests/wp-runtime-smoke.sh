@@ -423,7 +423,9 @@ failed_uninstall() {
 		# shellcheck disable=SC2016
 		left="$(wp eval 'echo false === get_option( "connectors_ai_skyphusion_ai_api_key" ) ? "deleted" : "saved", " ", get_option( "connectors_ai_other_api_key" );' --url="$url")"
 		printf '%s: first uninstall, %s, token and other token: %s\n' "$name" "$url" "$left"
-		if [[ "$left" != 'deleted fixture-other-token' ]]; then
+		if [[ "$left" == 'saved fixture-other-token' && -n "${SMOKE_TOKEN_CAN_STAY:-}" ]]; then
+			printf '%s: known limit, the saved token stays until the second uninstall\n' "$name"
+		elif [[ "$left" != 'deleted fixture-other-token' ]]; then
 			late_failures+="$name, $url"$'\n'
 		fi
 	done
@@ -468,10 +470,12 @@ if [[ "$client" == ready ]]; then
 	failed_uninstall 'Failed uninstall' 1 yes "$address"
 	second_uninstall 'Failed uninstall' "$address"
 
-	# In a terminal WP-CLI first asks to run the command again. Here the answer is no.
+	# A known limit. In a terminal WP-CLI 3.0.1 asks to run the command again before the
+	# error handler of WordPress starts. The answer no exits there, so no code of the plugin
+	# runs and the saved token can stay. The second uninstall must delete it.
 	wp plugin install "$scratch/skyphusion-ai.zip"
 	save_worker
-	WP_CLI_ERROR_RERUN=prompt failed_uninstall 'Failed uninstall with a question' 255 yes "$address" <<<n
+	SMOKE_TOKEN_CAN_STAY=1 WP_CLI_ERROR_RERUN=prompt failed_uninstall 'Failed uninstall with a question' 255 yes "$address" <<<n
 	second_uninstall 'Failed uninstall with a question' "$address"
 	cp "$scratch/base.php" "$base"
 
