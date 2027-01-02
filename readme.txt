@@ -100,7 +100,7 @@ To remove the Worker, select Remove the Worker on the settings screen, or run `w
 
 The removal reads the Worker settings at api.cloudflare.com and then deletes the script. For a record that an older version saved, the removal and the deploy first read your workers.dev name there and compare it with the saved address. If you cannot reach the account, or you already deleted the Worker, select Forget this Worker or run `wp skyphusion-ai worker forget`. That only clears the saved record. It does not stop a live Worker. Before you include private posts, check in the Cloudflare dashboard that the Worker is deleted.
 
-A plugin update, a reset or a changed setting does not change a live Worker. After a plugin update, deploy the Worker again. The old script stays live until you do. The site does not send visitors or member search to a Worker that version 0.9.1 or earlier deployed, or that was deployed for another Site Address. The settings screen says when the live Worker is behind.
+A plugin update, a reset or a changed setting does not change a live Worker. Deploy the Worker again after an update only when the changelog says that the Worker changed. The old script stays live until you do. The site does not send visitors or member search to a Worker that version 0.9.1 or earlier deployed, or that was deployed for another Site Address. The settings screen says when the live Worker is behind.
 
 == Screenshots ==
 
@@ -290,7 +290,7 @@ Remove the Worker on each site first, with Remove the Worker. Uninstall removes 
 
 Uninstall also deletes the settings, the events and the saved API token of each site of the network. It reads at most 1000 sites in about 20 seconds. Sites that it did not reach can keep them. If another copy of the plugin is active on a site, uninstall deletes nothing of that site.
 
-Uninstall does not see another copy that a must-use plugin loads on some of the other sites only. Those sites lose their data. In the Network Admin, the notice on the Plugins screen always shows. Text and records that the plugin saved with your posts stay.
+Uninstall does not see another copy that a must-use plugin loads on some of the other sites only. Those sites lose their data. In the Network Admin, the notice on the Plugins screen also shows when no site has a Worker. It shows only when the plugin is active on the network or on the main site. Text and records that the plugin saved with your posts stay.
 
 = What if an uninstall ends with a PHP error? =
 
@@ -338,20 +338,21 @@ The tables, the renewal figures, and the page each price came from are in the Co
 
 = 0.9.10 =
 
-* AI Client calls now use `CLOUDFLARE_API_KEY` before the Connectors token and `SKYPHUSION_AI_API_KEY`, as the rest of the plugin does. If you have two different tokens, check `CLOUDFLARE_API_KEY` before you update: its permissions (also for AI Gateway, if you saved a gateway id) and its account. The account ID comes from in front of `CLOUDFLARE_API_KEY`, then from the plugin settings, then from `CLOUDFLARE_ACCOUNT_ID`. An account ID in front of the Connectors token is then not used.
-* With `CLOUDFLARE_API_KEY` set and an account ID known, the Connectors screen can now show Connected when no token is saved there. Connected does not mean that Cloudflare accepted the token. See "Where does the API token go?" in the FAQ.
-* The settings screen and the install steps now say to save the account ID before you save the token on Connectors.
-* A site with a changed address, and with no index, no Worker and no record of them, now saves the new address itself and asks nothing. This happens on an admin screen or in Site Health, for a person who can manage the plugin, and on WP-CLI. It does not happen with the bridge of a host. The site still asks when your request uses an address that differs from the saved Site Address (host, port or path), or when the saved address cannot be read. A fixed `WP_HOME` that differs from the saved Site Address is asked about once. An address that follows a server value other than `Host` or `X-Forwarded-Host` is not seen. Site Health now also names `WP_HOME` when only the port differs.
-* After you answer that the address of the site changed, the plugin checks for hidden posts once, a few minutes later, and not only at the daily time. This needs WP-Cron.
-* On a site that is on hold, a save of a post that must leave a live assistant Worker now puts it on the list of waiting removals. The plugin knows of a live Worker only from the record on the site.
-* `wp skyphusion-ai embed reconcile` now also removes a stored post that is not public while an assistant Worker is live, as a save does. So it can remove more than before. `--dry-run` does not count these posts. It keeps entries that were stored under another site address, if version 0.9.5 or later recorded them.
-* After a rebuild with failed posts, `embed retry` now clears the rebuild notice when it stores all of them. The notice stays while a post waits or has no current entry.
-* A post no longer leaves the search index because a term read failed during an import that suspends cache invalidation.
-* When a PHP error ends the answer "this site is a copy", the Worker no longer stays locked. If the server kills the process, the lock ends after 10 minutes.
+* With only `CLOUDFLARE_API_KEY` and a known account ID, AI Client calls now work. In 0.9.9 they failed as not connected. So other plugins that use the WordPress AI Client can spend neurons on that account.
+* AI Client calls now use `CLOUDFLARE_API_KEY` before the Connectors token and `SKYPHUSION_AI_API_KEY`. With two different tokens, check its account and permissions (also AI Gateway, if used) before you update.
+* With `CLOUDFLARE_API_KEY` set, the account ID comes from in front of that key, then the settings, then `CLOUDFLARE_ACCOUNT_ID`. If your only account ID is in front of the other token, calls stop until you save it in the settings.
+* With that key set and an account ID known, Connectors can show Connected with no token saved there. This does not mean that Cloudflare accepted the token.
+* A site with a changed address, and no index, Worker or record of them, can now confirm the new address itself. An address that it cannot see is confirmed with no question. It does not do this when your web host sends the Cloudflare calls for the site. See docs/embed-cli.md for when it asks.
+* After you answer that the address changed, the plugin checks hidden posts once. This needs WP-Cron.
+* On hold, two more kinds of post now wait for removal from a live assistant Worker: private posts that your settings include, and posts that are not public with terms that cannot be read. During the hold, the plugin knows of a live Worker only from the record on the site.
+* `embed reconcile` can now remove more: stored posts that are not public while an assistant Worker is live. `--dry-run` does not count them. It keeps entries that version 0.9.5 or later recorded under another site address.
+* `embed retry` now clears the rebuild notice when it stores all failed posts. A waiting removal, a private post that is held back or a post with no current entry keeps the notice.
+* A failed term read during an import that suspends cache invalidation no longer removes a post from search.
+* If a PHP error ends the answer "this site is a copy", give it again. If the server kills the process, wait up to 15 minutes first.
 * The site assistant now shows result images as small thumbnails. If you use a page cache, clear it.
-* Uninstall now deletes nothing of a site where another copy of the plugin is active, so its token, settings and Worker stay. Delete the last copy too, to delete them. `wp plugin uninstall` shows a warning for this, and the Plugins screen does not. Uninstall does not see a copy that a must-use plugin loads on only some sites of a network. Those sites can lose their data. See docs/worker.md.
-* In the Network Admin, the notice about the Worker below the plugin row now always shows, also when no site has a Worker.
-* `wp plugin uninstall` now also warns when the Worker is not on the account in the settings and the site saved no account ID and no Worker address. A warning shows a Worker address only in the form that a deploy saves, and else "not saved". A warning can still be missing for a Worker on an earlier account.
+* Uninstall now deletes nothing of a site where another copy of the plugin is active. Deleting the last copy deletes the token and settings, and only tries to remove the Worker of the site where you uninstall. A must-use copy on only some other network sites is not seen, and those sites can lose data. See docs/worker.md.
+* The Network Admin notice about the Worker now also shows when no site has a Worker. It shows only when the plugin is active on the network or on the main site.
+* `wp plugin uninstall` now also warns when the site has an incomplete Worker record or an unconfirmed deploy, and no Worker is found on the account in the settings. With no record, this case gives no warning. Always check Workers and Pages in the Cloudflare dashboard.
 * The Worker code did not change. A Worker that 0.9.8 or 0.9.9 deployed needs no new deploy.
 
 = 0.9.9 =
@@ -442,7 +443,7 @@ The entries for 0.9.4 and older are in [the changelog file](https://github.com/s
 == Upgrade Notice ==
 
 = 0.9.10 =
-AI Client calls now use CLOUDFLARE_API_KEY first. If you also have a token on Connectors or in SKYPHUSION_AI_API_KEY, check before you update that CLOUDFLARE_API_KEY has Workers AI access to the account you want, and save that account ID. A Worker from 0.9.8 or 0.9.9 needs no new deploy.
+AI Client calls now use CLOUDFLARE_API_KEY first. With a second token, check first that CLOUDFLARE_API_KEY has Workers AI (and AI Gateway, if used) access to your account. Save an account ID that is only on the second token. With CLOUDFLARE_API_KEY alone, AI Client calls can now spend neurons.
 
 = 0.9.9 =
 On a network, uninstall now also deletes the settings and events of other sites, within limits. Before you delete the plugin, select Remove the Worker on each site that has one, then check Workers and Pages at Cloudflare. A Worker from 0.9.8 needs no new deploy.
