@@ -246,7 +246,7 @@ A page whose address is over 200 characters is missing until the rebuild.
 Without the PHP intl extension, a host that is not ASCII gets no key. There such a page stays missing after a rebuild too.
 A site at the root of a host also accepts such an entry of a site in a subdirectory of that host.
 A rebuild on the site in the subdirectory ends this.
-After you change the Site Address, the site is on hold until you say if the address changed or if the site is a copy.
+After you change the Site Address, a site with an index, a Worker or a record of them is on hold until you say if the address changed or if the site is a copy.
 During the hold the plugin does not deploy, remove or forget a Worker, and it changes no index entry.
 See [A copy of a site, or a changed address](embed-cli.md#a-copy-of-a-site-or-a-changed-address).
 After you say that the address changed, deploy the Worker again and rebuild the index.
@@ -255,11 +255,12 @@ Two installs with the same Site Address have the same key, so such a copy is not
 It can replace and remove entries of the original, and it can remove the Worker of the original.
 Before you use such a copy, clear the account ID and the token on it.
 
-After an update, deploy the Worker again.
-Until then the assistant answers through the site, inside the daily neuron budget.
+Deploy the Worker again after an update only when the changelog says that the Worker changed.
+The site does not send visitors or member search to a Worker that version 0.9.1 or earlier deployed.
+Until you deploy that Worker again, the assistant answers through the site, inside the daily neuron budget.
 The site does the same for member search.
 The old Worker address still answers a direct call.
-Every site on the account that shares an index must update and deploy again.
+Every site on the account that shares an index must update, and must deploy a Worker that old again.
 
 The key is not a secret.
 A person with a token for the account can store an entry with the key of this site.
@@ -395,9 +396,11 @@ The hourly trigger goes with the Worker.
 
 While a Worker is saved, or a deploy is not confirmed, the Plugins screen shows a notice below the row of this plugin.
 WordPress shows it only while the plugin is active, so remove the Worker before you deactivate the plugin.
-In the Network Admin, the notice always shows, also when no site has a Worker. It does not read the records of the sites.
+In the Network Admin, the notice also shows when no site has a Worker.
+WordPress shows it there only when the plugin is active on the network or on the main site. It does not read the records of the sites.
 
 When you uninstall with WP-CLI, it shows a warning if the removal is not confirmed.
+With no record of a Worker and no unconfirmed deploy, it shows a warning only when Cloudflare did not confirm a delete. So always check Workers and Pages in the Cloudflare dashboard.
 The warning gives the reason, the script name, the account id and the address.
 It shows the address without a path, and only in the form that a deploy saves: `https://skyphusion-ai.<name>.workers.dev`. For all other values, and for an address with a port, it shows "not saved".
 On a network it also names the saved Workers of the other sites, at most 20, and then gives the number of the rest.
