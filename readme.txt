@@ -338,11 +338,11 @@ The tables, the renewal figures, and the page each price came from are in the Co
 
 = 0.9.10 =
 
-* With only `CLOUDFLARE_API_KEY` and a known account ID, AI Client calls now work. In 0.9.9 they failed as not connected. So other plugins that use the WordPress AI Client can spend neurons on that account.
+* With only `CLOUDFLARE_API_KEY` and a known account ID, AI Client calls now work. In 0.9.9 they failed as not connected. So other plugins that use the WordPress AI Client can spend neurons on that account. On a network, this is so on each site where the plugin is active and an account ID is known. Each site has its own daily limit.
 * AI Client calls now use `CLOUDFLARE_API_KEY` before the Connectors token and `SKYPHUSION_AI_API_KEY`. With two different tokens, check its account and permissions (also AI Gateway, if used) before you update.
 * With `CLOUDFLARE_API_KEY` set, the account ID comes from in front of that key, then the settings, then `CLOUDFLARE_ACCOUNT_ID`. If your only account ID is in front of the other token, calls stop until you save it in the settings.
 * With that key set and an account ID known, Connectors can show Connected with no token saved there. This does not mean that Cloudflare accepted the token.
-* A site with a changed address, and no index, Worker or record of them, can now confirm the new address itself. An address that it cannot see is confirmed with no question. It does not do this when your web host sends the Cloudflare calls for the site. See docs/embed-cli.md for when it asks.
+* A site with a changed address, and no index, Worker or record of them, can now confirm the new address itself. It does not do this when your web host sends the Cloudflare calls for the site. It also asks the question when the address in use is not the saved Site Address and is the host of the request, as when `WP_HOME` follows the request. It reads that host only from the `Host` and `X-Forwarded-Host` headers. So it asks nothing when the address follows another header. See docs/embed-cli.md.
 * After you answer that the address changed, the plugin checks hidden posts once. This needs WP-Cron.
 * On hold, two more kinds of post now wait for removal from a live assistant Worker: private posts that your settings include, and posts that are not public with terms that cannot be read. During the hold, the plugin knows of a live Worker only from the record on the site.
 * `embed reconcile` can now remove more: stored posts that are not public while an assistant Worker is live. `--dry-run` does not count them. It keeps entries that version 0.9.5 or later recorded under another site address.
